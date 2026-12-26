@@ -1,4 +1,6 @@
-use super::{CaptureSession, Display, DisplayId, rotate_bgra};
+use super::{
+    CaptureRateLimiter, CaptureSession, CaptureStatistics, Display, DisplayId, rotate_bgra,
+};
 use crate::{
     Cursor, CursorShape, CursorShapeKind, MediaError, MediaTime, RawFrame, Rect, Result, Size,
 };
@@ -192,7 +194,13 @@ impl Duplication {
         }
     }
 
-    fn read(&mut self, timeout: Duration) -> Result<Option<Surface>> {
+    fn read(
+        &mut self,
+        timeout: Duration,
+        limiter: &mut Option<CaptureRateLimiter>,
+        stats: &mut CaptureStatistics,
+        frequency: i64,
+    ) -> Result<Option<Surface>> {
         unsafe {
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut resource = None;
@@ -204,6 +212,20 @@ impl Duplication {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
                 Err(e) => return Err(capture_error("acquire desktop frame", e)),
+            }
+            stats.updates += 1;
+            let accepted = accept_update(info, limiter, frequency);
+            if !matches!(accepted, Ok(true)) {
+                stats.rate_limited += 1;
+                let metadata = self.update_cursor_only(info);
+                let release = self
+                    .duplication
+                    .ReleaseFrame()
+                    .map_err(|e| capture_error("release paced desktop frame", e));
+                accepted?;
+                metadata?;
+                release?;
+                return Ok(None);
             }
             // ReleaseFrame must run even when texture copy or metadata extraction fails.
             let acquired = Instant::now();
@@ -219,6 +241,101 @@ impl Duplication {
                 (Err(e), _) | (_, Err(e)) => Err(e),
                 (Ok(frame), Ok(())) => Ok(Some(frame)),
             }
+        }
+    }
+
+    fn update_cursor_only(&mut self, mut info: DXGI_OUTDUPL_FRAME_INFO) -> Result<()> {
+        if info.LastMouseUpdateTime != 0 {
+            info.TotalMetadataBufferSize = 0;
+            self.metadata(info)?;
+        }
+        Ok(())
+    }
+
+    fn metadata(&mut self, info: DXGI_OUTDUPL_FRAME_INFO) -> Result<(Option<Cursor>, Vec<Rect>)> {
+        unsafe {
+            if info.LastMouseUpdateTime != 0 {
+                let shape = if info.PointerShapeBufferSize > 0 {
+                    let mut bytes = vec![0u8; info.PointerShapeBufferSize as usize];
+                    let mut required = 0;
+                    let mut shape_info = DXGI_OUTDUPL_POINTER_SHAPE_INFO::default();
+                    self.duplication
+                        .GetFramePointerShape(
+                            bytes.len() as u32,
+                            bytes.as_mut_ptr().cast(),
+                            &mut required,
+                            &mut shape_info,
+                        )
+                        .map_err(|e| capture_error("read cursor shape", e))?;
+                    bytes.truncate(required as usize);
+                    let kind = match DXGI_OUTDUPL_POINTER_SHAPE_TYPE(shape_info.Type as i32) {
+                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR => CursorShapeKind::Color,
+                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR => {
+                            CursorShapeKind::MaskedColor
+                        }
+                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME => CursorShapeKind::Monochrome,
+                        _ => return Err(MediaError::Capture("unknown DXGI cursor format".into())),
+                    };
+                    let height = if kind == CursorShapeKind::Monochrome {
+                        shape_info.Height / 2
+                    } else {
+                        shape_info.Height
+                    };
+                    Some(Arc::new(CursorShape {
+                        kind,
+                        size: Size {
+                            width: shape_info.Width,
+                            height,
+                        },
+                        pitch: shape_info.Pitch as usize,
+                        hotspot: (
+                            shape_info.HotSpot.x.max(0) as u32,
+                            shape_info.HotSpot.y.max(0) as u32,
+                        ),
+                        bytes: bytes.into(),
+                    }))
+                } else {
+                    self.cursor.as_ref().and_then(|c| c.shape.clone())
+                };
+                self.cursor = Some(Cursor {
+                    x: info.PointerPosition.Position.x,
+                    y: info.PointerPosition.Position.y,
+                    visible: info.PointerPosition.Visible.as_bool(),
+                    shape,
+                });
+            }
+            let mut dirty = Vec::new();
+            // Rotated rectangles require a coordinate transform. An empty list means no optimization hint.
+            if self.rotation == 0 && info.TotalMetadataBufferSize > 0 {
+                let mut rects = vec![
+                    RECT::default();
+                    (info.TotalMetadataBufferSize as usize)
+                        .div_ceil(std::mem::size_of::<RECT>())
+                ];
+                let mut bytes = 0;
+                if self
+                    .duplication
+                    .GetFrameDirtyRects(
+                        (rects.len() * std::mem::size_of::<RECT>()) as u32,
+                        rects.as_mut_ptr(),
+                        &mut bytes,
+                    )
+                    .is_ok()
+                {
+                    for r in rects
+                        .iter()
+                        .take(bytes as usize / std::mem::size_of::<RECT>())
+                    {
+                        dirty.push(Rect {
+                            x: r.left,
+                            y: r.top,
+                            width: (r.right - r.left).max(0) as u32,
+                            height: (r.bottom - r.top).max(0) as u32,
+                        });
+                    }
+                }
+            }
+            Ok((self.cursor.clone(), dirty))
         }
     }
 
@@ -306,91 +423,11 @@ impl Duplication {
                 self.last_pixels = Some((size, pixels.clone()));
                 (size, pixels)
             };
-            if info.LastMouseUpdateTime != 0 {
-                let shape = if info.PointerShapeBufferSize > 0 {
-                    let mut bytes = vec![0u8; info.PointerShapeBufferSize as usize];
-                    let mut required = 0;
-                    let mut shape_info = DXGI_OUTDUPL_POINTER_SHAPE_INFO::default();
-                    self.duplication
-                        .GetFramePointerShape(
-                            bytes.len() as u32,
-                            bytes.as_mut_ptr().cast(),
-                            &mut required,
-                            &mut shape_info,
-                        )
-                        .map_err(|e| capture_error("read cursor shape", e))?;
-                    bytes.truncate(required as usize);
-                    let kind = match DXGI_OUTDUPL_POINTER_SHAPE_TYPE(shape_info.Type as i32) {
-                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR => CursorShapeKind::Color,
-                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR => {
-                            CursorShapeKind::MaskedColor
-                        }
-                        DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME => CursorShapeKind::Monochrome,
-                        _ => return Err(MediaError::Capture("unknown DXGI cursor format".into())),
-                    };
-                    let height = if kind == CursorShapeKind::Monochrome {
-                        shape_info.Height / 2
-                    } else {
-                        shape_info.Height
-                    };
-                    Some(Arc::new(CursorShape {
-                        kind,
-                        size: Size {
-                            width: shape_info.Width,
-                            height,
-                        },
-                        pitch: shape_info.Pitch as usize,
-                        hotspot: (
-                            shape_info.HotSpot.x.max(0) as u32,
-                            shape_info.HotSpot.y.max(0) as u32,
-                        ),
-                        bytes: bytes.into(),
-                    }))
-                } else {
-                    self.cursor.as_ref().and_then(|c| c.shape.clone())
-                };
-                self.cursor = Some(Cursor {
-                    x: info.PointerPosition.Position.x,
-                    y: info.PointerPosition.Position.y,
-                    visible: info.PointerPosition.Visible.as_bool(),
-                    shape,
-                });
-            }
-            let mut dirty = Vec::new();
-            // Rotated rectangles require a coordinate transform. An empty list means no optimization hint.
-            if self.rotation == 0 && info.TotalMetadataBufferSize > 0 {
-                let mut rects = vec![
-                    RECT::default();
-                    (info.TotalMetadataBufferSize as usize)
-                        .div_ceil(std::mem::size_of::<RECT>())
-                ];
-                let mut bytes = 0;
-                if self
-                    .duplication
-                    .GetFrameDirtyRects(
-                        (rects.len() * std::mem::size_of::<RECT>()) as u32,
-                        rects.as_mut_ptr(),
-                        &mut bytes,
-                    )
-                    .is_ok()
-                {
-                    for r in rects
-                        .iter()
-                        .take(bytes as usize / std::mem::size_of::<RECT>())
-                    {
-                        dirty.push(Rect {
-                            x: r.left,
-                            y: r.top,
-                            width: (r.right - r.left).max(0) as u32,
-                            height: (r.bottom - r.top).max(0) as u32,
-                        });
-                    }
-                }
-            }
+            let (cursor, dirty) = self.metadata(info)?;
             Ok(Surface {
                 size,
                 pixels,
-                cursor: self.cursor.clone(),
+                cursor,
                 dirty,
                 latency: Duration::ZERO,
                 present_time: info.LastPresentTime,
@@ -410,10 +447,31 @@ pub(super) struct Session {
     qpc_epoch: i64,
     qpc_frequency: i64,
     last_timestamp: Option<MediaTime>,
+    limiter: Option<CaptureRateLimiter>,
+    stats: CaptureStatistics,
 }
 
 fn qpc_micros(ticks: i64, frequency: i64) -> u64 {
     ((ticks.max(0) as u128 * 1_000_000) / frequency.max(1) as u128).min(u128::from(u64::MAX)) as u64
+}
+
+fn accept_update(
+    info: DXGI_OUTDUPL_FRAME_INFO,
+    limiter: &mut Option<CaptureRateLimiter>,
+    frequency: i64,
+) -> Result<bool> {
+    let Some(limiter) = limiter else {
+        return Ok(true);
+    };
+    let ticks = if info.LastPresentTime > 0 {
+        info.LastPresentTime
+    } else {
+        let mut now = 0;
+        unsafe { QueryPerformanceCounter(&mut now) }
+            .map_err(|e| capture_error("query capture clock", e))?;
+        now
+    };
+    Ok(limiter.accept(qpc_micros(ticks, frequency)))
 }
 
 impl Session {
@@ -435,6 +493,8 @@ impl Session {
             qpc_epoch,
             qpc_frequency,
             last_timestamp: None,
+            limiter: None,
+            stats: CaptureStatistics::default(),
         })
     }
 }
@@ -447,11 +507,12 @@ impl CaptureSession for Session {
         if self.inner.is_none() {
             self.inner = Some(Duplication::open(&self.id)?);
         }
-        let result = self
-            .inner
-            .as_mut()
-            .expect("duplication initialized")
-            .read(timeout);
+        let result = self.inner.as_mut().expect("duplication initialized").read(
+            timeout,
+            &mut self.limiter,
+            &mut self.stats,
+            self.qpc_frequency,
+        );
         match result {
             Ok(Some(surface)) => {
                 let timestamp = if surface.present_time > self.qpc_epoch {
@@ -498,5 +559,270 @@ impl CaptureSession for Session {
     fn stop(&mut self) {
         self.stopped = true;
         self.inner = None;
+    }
+
+    fn set_frame_rate_limit(&mut self, fps: u32) -> Result<bool> {
+        self.limiter = Some(CaptureRateLimiter::new(fps)?);
+        Ok(true)
+    }
+
+    fn capture_statistics(&self) -> Option<CaptureStatistics> {
+        Some(self.stats)
+    }
+}
+
+/// A leased desktop texture on the display adapter. The capture pool never
+/// overwrites a texture while any lease is alive. Submit GPU work before
+/// dropping the lease, and retain the lease while using the texture.
+pub struct GpuFrame {
+    texture: Arc<ID3D11Texture2D>,
+    pub size: Size,
+    pub sequence: u64,
+    pub timestamp: MediaTime,
+    pub cursor: Option<Cursor>,
+    pub dirty_rects: Vec<Rect>,
+    pub capture_latency: Duration,
+    pub source_age: Option<Duration>,
+    pub source_frames_skipped: u32,
+    pub protected_content_masked: bool,
+}
+
+impl GpuFrame {
+    pub fn texture(&self) -> &ID3D11Texture2D {
+        &self.texture
+    }
+
+    pub fn device(&self) -> Result<ID3D11Device> {
+        unsafe { self.texture.GetDevice() }.map_err(|e| capture_error("get capture device", e))
+    }
+}
+
+/// DXGI capture with at most three reusable GPU textures and no CPU readback.
+/// Rotated monitors use the CPU capture path until GPU rotation is supported.
+pub struct GpuCaptureSession {
+    id: DisplayId,
+    inner: Option<Duplication>,
+    pool: Vec<Arc<ID3D11Texture2D>>,
+    pool_desc: Option<D3D11_TEXTURE2D_DESC>,
+    epoch: i64,
+    frequency: i64,
+    last_timestamp: Option<MediaTime>,
+    sequence: u64,
+    dropped: u32,
+    stopped: bool,
+    limiter: Option<CaptureRateLimiter>,
+    stats: CaptureStatistics,
+}
+
+impl GpuCaptureSession {
+    pub fn open(id: &DisplayId) -> Result<Self> {
+        let inner = Duplication::open(id)?;
+        if inner.rotation != 0 {
+            return Err(MediaError::Unsupported(
+                "GPU capture of rotated displays".into(),
+            ));
+        }
+        let mut epoch = 0;
+        let mut frequency = 0;
+        unsafe {
+            QueryPerformanceFrequency(&mut frequency)
+                .map_err(|e| capture_error("query performance frequency", e))?;
+            QueryPerformanceCounter(&mut epoch)
+                .map_err(|e| capture_error("query performance counter", e))?;
+        }
+        Ok(Self {
+            id: id.clone(),
+            inner: Some(inner),
+            pool: Vec::new(),
+            pool_desc: None,
+            epoch,
+            frequency,
+            last_timestamp: None,
+            sequence: 0,
+            dropped: 0,
+            stopped: false,
+            limiter: None,
+            stats: CaptureStatistics::default(),
+        })
+    }
+
+    /// Pace before copying the acquired desktop texture.
+    pub fn set_frame_rate_limit(&mut self, fps: u32) -> Result<()> {
+        self.limiter = Some(CaptureRateLimiter::new(fps)?);
+        Ok(())
+    }
+
+    pub fn statistics(&self) -> CaptureStatistics {
+        self.stats
+    }
+
+    pub fn next_frame(&mut self, timeout: Duration) -> Result<Option<GpuFrame>> {
+        if self.stopped {
+            return Err(MediaError::Closed);
+        }
+        if self.inner.is_none() {
+            let inner = Duplication::open(&self.id)?;
+            if inner.rotation != 0 {
+                return Err(MediaError::Unsupported(
+                    "GPU capture of rotated displays".into(),
+                ));
+            }
+            self.inner = Some(inner);
+        }
+        let result = self.acquire(timeout);
+        if result.is_err() {
+            self.inner = None;
+            self.pool.clear();
+            self.pool_desc = None;
+        }
+        result
+    }
+
+    fn acquire(&mut self, timeout: Duration) -> Result<Option<GpuFrame>> {
+        let inner = self.inner.as_mut().expect("initialized duplication");
+        unsafe {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource = None;
+            match inner.duplication.AcquireNextFrame(
+                timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32,
+                &mut info,
+                &mut resource,
+            ) {
+                Ok(()) => {}
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(e) => return Err(capture_error("acquire GPU desktop frame", e)),
+            }
+            self.stats.updates += 1;
+            let accepted = accept_update(info, &mut self.limiter, self.frequency);
+            if !matches!(accepted, Ok(true)) {
+                self.stats.rate_limited += 1;
+                let metadata = inner.update_cursor_only(info);
+                let release = inner
+                    .duplication
+                    .ReleaseFrame()
+                    .map_err(|e| capture_error("release paced GPU frame", e));
+                accepted?;
+                metadata?;
+                release?;
+                return Ok(None);
+            }
+            let started = Instant::now();
+            let copied = (|| {
+                let source: ID3D11Texture2D = resource
+                    .ok_or_else(|| MediaError::Capture("DXGI returned no desktop resource".into()))?
+                    .cast()
+                    .map_err(|e| capture_error("query desktop texture", e))?;
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                source.GetDesc(&mut desc);
+                if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                    return Err(MediaError::Capture(format!(
+                        "unexpected DXGI texture format {:?}",
+                        desc.Format
+                    )));
+                }
+                let size = Size::new(desc.Width, desc.Height)?;
+                let target_desc = D3D11_TEXTURE2D_DESC {
+                    Width: desc.Width,
+                    Height: desc.Height,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: desc.Format,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+                    CPUAccessFlags: 0,
+                    MiscFlags: 0,
+                };
+                if self.pool_desc.as_ref().is_none_or(|old| {
+                    old.Width != desc.Width
+                        || old.Height != desc.Height
+                        || old.Format != desc.Format
+                }) {
+                    self.pool.clear();
+                    self.pool_desc = Some(target_desc);
+                }
+                let slot = self.pool.iter().position(|t| Arc::strong_count(t) == 1);
+                let texture = if let Some(slot) = slot {
+                    self.pool[slot].clone()
+                } else if self.pool.len() < 3 {
+                    let mut texture = None;
+                    inner
+                        ._device
+                        .CreateTexture2D(&target_desc, None, Some(&mut texture))
+                        .map_err(|e| capture_error("allocate capture texture", e))?;
+                    let texture = Arc::new(
+                        texture.ok_or_else(|| MediaError::Capture("no capture texture".into()))?,
+                    );
+                    self.pool.push(texture.clone());
+                    texture
+                } else {
+                    self.dropped = self.dropped.saturating_add(1);
+                    self.stats.pool_dropped += 1;
+                    return Ok(None);
+                };
+                inner.context.CopyResource(texture.as_ref(), &source);
+                let (cursor, dirty_rects) = inner.metadata(info)?;
+                let mut now = 0;
+                let have_now = QueryPerformanceCounter(&mut now).is_ok();
+                let source_age = (have_now && info.LastPresentTime > 0).then(|| {
+                    Duration::from_micros(qpc_micros(
+                        now.saturating_sub(info.LastPresentTime),
+                        self.frequency,
+                    ))
+                });
+                let time = if info.LastPresentTime > self.epoch {
+                    qpc_micros(info.LastPresentTime - self.epoch, self.frequency)
+                } else {
+                    if !have_now {
+                        return Err(MediaError::Capture(
+                            "query performance counter failed".into(),
+                        ));
+                    }
+                    qpc_micros(now.saturating_sub(self.epoch), self.frequency)
+                };
+                let timestamp = MediaTime(
+                    self.last_timestamp
+                        .map_or(time, |t| time.max(t.0.saturating_add(1))),
+                );
+                self.last_timestamp = Some(timestamp);
+                let skipped = info
+                    .AccumulatedFrames
+                    .saturating_sub(1)
+                    .saturating_add(self.dropped);
+                self.dropped = 0;
+                let sequence = self.sequence;
+                self.sequence += 1;
+                Ok(Some(GpuFrame {
+                    texture,
+                    size,
+                    sequence,
+                    timestamp,
+                    cursor,
+                    dirty_rects,
+                    capture_latency: started.elapsed(),
+                    source_age,
+                    source_frames_skipped: skipped,
+                    protected_content_masked: info.ProtectedContentMaskedOut.as_bool(),
+                }))
+            })();
+            let release = inner
+                .duplication
+                .ReleaseFrame()
+                .map_err(|e| capture_error("release GPU desktop frame", e));
+            match (copied, release) {
+                (Err(e), _) | (_, Err(e)) => Err(e),
+                (Ok(frame), Ok(())) => Ok(frame),
+            }
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.stopped = true;
+        self.inner = None;
+        self.pool.clear();
+        self.pool_desc = None;
     }
 }

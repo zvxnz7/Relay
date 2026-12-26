@@ -1,5 +1,11 @@
 mod mp4;
+#[cfg(feature = "native-ffmpeg")]
+mod native;
 mod pipe;
+#[cfg(all(feature = "native-ffmpeg", windows))]
+pub use native::{D3d11Frame, NativeGpuEncoder};
+#[cfg(feature = "native-ffmpeg")]
+pub use native::{NativeDecodedFrame, NativeDecoder, NativeEncoder, native_encoder_capabilities};
 
 use crate::{MediaError, MediaTime, RawFrame, Result, Size};
 use bytes::Bytes;

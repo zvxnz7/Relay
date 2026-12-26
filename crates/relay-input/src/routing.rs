@@ -3,7 +3,10 @@ use crate::{
     Result, State, normalize,
 };
 use smallvec::SmallVec;
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// Local physical input. Injected input must be identified by the platform adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +116,7 @@ pub struct Router {
     active: Option<usize>,
     pending: Option<(usize, Edge)>,
     unavailable: HashSet<String>,
+    regions: HashMap<String, Rect>,
     physical_keys: [bool; 256],
     passed_keys: [bool; 256],
     swallowed_keys: [bool; 256],
@@ -146,6 +150,7 @@ impl Router {
             active: None,
             pending: None,
             unavailable: HashSet::new(),
+            regions: HashMap::new(),
             physical_keys: [false; 256],
             passed_keys: [false; 256],
             swallowed_keys: [false; 256],
@@ -175,6 +180,49 @@ impl Router {
     }
     pub fn active_target(&self) -> Option<&RemoteTarget> {
         self.active.and_then(|i| self.targets[i].as_deref())
+    }
+
+    /// Restrict an assigned monitor to a physical-pixel subregion before
+    /// starting capture. Stop and rebuild the router when the region moves.
+    pub fn restrict_to_region(&mut self, display_id: &str, region: Rect) -> Result<()> {
+        if self.active.is_some() || !self.armed {
+            return Err(InputError::Invalid("routing must be idle and armed".into()));
+        }
+        let display = self
+            .layout
+            .displays()
+            .iter()
+            .find(|d| d.id.0 == display_id)
+            .filter(|_| self.layout.target(display_id).is_some())
+            .ok_or_else(|| InputError::Invalid("region requires an assigned display".into()))?;
+        let right = i64::from(region.x) + i64::from(region.width) - 1;
+        let bottom = i64::from(region.y) + i64::from(region.height) - 1;
+        if region.width == 0
+            || region.height == 0
+            || right > i64::from(i32::MAX)
+            || bottom > i64::from(i32::MAX)
+            || !crate::geometry::contains(
+                display.bounds,
+                Point {
+                    x: region.x,
+                    y: region.y,
+                },
+            )
+            || !crate::geometry::contains(
+                display.bounds,
+                Point {
+                    x: right as i32,
+                    y: bottom as i32,
+                },
+            )
+        {
+            return Err(InputError::Invalid(
+                "region must lie within the assigned display".into(),
+            ));
+        }
+        self.pending = None;
+        self.regions.insert(display_id.into(), region);
+        Ok(())
     }
 
     /// Seed only currently held modifiers when a native session starts.
@@ -228,6 +276,7 @@ impl Router {
             .map(|d| layout.target(&d.id.0).cloned().map(Arc::new))
             .collect();
         self.layout = layout;
+        self.regions.clear();
         out
     }
 
@@ -255,12 +304,21 @@ impl Router {
                 self.targets[i]
                     .as_ref()
                     .is_some_and(|t| !self.unavailable.contains(&t.device_id))
+                    && self
+                        .regions
+                        .get(&self.layout.displays()[i].id.0)
+                        .is_none_or(|region| crate::geometry::contains(*region, point))
             });
         if candidate != self.active {
             match candidate {
                 None => self.release(out),
                 Some(i) => {
-                    let rect = self.layout.displays()[i].bounds;
+                    let display = &self.layout.displays()[i];
+                    let rect = self
+                        .regions
+                        .get(&display.id.0)
+                        .copied()
+                        .unwrap_or(display.bounds);
                     let edge = match self.pending {
                         Some((n, edge)) if n == i => edge,
                         _ => {

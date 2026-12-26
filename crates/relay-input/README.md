@@ -23,6 +23,13 @@ Mirrored or overlapping monitors are rejected because a pointer cannot
 independently select them. A layout replacement disarms routing until the host
 starts a new session.
 
+For a windowed remote view, call `Router::restrict_to_region` before starting
+native capture. The region must lie inside the assigned physical monitor.
+Leaving the region releases the remote target. Stop capture and rebuild the
+router when the window or video geometry changes. The [renderer](../relay-render/README.md)
+provides `ViewInputRouter::set_viewport` to calculate the visible video region
+and map pointer positions through scaling and cropping.
+
 ## Build and test
 
 Rust 1.88 or newer is required. The crate has its own Cargo workspace and lock

@@ -5,6 +5,8 @@ use std::time::Duration;
 mod wayland;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::{GpuCaptureSession, GpuFrame};
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -21,11 +23,61 @@ pub struct Display {
     pub adapter: String,
 }
 
+/// Native acquisition counters, before and after the capture rate limit.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CaptureStatistics {
+    pub updates: u64,
+    pub rate_limited: u64,
+    pub pool_dropped: u64,
+}
+
 /// Sessions are owned by their calling thread. A timeout without an update returns None.
 pub trait CaptureSession {
     fn next_frame(&mut self, timeout: Duration) -> Result<Option<RawFrame>>;
+    /// Limit work before readback when the backend supports it. False means
+    /// the caller must pace delivered frames itself.
+    fn set_frame_rate_limit(&mut self, _fps: u32) -> Result<bool> {
+        Ok(false)
+    }
+    fn capture_statistics(&self) -> Option<CaptureStatistics> {
+        None
+    }
     /// Idempotent. The session cannot be resumed after stopping.
     fn stop(&mut self);
+}
+
+#[cfg(any(windows, test))]
+pub(crate) struct CaptureRateLimiter {
+    period: u64,
+    next: Option<u64>,
+}
+
+#[cfg(any(windows, test))]
+impl CaptureRateLimiter {
+    pub(crate) fn new(fps: u32) -> Result<Self> {
+        if !(1..=240).contains(&fps) {
+            return Err(MediaError::InvalidConfig(
+                "capture fps must be 1..=240".into(),
+            ));
+        }
+        Ok(Self {
+            period: 1_000_000 / u64::from(fps),
+            next: None,
+        })
+    }
+
+    pub(crate) fn accept(&mut self, now: u64) -> bool {
+        let due = self.next.unwrap_or(now);
+        if now.saturating_add((self.period / 8).min(1000)) < due {
+            return false;
+        }
+        self.next = Some(if now > due.saturating_add(self.period) {
+            now.saturating_add(self.period)
+        } else {
+            due.saturating_add(self.period)
+        });
+        true
+    }
 }
 
 pub fn enumerate_displays() -> Result<Vec<Display>> {
@@ -131,5 +183,16 @@ mod tests {
         );
         let (original, _) = rotate_bgra(rotated, size, 3);
         assert_eq!(original, pixels);
+    }
+
+    #[test]
+    fn capture_rate_limit_tolerates_jitter_and_skips_backlog() {
+        assert!(CaptureRateLimiter::new(0).is_err());
+        let mut limiter = CaptureRateLimiter::new(60).unwrap();
+        assert!(limiter.accept(0));
+        assert!(!limiter.accept(8_000));
+        assert!(limiter.accept(16_400));
+        assert!(limiter.accept(1_000_000));
+        assert!(!limiter.accept(1_001_000));
     }
 }

@@ -9,15 +9,24 @@ compile_error!("relay-media supports Windows and Linux only");
 mod capture;
 mod codec;
 mod frame;
+#[cfg(windows)]
+pub mod gpu;
 mod queue;
 
 pub use capture::{
-    CaptureSession, Display, DisplayId, enumerate_displays, open_capture, open_wayland_capture,
+    CaptureSession, CaptureStatistics, Display, DisplayId, enumerate_displays, open_capture,
+    open_wayland_capture,
 };
+#[cfg(windows)]
+pub use capture::{GpuCaptureSession, GpuFrame};
 pub use codec::{
     CodecConfig, DecodedFrame, Decoder, DecoderBackend, EncodedFrame, Encoder, EncoderChoice,
     EncoderConfig, EncoderInfo, EncoderKind, EncoderStats, list_encoders, probe_encoder,
 };
+#[cfg(all(feature = "native-ffmpeg", windows))]
+pub use codec::{D3d11Frame, NativeGpuEncoder};
+#[cfg(feature = "native-ffmpeg")]
+pub use codec::{NativeDecodedFrame, NativeDecoder, NativeEncoder, native_encoder_capabilities};
 pub use frame::{Cursor, CursorShape, CursorShapeKind, MediaTime, RawFrame, Rect, Size};
 pub use queue::LatestQueue;
 
