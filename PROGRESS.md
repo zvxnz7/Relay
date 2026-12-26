@@ -4,6 +4,22 @@ Append-only log of what was built and verified. Newest entries first.
 
 ---
 
+## Task 003 — Native input engine (2026-12-26)
+
+- Added the standalone `crates/relay-input` workspace with physical key
+  events, monitor routing, native Windows and X11 adapters, bounded injection
+  and capture queues, emergency release and lease-based recovery.
+- Reused the media engine's display types and enumeration. Added a standalone
+  demo, integration guidance and tests.
+- Windows passed formatting, Clippy and 15 automated tests. A short passive
+  hook test passed. Live suppression and SendInput still need an interactive
+  validation session.
+- Ubuntu 24.04 on `zvserver` passed formatting, compilation, Clippy and
+  15 automated tests. A private Xvfb test verified XTest injection and
+  XInput2 feedback filtering.
+- Wayland input, physical Ubuntu desktop validation and application and
+  authenticated transport integration remain open.
+
 ## v0.1.0 — Project foundation (2026-12-26) — COMPLETE
 
 ### Delivered

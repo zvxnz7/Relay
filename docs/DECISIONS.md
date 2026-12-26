@@ -151,3 +151,19 @@ Tauri projects; `npm run check` aggregates frontend gates.
 
 **Rationale:** one obvious source for the UI; Cargo stays authoritative for
 the binary. A shared bump script may replace this if drift appears.
+
+## D012 — Standalone native input and monitor routing
+
+**Status:** accepted for the input engine (2026-12-26)
+
+**Decision:** keep input in an independent Rust crate that reuses the media
+engine's display geometry. Use Windows low-level hooks for opt-in suppression
+and SendInput for injection. Use XInput2 and XTest for passive X11 capture and
+injection. Defer Wayland access to compositor-mediated portal and libei
+integration.
+
+**Rationale:** a pure routing state machine and bounded native queues keep
+input independent of the authenticated transport. Explicit activation,
+emergency release and endpoint leases limit the impact of session failures.
+X11 suppression is unavailable, and live Windows suppression still needs
+interactive validation.

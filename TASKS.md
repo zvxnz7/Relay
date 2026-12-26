@@ -43,6 +43,9 @@ it being `ready` or explicitly approved.
 - [ ] Remote Desktop page: session list + live session view.
 - [ ] Remote input: keyboard/mouse injection (Windows first), emergency
       local-input restore shortcut.
+      Standalone engine and automated tests are in `crates/relay-input`.
+      Live Windows suppression and injection validation and application
+      integration remain open.
 - [ ] Audio streaming (remote audio to controller).
 
 ## M3 — Monitors & input flow
@@ -51,6 +54,8 @@ it being `ready` or explicitly approved.
 - [ ] Assign remote desktops to individual physical monitors.
 - [ ] Seamless input redirection when the pointer crosses between local and
       remote monitors (Logitech Flow behaviour).
+      The standalone routing engine is implemented. Fullscreen rendering,
+      authenticated delivery and interactive validation remain open.
 
 ## M4 — Files & clipboard
 
