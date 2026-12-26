@@ -32,8 +32,7 @@ and map pointer positions through scaling and cropping.
 
 ## Build and test
 
-Rust 1.88 or newer is required. The crate has its own Cargo workspace and lock
-file. Build from the repository root with these commands.
+Rust 1.88 or newer is required. The crate uses the root Cargo workspace and lockfile. Build from the repository root with these commands.
 
 ```text
 cargo fmt --manifest-path crates/relay-input/Cargo.toml -- --check

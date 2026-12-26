@@ -11,6 +11,8 @@ use std::fmt;
 pub enum AppError {
     /// The device hostname could not be read.
     Hostname(String),
+    /// The controller runtime failed to start or rejected a device command.
+    Controller(String),
     /// Anything unexpected.
     Unexpected(String),
 }
@@ -21,6 +23,7 @@ impl fmt::Display for AppError {
             Self::Hostname(message) => {
                 write!(f, "failed to read hostname: {message}")
             }
+            Self::Controller(message) => write!(f, "controller error: {message}"),
             Self::Unexpected(message) => write!(f, "unexpected error: {message}"),
         }
     }
@@ -38,6 +41,7 @@ impl serde::Serialize for AppError {
 
         let kind = match self {
             Self::Hostname(_) => "hostname",
+            Self::Controller(_) => "controller",
             Self::Unexpected(_) => "unexpected",
         };
 
@@ -74,5 +78,14 @@ mod tests {
 
         assert_eq!(json["kind"], "unexpected");
         assert_eq!(json["message"], "unexpected error: disk on fire");
+    }
+
+    #[test]
+    fn controller_error_serialises_with_controller_kind() {
+        let error = AppError::Controller("identity: boom".into());
+        let json = serde_json::to_value(&error).expect("serialise AppError");
+
+        assert_eq!(json["kind"], "controller");
+        assert_eq!(json["message"], "controller error: identity: boom");
     }
 }

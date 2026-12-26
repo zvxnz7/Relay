@@ -20,6 +20,10 @@ it being `ready` or explicitly approved.
 
 ## M1 — Discovery & pairing (ready)
 
+- [ ] Review the disabled prototype before enabling it. Propagate trust-store
+      failures on Forget in all controller states and test persistence after
+      restart. Verify event permissions and status labels before UI integration.
+
 - [ ] Investigate and select mDNS implementation for Windows/Ubuntu/macOS
       (candidate: `mdns-sd`); validate on Windows 11 + Ubuntu 24.04.
 - [ ] Define the device identity + pairing protocol (out-of-band
@@ -58,6 +62,9 @@ it being `ready` or explicitly approved.
       authenticated delivery and interactive validation remain open.
 
 ## M4 — Files & clipboard
+
+The local engines are in the shared workspace. Authenticated delivery,
+consent controls and session UI are still pending.
 
 - [ ] Remote file explorer (browse paired device filesystems).
 - [ ] Drag-and-drop transfers with progress + resume.

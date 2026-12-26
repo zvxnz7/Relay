@@ -6,10 +6,8 @@ rust-version = "1.88"
 publish = false
 description = "Native remote desktop presentation and transport-independent local media pipeline"
 
-[workspace]
-
 [features]
-default = ["native-ffmpeg"]
+default = []
 native-ffmpeg = ["relay-media/native-ffmpeg"]
 
 [dependencies]

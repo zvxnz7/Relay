@@ -48,11 +48,12 @@ a cloud in the middle.
   allowances for inline styles, self-hosted fonts/images and the Tauri IPC
   - Vite HMR endpoints. Must be widened deliberately, feature by feature.
 - **Capabilities** (`src-tauri/capabilities/default.json`): the main window
-  gets `core:default`, `opener:default` and only the three window-monitor
-  permissions the Displays page uses. New features add named permissions,
-  not blanket access.
-- **No remote surface yet:** the foundation milestone exposes exactly one
-  IPC command (`app_info`), which is read-only and non-sensitive.
+  can enumerate attached monitors. The default build has no opener plugin,
+  device commands or discovery runtime. The experimental device code is
+  unreviewed and excluded from normal launches.
+- **No remote surface yet:** the default app exposes read-only app_info and
+  native_report commands. The latter enumerates displays and checks geometry
+  and size limits. It never activates capture, injection or clipboard access.
 - **Firewall rule:** Relay may need inbound LAN ports (mDNS 5353, QUIC
   port). Firewall changes require explicit user approval — Relay will
   propose, never apply silently.

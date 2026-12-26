@@ -1,3 +1,10 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  errorMessage,
+  fetchNativeReport,
+  type NativeReport,
+} from "@/lib/tauri";
 import { Info } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
@@ -12,6 +19,65 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { osDisplayName } from "@/lib/format";
+
+type CheckState =
+  | { status: "idle" | "loading" }
+  | { status: "ready"; data: NativeReport }
+  | { status: "error"; message: string };
+
+function NativeCheck() {
+  const [state, setState] = useState<CheckState>({ status: "idle" });
+  async function check() {
+    setState({ status: "loading" });
+    try {
+      setState({ status: "ready", data: await fetchNativeReport() });
+    } catch (error) {
+      setState({ status: "error", message: errorMessage(error) });
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Local compatibility</CardTitle>
+        <CardDescription>
+          Check display layout and transfer limits without capturing your screen
+          or reading your clipboard.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={state.status === "loading"}
+          onClick={check}
+        >
+          {state.status === "loading" ? "Checking…" : "Check this computer"}
+        </Button>
+        <div aria-live="polite">
+          {state.status === "error" && (
+            <p role="alert" className="text-sm text-destructive">
+              {state.message}
+            </p>
+          )}
+          {state.status === "ready" && (
+            <div className="divide-y divide-border/60">
+              <DetailRow label="Displays with valid geometry">
+                {state.data.displays}
+              </DetailRow>
+              <DetailRow label="Maximum file chunk">
+                {state.data.fileChunkBytes / 1048576} MiB
+              </DetailRow>
+              <DetailRow label="Clipboard payload limit">
+                {state.data.clipboardBytes / 1048576} MiB
+              </DetailRow>
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 function AboutSection() {
   const state = useAppInfo();
@@ -87,6 +153,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
+        <NativeCheck />
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
           <Info className="size-3.5" aria-hidden />
           Pairing, shortcuts, monitoring and power settings appear here as their

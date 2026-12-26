@@ -85,7 +85,7 @@ export function DisplaysPage() {
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               {state.data.map((monitor, index) => (
-                <Card key={monitor.name || index}>
+                <Card key={index}>
                   <CardHeader>
                     <CardTitle>
                       {monitor.name || `Monitor ${index + 1}`}

@@ -6,9 +6,6 @@ rust-version = "1.88"
 description = "Transport-independent native desktop capture and H.264 media engine for Relay"
 publish = false
 
-# Kept independent of the application workspace while the networking milestone evolves.
-[workspace]
-
 [dependencies]
 thiserror = "2"
 bytes = "1"

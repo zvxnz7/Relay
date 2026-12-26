@@ -1,0 +1,13 @@
+[package]
+name = "relay-pairing"
+description = "Relay pairing and trust: trust store, short authentication strings, expiry and rate limits"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+hkdf = { workspace = true }
+sha2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

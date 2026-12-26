@@ -1,0 +1,17 @@
+[package]
+name = "relay-transport"
+description = "Relay QUIC/TLS transport: pinned identities, bounded frames and control channels"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+relay-protocol = { path = "../relay-protocol" }
+relay-identity = { path = "../relay-identity" }
+quinn = { workspace = true }
+rustls = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

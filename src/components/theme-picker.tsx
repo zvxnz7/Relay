@@ -1,3 +1,4 @@
+import { RadioGroup } from "radix-ui";
 import { useTheme } from "next-themes";
 import { cn } from "cn";
 import { THEME_OPTIONS } from "@/lib/theme";
@@ -10,20 +11,19 @@ export function ThemePicker() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div
-      role="radiogroup"
+    <RadioGroup.Root
+      value={theme}
+      onValueChange={setTheme}
+      orientation="horizontal"
       aria-label="Theme"
       className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
     >
       {THEME_OPTIONS.map((option) => {
         const active = theme === option.value;
         return (
-          <button
+          <RadioGroup.Item
             key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => setTheme(option.value)}
+            value={option.value}
             className={cn(
               "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all duration-150",
               active
@@ -33,9 +33,9 @@ export function ThemePicker() {
           >
             <option.icon className="size-3.5" aria-hidden />
             {option.label}
-          </button>
+          </RadioGroup.Item>
         );
       })}
-    </div>
+    </RadioGroup.Root>
   );
 }

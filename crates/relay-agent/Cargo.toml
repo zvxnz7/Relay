@@ -1,0 +1,31 @@
+[package]
+name = "relay-agent"
+description = "Relay remote agent: standalone daemon for Windows and Linux machines"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "relay-agent"
+path = "src/main.rs"
+
+[lib]
+name = "relay_agent"
+path = "src/lib.rs"
+
+[dependencies]
+relay-protocol = { path = "../relay-protocol" }
+relay-identity = { path = "../relay-identity" }
+relay-discovery = { path = "../relay-discovery" }
+relay-transport = { path = "../relay-transport" }
+relay-pairing = { path = "../relay-pairing" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { workspace = true }
+hostname = { workspace = true }
+dirs = { workspace = true }
+rand = { workspace = true }

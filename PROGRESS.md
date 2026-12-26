@@ -4,6 +4,35 @@ Append-only log of what was built and verified. Newest entries first.
 
 ---
 
+## Combined desktop workspace (2026-12-27)
+
+- Integrated the media worktree through commit 23ab2b6 and copied its
+  uncommitted file and clipboard source into the main project.
+- Consolidated five engines into one Cargo workspace and lockfile. Added
+  a read-only compatibility check in Settings. Remote sessions remain off.
+- Default native module tests passed on Windows outside the sandbox.
+  Interactive capture, input hooks and FFmpeg tests remain opt-in.
+
+## Foundation verification and repairs (2026-12-27)
+
+- Preserved the unfinished device prototype behind an off-by-default Cargo
+  feature. Normal launches only register app_info. Removed the opener plugin
+  and restricted the main window to monitor enumeration.
+- Fixed TypeScript failures, event cleanup, structured IPC errors, display
+  list keys and keyboard theme selection. Added navigation, recovery and
+  error tests. Included Vite configuration in type checking.
+- Excluded workspace build output and isolated unrelated rp-images files
+  from Vite scanning and serving. Local HEAD checks returned 200 for the
+  application and 403 for the archived HTML page.
+- Verified formatting, type checking, ESLint, 9 frontend tests, production
+  frontend build, Rust check, Clippy, 5 desktop tests and a responsive
+  Windows window via npm run tauri dev. The experimental workspace targets
+  passed compilation after fixing a test assertion. No LAN tests were run.
+- Follow-up risks include ignored trust removal errors in the prototype,
+  a React development warning from next-themes injecting a script, and
+  an obsolete local npm python setting. Review tracked rp-images before
+  sharing this repository.
+
 ## Task 003 — Native input engine (2026-12-26)
 
 - Added the standalone `crates/relay-input` workspace with physical key

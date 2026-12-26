@@ -5,3 +5,6 @@
 //! paths; they return `AppError` instead.
 
 pub mod app;
+#[cfg(feature = "experimental-devices")]
+pub mod devices;
+pub mod native;

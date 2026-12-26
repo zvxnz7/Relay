@@ -1,0 +1,13 @@
+[package]
+name = "relay-discovery"
+description = "Relay mDNS discovery: advertising, browsing and the discovered-device registry"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+mdns-sd = { workspace = true }
+if-addrs = "0.13"
+thiserror = { workspace = true }
+tracing = { workspace = true }
+hostname = { workspace = true }

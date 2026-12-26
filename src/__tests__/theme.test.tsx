@@ -25,5 +25,10 @@ describe("theme switching", () => {
       expect(document.documentElement.classList.contains("light")).toBe(true);
     });
     expect(document.documentElement.classList.contains("dark")).toBe(false);
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked(),
+    );
+    expect(document.documentElement).toHaveClass("dark");
   });
 });

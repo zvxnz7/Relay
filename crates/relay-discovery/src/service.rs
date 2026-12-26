@@ -1,0 +1,387 @@
+//! mDNS advertising (agent side) and browsing (controller side).
+//!
+//! The agent advertises a `_relay._udp.local.` service carrying untrusted
+//! claims about itself (device id, name, OS, arch, versions). The controller
+//! browses for that service type and feeds a [`DiscoveryRegistry`].
+//!
+//! Discovery grants **no trust**: everything announced here is a claim the
+//! peer makes about itself, confirmed only later by an authenticated relay
+//! connection.
+
+use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+
+use crate::error::{DiscoveryError, DiscoveryResult};
+use crate::registry::{DiscoveredDevice, DiscoveryRegistry};
+
+/// The mDNS service type Relay agents advertise and controllers browse.
+pub const SERVICE_TYPE: &str = "_relay._udp.local.";
+
+/// TXT key: device identifier (hex SHA-256 of the identity SPKI).
+pub const TXT_DEVICE_ID: &str = "id";
+/// TXT key: human-readable device name.
+pub const TXT_NAME: &str = "name";
+/// TXT key: operating system family.
+pub const TXT_OS: &str = "os";
+/// TXT key: CPU architecture.
+pub const TXT_ARCH: &str = "arch";
+/// TXT key: protocol version (decimal).
+pub const TXT_PROTOCOL_VERSION: &str = "v";
+/// TXT key: agent version.
+pub const TXT_AGENT_VERSION: &str = "av";
+
+/// Current unix time in milliseconds.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock before unix epoch")
+        .as_millis() as u64
+}
+
+/// The untrusted claims a Relay agent announces over mDNS.
+#[derive(Debug, Clone)]
+pub struct AdvertisedInfo {
+    /// Device identifier (hex SHA-256 of the identity SPKI).
+    pub device_id: String,
+    /// Human-readable device name.
+    pub name: String,
+    /// Operating system family (`windows`, `linux`).
+    pub os: String,
+    /// CPU architecture.
+    pub arch: String,
+    /// Wire protocol version.
+    pub protocol_version: u16,
+    /// Agent version.
+    pub agent_version: String,
+}
+
+impl AdvertisedInfo {
+    /// Builds the mDNS instance name for this device.
+    ///
+    /// The name is the sanitized device name plus a short fingerprint so
+    /// two devices with the same display name do not collide.
+    #[must_use]
+    pub fn instance_name(&self) -> String {
+        let sanitized: String = self
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '.' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let trimmed = sanitized.trim_matches('-');
+        let truncated: String = trimmed.chars().take(40).collect();
+        let base = if truncated.is_empty() {
+            "relay".to_owned()
+        } else {
+            truncated
+        };
+        let fingerprint: String = self.device_id.chars().take(8).collect();
+        format!("{base}-{fingerprint}")
+    }
+
+    /// The TXT record properties announced with the service.
+    #[must_use]
+    pub fn txt_properties(&self) -> Vec<(String, String)> {
+        let name: String = self.name.chars().take(64).collect();
+        vec![
+            (TXT_DEVICE_ID.to_owned(), self.device_id.clone()),
+            (TXT_NAME.to_owned(), name),
+            (TXT_OS.to_owned(), self.os.clone()),
+            (TXT_ARCH.to_owned(), self.arch.clone()),
+            (
+                TXT_PROTOCOL_VERSION.to_owned(),
+                self.protocol_version.to_string(),
+            ),
+            (TXT_AGENT_VERSION.to_owned(), self.agent_version.clone()),
+        ]
+    }
+}
+
+/// Builds a [`DiscoveredDevice`] from a resolved mDNS service, or `None`
+/// when the advertisement lacks the required properties.
+fn device_from_service_info(info: &ServiceInfo) -> Option<DiscoveredDevice> {
+    let device_id = info.get_property_val_str(TXT_DEVICE_ID)?.to_owned();
+    if device_id.is_empty() {
+        return None;
+    }
+
+    let name = info
+        .get_property_val_str(TXT_NAME)
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| instance_name_hint(info.get_fullname()), str::to_owned);
+    let os = info
+        .get_property_val_str(TXT_OS)
+        .unwrap_or("unknown")
+        .to_owned();
+    let arch = info
+        .get_property_val_str(TXT_ARCH)
+        .unwrap_or("unknown")
+        .to_owned();
+    let protocol_version = info
+        .get_property_val_str(TXT_PROTOCOL_VERSION)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let agent_version = info
+        .get_property_val_str(TXT_AGENT_VERSION)
+        .unwrap_or("unknown")
+        .to_owned();
+
+    let endpoint = endpoint_from_addresses(info.get_addresses(), info.get_port())?;
+
+    Some(DiscoveredDevice {
+        device_id,
+        name,
+        os,
+        arch,
+        protocol_version,
+        agent_version,
+        endpoint,
+        fullname: info.get_fullname().to_owned(),
+        last_seen_ms: now_ms(),
+    })
+}
+
+/// Derives a display hint from an mDNS instance full name.
+fn instance_name_hint(fullname: &str) -> String {
+    fullname
+        .split('.')
+        .next()
+        .filter(|head| !head.is_empty())
+        .unwrap_or("unknown device")
+        .to_owned()
+}
+
+/// Chooses a stable endpoint string from the announced addresses.
+///
+/// Prefers sorted IPv4 addresses; falls back to IPv6 in bracket notation.
+fn endpoint_from_addresses(addresses: &HashSet<IpAddr>, port: u16) -> Option<String> {
+    let mut ipv4: Vec<Ipv4Addr> = addresses
+        .iter()
+        .filter_map(|address| match address {
+            IpAddr::V4(v4) => Some(*v4),
+            IpAddr::V6(_) => None,
+        })
+        .collect();
+    ipv4.sort();
+    if let Some(first) = ipv4.first() {
+        return Some(format!("{first}:{port}"));
+    }
+
+    let mut ipv6: Vec<IpAddr> = addresses.iter().copied().collect();
+    ipv6.sort();
+    ipv6.first().map(|ip| format!("[{ip}]:{port}"))
+}
+
+/// The best-effort primary non-loopback IPv4 address of this host.
+fn primary_local_ipv4() -> Option<IpAddr> {
+    let interfaces = if_addrs::get_if_addrs().ok()?;
+    interfaces
+        .iter()
+        .filter(|intf| !intf.is_loopback())
+        .find_map(|intf| match intf.ip() {
+            IpAddr::V4(v4) if !v4.is_loopback() => Some(IpAddr::V4(v4)),
+            _ => None,
+        })
+}
+
+/// A running mDNS advertisement or browsing session.
+///
+/// Drop [`DiscoveryService`] (via [`DiscoveryService::stop`]) to unregister
+/// the advertised service and shut the daemon down cleanly.
+pub struct DiscoveryService {
+    daemon: ServiceDaemon,
+    /// Set for browsing sessions; kept alive so the worker thread's channel
+    /// stays open.
+    _registry: Option<Arc<DiscoveryRegistry>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    /// Set for advertising sessions; used to unregister on stop.
+    fullname: Option<String>,
+}
+
+impl DiscoveryService {
+    /// Advertises `info` on port `port` over mDNS (agent side).
+    ///
+    /// # Errors
+    ///
+    /// Propagates mDNS daemon errors and rejects unusable host names.
+    pub fn advertise(info: &AdvertisedInfo, port: u16) -> DiscoveryResult<Self> {
+        let daemon = ServiceDaemon::new()?;
+
+        let host_name = hostname::get()
+            .map_err(|error| DiscoveryError::Invalid(format!("could not read host name: {error}")))?
+            .to_string_lossy()
+            .into_owned();
+        // mDNS host names live in the `.local.` domain; mdns-sd enforces it.
+        let host_name = if host_name.ends_with(".local.") {
+            host_name
+        } else {
+            format!("{host_name}.local.")
+        };
+
+        // `enable_addr_auto` keeps the announced addresses in sync with the
+        // host's interfaces; this initial value only matters until the first
+        // interface event.
+        let ip = primary_local_ipv4().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let properties = info.txt_properties();
+        let service_info = ServiceInfo::new(
+            SERVICE_TYPE,
+            &info.instance_name(),
+            &host_name,
+            ip.to_string(),
+            port,
+            &properties[..],
+        )?;
+        let service_info = service_info.enable_addr_auto();
+        let fullname = service_info.get_fullname().to_owned();
+
+        daemon.register(service_info)?;
+        tracing::info!(fullname = %fullname, port, "advertising relay agent over mDNS");
+
+        Ok(Self {
+            daemon,
+            _registry: None,
+            worker: None,
+            fullname: Some(fullname),
+        })
+    }
+
+    /// Browses for Relay agents and feeds `registry` (controller side).
+    ///
+    /// A background thread translates mDNS events into registry updates:
+    /// resolved services refresh or add entries, removals (goodbye or TTL
+    /// expiry) drop them.
+    ///
+    /// # Errors
+    ///
+    /// Propagates mDNS daemon errors and thread-spawn failures.
+    pub fn browse(registry: Arc<DiscoveryRegistry>) -> DiscoveryResult<Self> {
+        let daemon = ServiceDaemon::new()?;
+        let receiver = daemon.browse(SERVICE_TYPE)?;
+
+        let registry_for_worker = Arc::clone(&registry);
+        let worker = std::thread::Builder::new()
+            .name("relay-mdns-browse".to_owned())
+            .spawn(move || {
+                for event in receiver.iter() {
+                    match event {
+                        ServiceEvent::ServiceResolved(info) => {
+                            if let Some(device) = device_from_service_info(&info) {
+                                tracing::debug!(
+                                    device_id = %device.device_id,
+                                    endpoint = %device.endpoint,
+                                    "discovered relay agent over mDNS"
+                                );
+                                registry_for_worker.update(device);
+                            } else {
+                                tracing::debug!(
+                                    fullname = %info.get_fullname(),
+                                    "ignoring relay advertisement without device id"
+                                );
+                            }
+                        }
+                        ServiceEvent::ServiceRemoved(_, fullname) => {
+                            if registry_for_worker.remove_by_fullname(&fullname).is_some() {
+                                tracing::debug!(fullname = %fullname, "relay agent went away");
+                            }
+                        }
+                        ServiceEvent::SearchStarted(_)
+                        | ServiceEvent::SearchStopped(_)
+                        | ServiceEvent::ServiceFound(_, _) => {}
+                    }
+                }
+                tracing::debug!("mDNS browse worker stopped");
+            })
+            .map_err(|error| DiscoveryError::Invalid(format!("mDNS browse thread: {error}")))?;
+
+        Ok(Self {
+            daemon,
+            _registry: Some(registry),
+            worker: Some(worker),
+            fullname: None,
+        })
+    }
+
+    /// Unregisters (agent side), shuts the daemon down and joins the browse
+    /// worker (controller side).
+    pub fn stop(mut self) {
+        if let Some(fullname) = self.fullname.as_ref() {
+            match self.daemon.unregister(fullname) {
+                Ok(status) => {
+                    // Wait briefly for the goodbye packet to be sent.
+                    let _ = status.recv_timeout(std::time::Duration::from_secs(2));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, fullname = %fullname, "mDNS unregister failed");
+                }
+            }
+        }
+        if let Err(error) = self.daemon.shutdown() {
+            tracing::warn!(%error, "mDNS daemon shutdown failed");
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> AdvertisedInfo {
+        AdvertisedInfo {
+            device_id: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+                .to_owned(),
+            name: "My Test Box".to_owned(),
+            os: "linux".to_owned(),
+            arch: "x86_64".to_owned(),
+            protocol_version: 1,
+            agent_version: "0.1.0".to_owned(),
+        }
+    }
+
+    #[test]
+    fn instance_name_is_sanitized_and_unique() {
+        let name = info().instance_name();
+        assert!(name.starts_with("My-Test-Box-"));
+        assert!(name.ends_with("a1b2c3d4"));
+        assert!(
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        );
+
+        // Empty names fall back to "relay".
+        let mut anonymous = info();
+        anonymous.name = "  ".to_owned();
+        assert!(anonymous.instance_name().starts_with("relay-"));
+    }
+
+    #[test]
+    fn endpoint_prefers_sorted_ipv4_and_formats_ipv6() {
+        let mut addresses = HashSet::new();
+        addresses.insert(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)));
+        addresses.insert(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)));
+        assert_eq!(
+            endpoint_from_addresses(&addresses, 4242).as_deref(),
+            Some("192.168.1.10:4242")
+        );
+
+        let mut v6_only = HashSet::new();
+        v6_only.insert(IpAddr::V6("::1".parse().unwrap()));
+        assert_eq!(
+            endpoint_from_addresses(&v6_only, 4242).as_deref(),
+            Some("[::1]:4242")
+        );
+
+        assert!(endpoint_from_addresses(&HashSet::new(), 4242).is_none());
+    }
+}

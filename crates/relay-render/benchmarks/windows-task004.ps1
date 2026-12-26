@@ -1,5 +1,5 @@
 param(
-    [string]$Executable = (Join-Path $PSScriptRoot '../target/release/relay-render-demo.exe'),
+    [string]$Executable = (Join-Path $PSScriptRoot '../../../target/release/relay-render-demo.exe'),
     [int]$Source = 1,
     [int]$Destination = 0,
     [ValidateRange(1, 10)][int]$Duration = 3,

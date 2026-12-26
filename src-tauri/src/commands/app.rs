@@ -16,7 +16,7 @@ pub struct AppInfo {
     pub name: String,
     /// Application version (from Cargo at compile time).
     pub version: String,
-    /// Operating system family (`windows`, `linux`, `macos`, …).
+    /// Operating system family (`windows`, `linux`).
     pub os: String,
     /// CPU architecture (`x86_64`, `aarch64`, …).
     pub arch: String,

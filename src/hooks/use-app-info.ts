@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchAppInfo, type AppInfo } from "@/lib/tauri";
+import { errorMessage, fetchAppInfo, type AppInfo } from "@/lib/tauri";
 
 /** Result state of the `useAppInfo` hook. */
 export type AppInfoState =
@@ -25,7 +25,7 @@ export function useAppInfo(): AppInfoState {
         if (!cancelled) {
           setState({
             status: "error",
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
           });
         }
       },

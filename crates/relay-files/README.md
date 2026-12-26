@@ -1,0 +1,72 @@
+# Relay files
+
+Capability-scoped filesystem access and streaming transfers for Windows and Linux. This crate has no network listener, authentication implementation or application state.
+
+## Security model
+
+Create shares from trusted local configuration with Shares::add. Each share starts with no grants. Grant an authenticated device only the operations it needs. Keep device identities from the authenticated transport, never derive them from IP addresses or request fields. Revoke a grant to deny subsequent operations and chunks. In-flight filesystem calls may finish before revocation is observed.
+
+Remote paths use RelPath, which rejects absolute paths, traversal, backslashes, alternate streams, Windows device names and reserved staging names. Directory handles are opened one component at a time without following links. Windows handles are checked for reparse attributes. File reads use no-follow opens. The root is opened once using ambient authority during local configuration. Cap-std 4.0.3 or later is required for its confinement fix.
+
+Local filesystem administrators and processes able to rewrite a share are trusted. Hard links and mounted filesystems can expose data already linked into a share. Configure roots accordingly. Avoid sharing sensitive trees or directories writable by untrusted local users. Windows junction and symlink tests exercise the handle checks. Root disk-space checks are estimates, especially for nested mounts and concurrent transfers.
+
+Operations use the running user's OS permissions. A delete requires both a delete grant and local confirmation. Overwrite requires a delete grant and a separate local confirmation. Never construct these confirmations from a remote message. Rename uses a no-replace OS operation. Cross-filesystem renames and filesystems without the needed primitive fail safely.
+
+## Architecture
+
+- scope provides explicit shares, device grants, local root discovery, paginated listings, metadata, creation, rename, deletion and root change notifications. Remote root listings expose granted shares only.
+- transfer builds a bounded manifest and hashes source files, reads chunks on demand after explicit acceptance, and writes to unique private partial files. Chunks and final contents are verified with BLAKE3. Finalization uses a no-replace rename, or replacement only with local approval.
+- A checkpoint records the local staging identifier, offset and prefix hash. Persist checkpoints and manifests in protected application state if restart recovery is needed. Resume copies the verified prefix into a fresh staging file, so a pre-existing hard link is never opened for writing. Extra bytes after a checkpoint are discarded. Keep local staging identifiers out of remote messages.
+- manager provides bounded queued and active jobs, per-device limits, priority aging, round-robin device selection, cooperative bandwidth credits and progress estimates. Schedule blocking filesystem work on bounded workers. The host must give input and video priority over bulk traffic.
+- transport defines requests, responses, offers, acknowledgements, progress, pause, cancellation, resume and errors. Its bounded local channel demonstrates backpressure. DropOffer describes a frontend drop target and requires explicit acceptance.
+
+## Build and demo
+
+Rust 1.88 or newer is required. Commands run from the repository root.
+
+```sh
+cargo test --locked --manifest-path crates/relay-files/Cargo.toml --all-targets
+cargo clippy --locked --manifest-path crates/relay-files/Cargo.toml --all-targets -- -D warnings
+cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin relay-files-demo
+cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin relay-files-demo -- --bench --small-files 1000 --jobs 4
+cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin relay-files-demo -- --bench --mib 100 --files 4 --jobs 4 --random --profile-integrity
+cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin relay-files-demo -- --bench --mib 1024 --resume
+```
+
+The demo creates and removes a fresh temporary directory. It checks free space first. Options include --compress, --random, --resume, --files, --jobs and --profile-integrity. Compression is optional per chunk and skips common compressed extensions and high-entropy samples. Local throughput includes verification and filesystem I/O. It is not a network measurement. Large benchmarks use roughly twice the test data size in disk space.
+
+## Rust usage
+
+```rust
+use relay_files::{RelPath, scope::{Permissions, Shares}};
+use relay_files::transfer::{Accepted, PreparedTransfer};
+use std::path::Path;
+
+let shares = Shares::default();
+let id = shares.add("Documents".into(), Path::new("/approved/documents"), true)?;
+shares.grant(id, "authenticated-device".into(), Permissions { read: true, ..Default::default() })?;
+let share = shares.open(id, "authenticated-device")?;
+let page = share.list(&RelPath::root(), Default::default())?;
+// After the user selects a file, prepare an offer. Send its manifest only.
+let offer = PreparedTransfer::prepare(share, "local-device".into(), &[RelPath::new("report.txt")?])?;
+// Only after the receiving user accepts the transfer:
+let accepted = Accepted::confirm(offer.manifest.id);
+let chunk = offer.read_chunk(0, 0, 256 * 1024, &accepted)?;
+# Ok::<(), relay_files::Error>(())
+```
+
+Receiver::with_limits validates the manifest and disk budget. Create directories, call start_file, feed ordered chunks, then finish. On interruption, checkpoint or pause and store the checkpoint locally. Resume with start_file and the checkpoint. Cancel removes the partial file. A dropped or failed transfer may leave a reserved partial file for recovery. Use verify_existing after a restart to confirm already finalized files. Copy and rename require the relevant grants. Directory copy uses the same verified transfer path.
+
+## Transport integration
+
+Authenticate before dispatching any request. Bind the connection identity to a locally opened share and call execute with locally determined approvals. Deliver offers, acceptance, rejection, configuration, cancellation, resume and completion reliably and in order. Chunk streams require ordered offsets per file or a bounded reordering layer. Enforce frame sizes before deserialization. Never trust a peer-supplied path, size, hash, permission or confirmation. Apply bounded queues and the manager's credits before reading or sending chunks. A final acknowledgement follows successful integrity verification.
+
+## Limitations and dependencies
+
+Listings sort up to 100,000 entries in memory and return at most 256 per page. Root watches are nonrecursive invalidations. Cross-volume moves fail. Destination directories may be merged; files never overwrite by default. Windows UNC roots work when explicitly configured and permitted by the OS. Filesystem semantics vary on network mounts. Native drag-and-drop requires a future window/frontend adapter.
+
+Cap-std and cap-fs-ext use Apache-2.0 with LLVM exception, Apache-2.0 or MIT. BLAKE3 offers CC0 or Apache terms. Notify uses CC0. Fs2, flate2, rustix and windows-sys use permissive MIT/Apache terms. Sysinfo uses MIT. Review transitive licenses for distribution.
+
+## Measurements
+
+See benchmarks/windows.md for measured local results and conditions.

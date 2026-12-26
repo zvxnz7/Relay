@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { availableMonitors, type Monitor } from "@tauri-apps/api/window";
 
 /**
@@ -11,6 +12,19 @@ export interface AppInfo {
   os: string;
   arch: string;
   hostname: string;
+}
+
+/** Rust commands reject with a serialized AppError, not an Error instance. */
+export function errorMessage(error: unknown): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return String(error);
 }
 
 /** True when running inside the Tauri webview (as opposed to a plain browser). */
@@ -26,4 +40,103 @@ export function fetchAppInfo(): Promise<AppInfo> {
 /** Lists the physical monitors attached to this machine. */
 export function fetchMonitors(): Promise<Monitor[]> {
   return availableMonitors();
+}
+
+// ── Devices ─────────────────────────────────────────────────────────────────
+
+/** Connection state of a discovered device; mirrors the Rust `ConnectionState`. */
+export type ConnectionState =
+  | "discovered"
+  | "connecting"
+  | "pairing"
+  | "connected"
+  | "reconnecting"
+  | "failed";
+
+/** UI-facing snapshot of one discovered device; mirrors the Rust `DeviceView`. */
+export interface DeviceView {
+  /** Stable device identifier (hex SHA-256 of the agent's SPKI). */
+  deviceId: string;
+  name: string;
+  /** OS family key, e.g. `windows` or `linux`. */
+  os: string;
+  /** CPU architecture key, e.g. `x86_64`. */
+  arch: string;
+  /** Agent version string. */
+  agentVersion: string;
+  /** Current network endpoint of the agent, if known. */
+  endpoint: string | null;
+  /** Whether the controller holds a pinned identity for this device. */
+  trusted: boolean;
+  state: ConnectionState;
+  /** Short-lived SAS confirmation code while pairing. */
+  pairingCode?: string;
+  /** Optional human-readable detail (failure reason, status note). */
+  detail?: string;
+}
+
+/** Device lifecycle event emitted by the backend as `device-status`. */
+export type DeviceEvent =
+  | { kind: "added"; device: DeviceView }
+  | { kind: "updated"; device: DeviceView }
+  | { kind: "removed"; deviceId: string };
+
+/** The current device list from the backend. */
+export function fetchDevices(): Promise<DeviceView[]> {
+  return invoke<DeviceView[]>("devices_list");
+}
+
+/** Begin the SAS pairing flow for a discovered device. */
+export function devicePair(deviceId: string): Promise<void> {
+  return invoke("device_pair", { deviceId });
+}
+
+/** Confirm a pairing challenge after the SAS codes match. */
+export function deviceConfirm(deviceId: string): Promise<void> {
+  return invoke("device_confirm", { deviceId });
+}
+
+/** Cancel an in-flight pairing attempt. */
+export function deviceCancel(deviceId: string): Promise<void> {
+  return invoke("device_cancel", { deviceId });
+}
+
+/** Retry a device whose connection failed. */
+export function deviceRetry(deviceId: string): Promise<void> {
+  return invoke("device_retry", { deviceId });
+}
+
+/** Disconnect a paired device (keeps its trust). */
+export function deviceDisconnect(deviceId: string): Promise<void> {
+  return invoke("device_disconnect", { deviceId });
+}
+
+/** Forget a device entirely, revoking its pinned identity. */
+export function deviceForget(deviceId: string): Promise<void> {
+  return invoke("device_forget", { deviceId });
+}
+
+/**
+ * Subscribe to device lifecycle events. Returns an unsubscribe function;
+ * safe to call from an effect cleanup.
+ */
+export function onDeviceStatus(
+  handler: (event: DeviceEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<DeviceEvent>("device-status", (e) => handler(e.payload));
+}
+
+/** Subscribe to backend resync hints (the event stream lagged behind). */
+export function onDeviceResync(handler: () => void): Promise<UnlistenFn> {
+  return listen("device-resync", () => handler());
+}
+
+export interface NativeReport {
+  displays: number;
+  fileChunkBytes: number;
+  clipboardBytes: number;
+}
+
+export function fetchNativeReport() {
+  return invoke<NativeReport>("native_report");
 }

@@ -16,7 +16,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 # Rust / Tauri
-src-tauri/target/
+target/
 src-tauri/gen/schemas/
 
 # Local environment files
@@ -36,3 +36,4 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+*.tsbuildinfo

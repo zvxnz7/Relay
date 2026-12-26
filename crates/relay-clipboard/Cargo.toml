@@ -1,0 +1,23 @@
+[package]
+name = "relay-clipboard"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+blake3 = "1.8"
+bincode = "1.3"
+clipboard-rs = { version = "0.3.6", features = ["wayland"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false }
+percent-encoding = "2"
+relay-files = { path = "../relay-files" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+
+[[bin]]
+name = "relay-clipboard-demo"
+path = "src/bin/demo.rs"

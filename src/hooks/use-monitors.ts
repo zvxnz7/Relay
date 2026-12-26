@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchMonitors } from "@/lib/tauri";
+import { errorMessage, fetchMonitors } from "@/lib/tauri";
 import type { Monitor } from "@tauri-apps/api/window";
 
 /** Result state of the `useMonitors` hook. */
@@ -26,7 +26,7 @@ export function useMonitors(): MonitorsState {
         if (!cancelled) {
           setState({
             status: "error",
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
           });
         }
       },

@@ -1,0 +1,32 @@
+[package]
+name = "relay-files"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+blake3 = "1.8"
+cap-std = "4.0.3"
+cap-fs-ext = "4.0.3"
+fs2 = "0.4"
+flate2 = "1"
+notify = "8"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+tempfile = "3"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+junction = "1"
+
+[[bin]]
+name = "relay-files-demo"
+path = "src/bin/demo.rs"

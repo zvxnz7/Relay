@@ -167,3 +167,18 @@ input independent of the authenticated transport. Explicit activation,
 emergency release and endpoint leases limit the impact of session failures.
 X11 suppression is unavailable, and live Windows suppression still needs
 interactive validation.
+
+## Foundation follow-up — Local startup by default
+
+The root Cargo workspace defaults to the desktop package. The unfinished
+device bridge and controller dependencies require the experimental-devices
+feature so normal launches cannot start discovery or create pairing state.
+The window only needs monitor enumeration. Remove unused plugin permissions
+and review future permissions alongside the UI that consumes them.
+
+## D013 — One desktop workspace
+
+Relay includes the media, input, rendering, file and clipboard crates as
+local dependencies on Windows and Linux. A read-only native report uses
+their APIs without starting remote services. Native FFmpeg stays opt-in
+for the renderer demo so the desktop build needs no FFmpeg SDK.

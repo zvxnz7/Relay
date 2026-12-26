@@ -47,7 +47,7 @@ OS, architecture, version) and the real local monitor layout.
 
 - Windows 10/11 (x86_64 or aarch64) with the WebView2 runtime
   (preinstalled on Windows 11)
-- [Node.js](https://nodejs.org) 20+ and npm
+- [Node.js](https://nodejs.org) 22.12+ and npm
 - [Rust](https://rustup.rs) (stable, `x86_64-pc-windows-msvc`)
 - Microsoft C++ Build Tools (Visual Studio Build Tools workload)
 
@@ -79,6 +79,25 @@ cargo fmt
 cargo clippy --all-targets
 cargo test
 ```
+
+## Combined desktop app
+
+Run the app from this folder. No sibling checkout or second process is
+required. Settings → Local compatibility → Check this computer uses the
+media, input and rendering libraries to validate the attached display
+layout and reports file and clipboard limits. Remote sessions remain disabled.
+
+The five native crates share Cargo.lock and target/ with the desktop.
+Native FFmpeg is optional for the standalone renderer demo. See
+[renderer setup](crates/relay-render/README.md).
+
+## Workspace scope
+
+The default desktop build runs locally. The root Cargo workspace also
+contains unfinished discovery and pairing prototypes under `crates/`.
+The desktop integration is gated by the off-by-default
+`experimental-devices` feature. Keep it disabled pending review.
+The root Cargo.lock covers all workspace members.
 
 ## Project structure
 

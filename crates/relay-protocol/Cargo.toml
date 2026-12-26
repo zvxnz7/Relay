@@ -1,0 +1,14 @@
+[package]
+name = "relay-protocol"
+description = "Relay versioned wire protocol: messages, framing and version compatibility"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+postcard = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

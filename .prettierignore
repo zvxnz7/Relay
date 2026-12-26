@@ -1,5 +1,5 @@
 dist
 coverage
-src-tauri/target
+target
 src-tauri/gen
 package-lock.json

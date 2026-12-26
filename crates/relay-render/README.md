@@ -23,7 +23,7 @@ Native D3D11 was chosen for direct interoperability with the Windows capture and
 
 ## Build
 
-Rust 1.88 or newer is required. Each crate has an independent Cargo workspace and lockfile. The default `native-ffmpeg` feature links FFmpeg libraries through `ffmpeg-sys-next`. Install or provide compatible FFmpeg development headers and shared libraries, libclang for bindgen, and the platform C toolchain. The Windows validation used FFmpeg 9.1 shared libraries and MSVC with the Windows SDK. The Linux validation used Ubuntu FFmpeg 6.1 libraries and Rust 1.88.
+Rust 1.88 or newer is required. Relay uses one root workspace and lockfile. The optional `native-ffmpeg` feature links FFmpeg libraries through `ffmpeg-sys-next`. Install or provide compatible FFmpeg development headers and shared libraries, libclang for bindgen, and the platform C toolchain. The Windows validation used FFmpeg 9.1 shared libraries and MSVC with the Windows SDK. The Linux validation used Ubuntu FFmpeg 6.1 libraries and Rust 1.88.
 
 For Windows, set the paths in the current shell to your own FFmpeg distribution. Its `include`, `lib` and `bin` directories must match the target architecture. Ensure libclang is discoverable in the build environment.
 
@@ -33,7 +33,7 @@ $env:PATH = "$env:FFMPEG_DIR\bin;$env:PATH"
 $env:CARGO_BUILD_JOBS = '4'
 cargo test --locked --manifest-path crates/relay-render/Cargo.toml --all-targets
 cargo clippy --locked --manifest-path crates/relay-render/Cargo.toml --all-targets -- -D warnings
-cargo build --locked --release --manifest-path crates/relay-render/Cargo.toml
+cargo build --features native-ffmpeg --locked --release --manifest-path crates/relay-render/Cargo.toml
 ```
 
 On Linux, FFmpeg development libraries and libclang must be available to the build. Set `FFMPEG_DIR` when using a private FFmpeg prefix. Set `LIBCLANG_PATH` or `BINDGEN_EXTRA_CLANG_ARGS` if libclang cannot find the compiler's builtin headers. Runtime shared libraries must be discoverable by the dynamic loader.
@@ -42,7 +42,7 @@ On Linux, FFmpeg development libraries and libclang must be available to the bui
 export CARGO_BUILD_JOBS=4
 cargo test --locked --manifest-path crates/relay-render/Cargo.toml --all-targets
 cargo clippy --locked --manifest-path crates/relay-render/Cargo.toml --all-targets -- -D warnings
-cargo build --locked --release --manifest-path crates/relay-render/Cargo.toml
+cargo build --features native-ffmpeg --locked --release --manifest-path crates/relay-render/Cargo.toml
 ```
 
 ## Demo
@@ -50,10 +50,10 @@ cargo build --locked --release --manifest-path crates/relay-render/Cargo.toml
 Commands assume the repository root and the build environment above. Replace monitor indices after listing the current layout. The demo refuses a shared physical source and destination, including mirrored bounds.
 
 ```text
-cargo run --release --locked --manifest-path crates/relay-render/Cargo.toml -- --list-monitors
-cargo run --release --locked --manifest-path crates/relay-render/Cargo.toml -- --list-encoders
-cargo run --release --locked --manifest-path crates/relay-render/Cargo.toml -- --source synthetic --destination 0 --width 640 --height 360 --fps 30 --encoder libx264 --decoder software --duration 3 --overlay
-cargo run --release --locked --manifest-path crates/relay-render/Cargo.toml -- --source 1 --destination 0 --mode fullscreen --width 1920 --height 1080 --fps 60 --bitrate 12000000 --encoder h264_amf --path gpu --decoder d3d11va --duration 3 --overlay
+cargo run --features native-ffmpeg --release --locked --manifest-path crates/relay-render/Cargo.toml -- --list-monitors
+cargo run --features native-ffmpeg --release --locked --manifest-path crates/relay-render/Cargo.toml -- --list-encoders
+cargo run --features native-ffmpeg --release --locked --manifest-path crates/relay-render/Cargo.toml -- --source synthetic --destination 0 --width 640 --height 360 --fps 30 --encoder libx264 --decoder software --duration 3 --overlay
+cargo run --features native-ffmpeg --release --locked --manifest-path crates/relay-render/Cargo.toml -- --source 1 --destination 0 --mode fullscreen --width 1920 --height 1080 --fps 60 --bitrate 12000000 --encoder h264_amf --path gpu --decoder d3d11va --duration 3 --overlay
 ```
 
 For measured path selection, add `--calibrate --calibration-seconds 1` to an automatic-path demo. Use `--animate-source` to temporarily cover the source monitor with a deterministic moving test pattern. The source window closes at the end of the run. Use `--headless` to decode without a presentation window. `--mode windowed` and `--mode fullscreen` select presentation modes. `--scaling` accepts `fit`, `fill`, `stretch` and `one-to-one`. `--change-bitrate` requests a change halfway through the run.

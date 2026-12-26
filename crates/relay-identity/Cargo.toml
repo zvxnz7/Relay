@@ -1,0 +1,21 @@
+[package]
+name = "relay-identity"
+description = "Relay persistent device identity: keys, self-signed certificates and secure storage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+rcgen = { workspace = true }
+sha2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+dirs = { workspace = true }
+tracing = { workspace = true }
+rustls-pki-types = "1"
+x509-parser = "0.18"
+base64 = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
