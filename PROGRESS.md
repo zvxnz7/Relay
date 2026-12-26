@@ -4,6 +4,17 @@ Append-only log of what was built and verified. Newest entries first.
 
 ---
 
+## Task 007 — Clipboard and file transfer engines (2026-12-27)
+
+- Added standalone `relay-clipboard` and `relay-files` crates with explicit
+  clipboard activation, scoped shares, verified streaming transfers and bounded
+  scheduling. The crate READMEs describe integration and security requirements.
+- Windows tests passed for both crates. Linux tests and an isolated X11
+  clipboard round trip passed on `zvserver`. Native Wayland and Windows
+  interactive clipboard validation remain open.
+- Local transfer measurements are in `crates/relay-files/benchmarks/windows.md`.
+  Transport and frontend integration remain open.
+
 ## Task 003 — Native input engine (2026-12-26)
 
 - Added the standalone `crates/relay-input` workspace with physical key

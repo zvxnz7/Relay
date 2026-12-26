@@ -167,3 +167,18 @@ input independent of the authenticated transport. Explicit activation,
 emergency release and endpoint leases limit the impact of session failures.
 X11 suppression is unavailable, and live Windows suppression still needs
 interactive validation.
+
+## D013 — Scoped file access and opt-in clipboard synchronization
+
+**Status:** accepted for the standalone engines (2026-12-27)
+
+**Decision:** use capability-relative filesystem handles and explicit
+per-device grants in `relay-files`. Stream verified chunks into private partial
+files before finalization. Use `clipboard-rs` for native clipboard access and
+exchange bounded, hashed snapshots in `relay-clipboard`. File offers carry
+manifests and require explicit transfer approval.
+
+**Rationale:** these boundaries keep filesystem authorization on the receiving
+device and keep clipboard contents out of persistent state. Both engines expose
+transport-independent interfaces. Native virtual-file providers and frontend
+drag-and-drop remain integration work.

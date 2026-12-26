@@ -60,9 +60,16 @@ it being `ready` or explicitly approved.
 ## M4 — Files & clipboard
 
 - [ ] Remote file explorer (browse paired device filesystems).
+      The scoped filesystem engine is in `crates/relay-files`. UI integration
+      and authenticated transport dispatch remain open.
 - [ ] Drag-and-drop transfers with progress + resume.
+      Streaming, progress and resume are implemented. Native drop targets and
+      frontend integration remain open.
 - [ ] Shared file libraries.
+      Explicit shares and per-device grants are implemented in `relay-files`.
 - [ ] Shared clipboard for text, images and files.
+      The opt-in engine is in `crates/relay-clipboard`. Native Wayland and
+      Windows interactive validation and application integration remain open.
 
 ## M5 — Monitoring, terminal & power
 
