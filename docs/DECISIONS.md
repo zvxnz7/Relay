@@ -1,0 +1,153 @@
+# DECISIONS.md — Relay decision log
+
+ADR-style log. Append new entries; never rewrite accepted ones. Statuses:
+`accepted` · `proposed` · `superseded by DXXX`.
+
+---
+
+## D001 — Tauri 2 + React + TypeScript + Vite
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** build on Tauri 2 with a React 19 + TypeScript frontend and
+Vite 8 tooling.
+
+**Rationale:** required by the product brief; Tauri gives a small,
+fast desktop shell with a Rust backend that can later host Tokio-based
+networking, capture and encoding without a separate service process.
+React/shadcn/ui provides the fastest path to a genuinely premium UI.
+
+**Alternatives considered:** Electron (heavier, JS-only backend), native
+WinUI 3 (Windows-only, slower iteration), Flutter desktop (weak webview
+integration for streaming UI).
+
+## D002 — Tailwind CSS 4 + shadcn/ui (Radix, Nova preset) + Lucide
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** Tailwind v4 with CSS-variable design tokens; shadcn/ui
+components vendored from the Radix-based "Nova" preset; Lucide icons.
+
+**Rationale:** shadcn components are copied into the repo (no runtime
+dependency lock-in), fully themeable through our own tokens, and the Nova
+preset matches the intended aesthetic. Tailwind v4's CSS-first config keeps
+tokens in one file (`src/styles/globals.css`).
+
+**Alternatives considered:** handwritten CSS (slower, less consistent),
+styled-components (runtime cost, declining momentum), MUI (heavy, less
+"desktop" feel).
+
+## D003 — HashRouter for in-app routing
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** navigation uses `react-router-dom` `HashRouter`.
+
+**Rationale:** inside the Tauri webview, deep links resolve against the
+bundled asset origin; hash routing avoids 404s on reload/deep-link without
+extra server configuration, while still giving real route state, back/forward
+history and testable URLs.
+
+**Alternatives considered:** MemoryRouter (loses URL persistence),
+state-only navigation (no deep links), BrowserRouter (works in dev, breaks
+on reload in production webview).
+
+## D004 — Theming via next-themes; Zustand reserved for app state
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** `next-themes` (class strategy, dark default, system support)
+owns appearance; Zustand is the designated state library for upcoming
+device/session milestones.
+
+**Rationale:** next-themes solves persistence + system following + no-flash
+in a few lines and is already integrated with shadcn. Zustand is kept as a
+dependency because the brief mandates it and M1+ needs a store for devices
+and sessions; it is intentionally not used yet rather than used trivially.
+
+**Alternatives considered:** hand-rolled theme context (more code, same
+result), Redux Toolkit (heavier than needed).
+
+## D005 — Bundled Geist Variable font (offline typography)
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** ship `@fontsource-variable/geist` with the app; system font
+stack as fallback.
+
+**Rationale:** local-first means no CDN fetches; a bundled variable font
+guarantees consistent professional typography offline and across themes.
+
+**Alternatives considered:** system fonts only (inconsistent across OSes),
+Inter (equally good; Geist chosen with the shadcn Nova preset).
+
+## D006 — Rust module layout: commands/, error.rs, lib.rs run()
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** Tauri commands grouped by domain under `src/commands/`; a
+shared `AppError` serialised as `{ kind, message }`; `lib.rs::run()` as the
+single entry point used by both the binary and future mobile entry.
+
+**Rationale:** keeps the backend modular as domains (discovery, transport,
+streaming, power) arrive; a stable error wire format lets the frontend
+render real failures instead of generic ones.
+
+## D007 — First backend command: `app_info`
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** implement a read-only `app_info` command (name, version, OS
+family, arch, hostname) as the first real IPC feature.
+
+**Rationale:** proves the complete Rust → IPC → typed hook → UI path
+including loading/error states, and gives Overview/Settings honest data.
+OS _version_ is deliberately deferred to M5 (`sysinfo`) rather than faked
+with platform-specific code now.
+
+## D008 — Planned: mDNS via mdns-sd, transport via QUIC (quinn/rustls)
+
+**Status:** proposed (to validate in M1)
+
+**Decision (pending validation):** `mdns-sd` for discovery; `quinn` +
+rustls for the encrypted, authenticated device channel; SQLite via
+`rusqlite` (default lean) for persistence.
+
+**Rationale:** all pure-Rust, actively maintained, no system dependencies;
+QUIC provides TLS 1.3 + multiplexing + low-latency datagrams in one stack,
+satisfying "encrypt device communications" without custom crypto.
+
+**Validation required:** mDNS behaviour under Windows Firewall and avahi on
+Ubuntu; quinn throughput/latency on the target LAN.
+
+## D009 — Planned: streaming transport undecided (QUIC datagrams vs WebRTC)
+
+**Status:** proposed (validate in M2)
+
+**Decision (pending):** prefer raw QUIC datagrams for LAN streaming
+(simpler, no ICE/signalling, LAN-only threat model); keep WebRTC
+(`str0m`/`webrtc-rs`) as fallback if congestion control over Wi-Fi proves
+necessary. No custom codec either way — platform hardware encoders
+(Media Foundation / VAAPI / VideoToolbox).
+
+## D010 — Quality tooling: ESLint flat + Prettier; Vitest + RTL; cargo fmt/clippy
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** ESLint 10 flat config (typescript-eslint, react-hooks,
+react-refresh), Prettier for formatting, Vitest + Testing Library (jsdom)
+for frontend tests, rustfmt + clippy + `cargo test` for Rust.
+
+**Rationale:** matches the current ecosystem defaults for Vite + React +
+Tauri projects; `npm run check` aggregates frontend gates.
+
+## D011 — Version single-sourced from package.json
+
+**Status:** accepted (2026-12-26)
+
+**Decision:** the frontend version badge is injected at build time from
+`package.json` via Vite `define` (`__APP_VERSION__`); the Rust side uses
+`CARGO_PKG_VERSION`. Both are 0.1.0 and must be bumped together.
+
+**Rationale:** one obvious source for the UI; Cargo stays authoritative for
+the binary. A shared bump script may replace this if drift appears.

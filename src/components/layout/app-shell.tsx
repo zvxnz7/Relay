@@ -1,0 +1,23 @@
+import { Outlet, useLocation } from "react-router-dom";
+import { Sidebar } from "@/components/layout/sidebar";
+
+/**
+ * The persistent application frame: compact sidebar plus the routed page
+ * area. Re-keying the content wrapper per route replays the subtle
+ * page-enter transition on every navigation.
+ */
+export function AppShell() {
+  const location = useLocation();
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
+      <Sidebar />
+      <div
+        key={location.pathname}
+        className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
+      >
+        <Outlet />
+      </div>
+    </div>
+  );
+}

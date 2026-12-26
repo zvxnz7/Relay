@@ -1,0 +1,7 @@
+//! Tauri commands, grouped by domain.
+//!
+//! Every command is registered in `lib.rs` and exposed to the frontend
+//! through Tauri's invoke system. Commands never panic on expected failure
+//! paths; they return `AppError` instead.
+
+pub mod app;

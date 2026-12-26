@@ -1,0 +1,113 @@
+import { NavLink } from "react-router-dom";
+import { cn } from "cn";
+import { NAV_SECTIONS } from "@/lib/nav";
+import { Brand } from "@/components/brand";
+import { ThemeMenu } from "@/components/theme-menu";
+import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+/**
+ * Compact primary navigation sidebar: brand, grouped page links, an honest
+ * connectivity status and the appearance control.
+ */
+export function Sidebar() {
+  return (
+    <aside
+      className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+      aria-label="Primary"
+    >
+      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4">
+        <Brand />
+        <span className="text-[13px] font-semibold tracking-tight text-sidebar-accent-foreground">
+          Relay
+        </span>
+        <Badge
+          variant="outline"
+          className="ml-auto border-sidebar-border px-1.5 text-[10px] font-normal text-muted-foreground"
+        >
+          v{__APP_VERSION__}
+        </Badge>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label="Pages">
+        {NAV_SECTIONS.map((section, sectionIndex) => (
+          <div
+            key={section.id}
+            className={sectionIndex > 0 ? "mt-5" : undefined}
+          >
+            <h2 className="px-2.5 pb-1.5 text-[11px] font-semibold text-muted-foreground/75">
+              {section.label}
+            </h2>
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    className={({ isActive }) =>
+                      cn(
+                        "group relative flex items-center gap-2.5 rounded-md py-1.5 pr-2.5 pl-3 text-[13px] font-medium transition-colors duration-150",
+                        isActive
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                          : "text-sidebar-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary transition-opacity duration-150",
+                            isActive ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                        <Icon
+                          aria-hidden
+                          className={cn(
+                            "size-4 shrink-0 transition-colors duration-150",
+                            isActive
+                              ? "text-primary"
+                              : "text-muted-foreground group-hover:text-sidebar-accent-foreground",
+                          )}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="shrink-0 space-y-1 border-t border-sidebar-border p-2.5">
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <div className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground">
+                <span className="relative flex size-2" aria-hidden>
+                  <span className="absolute inline-flex size-2 animate-pulse rounded-full bg-warning/60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-warning" />
+                </span>
+                Local only
+              </div>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              Discovery, networking and remote access arrive in upcoming
+              milestones.
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        <ThemeMenu />
+      </div>
+    </aside>
+  );
+}

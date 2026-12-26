@@ -1,0 +1,19 @@
+//! Relay application entry point.
+//!
+//! The binary target (`main.rs`) delegates to [`run`] so the same
+//! application can also be embedded on mobile platforms (Tauri convention).
+
+mod commands;
+mod error;
+
+pub use error::{AppError, Result};
+
+/// Builds and runs the Relay desktop application.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![commands::app::app_info])
+        .run(tauri::generate_context!())
+        .expect("error while running Relay");
+}
