@@ -21,10 +21,12 @@ it being `ready` or explicitly approved.
 
 - [done] Add transport-independent clipboard, scoped filesystem, transfer and
   scheduling engines with explicit consent and endpoint authorization.
-- [done] Exercise native clipboard behavior in private Windows, Xvfb and
-  headless Sway environments. Wayland ext-only compositors remain unverified.
+- [done] Exercise native clipboard behavior in private Windows, Xvfb, headless
+  Sway and ext-only KWin environments.
 - [done] Measure local Windows and Ubuntu transfers, including 1 GiB and
   2 GiB workloads, and verify sparse-file reads beyond 4 GiB.
+- [done] Require local paste approval before retrieving copied file contents.
+- [done] Exercise standalone native panel dragging on private Xvfb and Sway.
 - [ ] Validate native clipboard and drag-and-drop on physical desktops.
 - [ ] Validate Wayland ext-only compositor behavior and standalone native
       drag-and-drop integration when a frontend is supplied.

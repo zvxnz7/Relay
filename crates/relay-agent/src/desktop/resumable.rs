@@ -1,6 +1,6 @@
 //! Bounded, resumable file exchange. A checkpoint is local to the authenticated
 //! peer and is reused only for an identical name, size and BLAKE3 digest.
-use super::{Result, Shared, exchange, recv, send, update};
+use super::{Result, Shared, clipboard_approval, exchange, recv, send, update};
 use relay_files::{
     RelPath,
     transfer::{
@@ -11,7 +11,7 @@ use relay_files::{
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -42,6 +42,40 @@ struct Offer {
 enum Reply {
     Start { id: Uuid, offset: u64 },
     Complete { id: Uuid },
+    Declined { id: Uuid },
+}
+
+/// Validate batch order before requesting any contents. Only the first item
+/// needs a local decision, which covers the exact bounded batch.
+fn needs_paste_confirmation(
+    current: Option<(Uuid, usize, usize)>,
+    incoming: Option<&Batch>,
+    enabled: bool,
+) -> Result<bool> {
+    let Some(batch) = incoming else {
+        return if current.is_none() {
+            Ok(false)
+        } else {
+            Err("Incomplete clipboard batch".into())
+        };
+    };
+    if !enabled
+        || batch.id.is_nil()
+        || batch.count == 0
+        || batch.count > MAX_CLIPBOARD_FILES
+        || batch.index >= batch.count
+    {
+        return Err("Clipboard file sharing is not authorized".into());
+    }
+    match current {
+        None if batch.index == 0 => Ok(true),
+        Some((id, count, next))
+            if id == batch.id && count == batch.count && next == batch.index =>
+        {
+            Ok(false)
+        }
+        _ => Err("Invalid clipboard batch order".into()),
+    }
 }
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -218,7 +252,7 @@ pub(super) async fn send_one(
     offer: PreparedTransfer,
     batch: Option<Batch>,
     state: &Shared,
-) -> Result<()> {
+) -> Result<bool> {
     let size = offer.manifest.validate()?;
     if size > LIMIT || offer.manifest.items.len() != 1 {
         return Err("Single file required".into());
@@ -234,12 +268,10 @@ pub(super) async fn send_one(
         16384,
     )
     .await?;
-    let Reply::Start {
-        id: response,
-        mut offset,
-    } = recv(ack, 128).await?
-    else {
-        return Err("Unexpected file response".into());
+    let (response, mut offset) = match recv(ack, 128).await? {
+        Reply::Start { id, offset } => (id, offset),
+        Reply::Declined { id: response } if response == id => return Ok(false),
+        _ => return Err("Unexpected file response".into()),
     };
     if response != id || offset > size {
         return Err("Invalid resume response".into());
@@ -256,7 +288,7 @@ pub(super) async fn send_one(
         return Err("Unexpected file receipt".into());
     }
     update(state, |s| s.transfer = "File verified by recipient".into());
-    Ok(())
+    Ok(true)
 }
 
 pub(super) struct Session<'a> {
@@ -288,20 +320,51 @@ pub(super) async fn drive(
         let mut budget = LIMIT;
         let mut count = 0usize;
         let mut batch: Option<(Uuid, usize, Vec<PathBuf>)> = None;
+        let mut last_prompt: Option<Instant> = None;
         loop {
             if count >= 64 {
                 return Err("Session file limit reached".into());
             }
             let offer: Offer = recv(&mut rx, 16384).await?;
-            if let Some(b) = &offer.clipboard
-                && (!clipboard_files
-                    || b.count == 0
-                    || b.count > MAX_CLIPBOARD_FILES
-                    || b.index >= b.count)
-            {
-                return Err("Clipboard file sharing is not authorized".into());
-            }
             count += 1;
+            let current = batch
+                .as_ref()
+                .map(|(id, count, paths)| (*id, *count, paths.len()));
+            if needs_paste_confirmation(current, offer.clipboard.as_ref(), clipboard_files)? {
+                let (name, size, _) = file_info(&offer.manifest, peer)?;
+                if size > budget {
+                    return Err("Session file limit exceeded".into());
+                }
+                let b = offer.clipboard.as_ref().unwrap();
+                // Limit unsolicited prompts from a paired peer.
+                let too_soon = last_prompt.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+                let approved = if too_soon {
+                    false
+                } else {
+                    let decision = clipboard_approval::confirm(peer, b.count, &name, size).await;
+                    last_prompt = Some(Instant::now());
+                    match decision {
+                        Ok(approved) => approved,
+                        Err(error) => {
+                            update(state, |s| {
+                                s.transfer = format!("Paste confirmation unavailable: {error}")
+                            });
+                            false
+                        }
+                    }
+                };
+                if !approved {
+                    send(
+                        &mut ack_tx,
+                        &Reply::Declined {
+                            id: offer.manifest.id,
+                        },
+                        128,
+                    )
+                    .await?;
+                    continue;
+                }
+            }
             let (path, clipboard) =
                 receive_one(&mut rx, &mut ack_tx, &root, peer, state, offer, &mut budget).await?;
             if let Some(b) = clipboard {
@@ -365,7 +428,12 @@ pub(super) async fn drive(
                     index,
                     count,
                 });
-                send_one(&mut tx, &mut ack_rx, offer, batch, state).await?;
+                if !send_one(&mut tx, &mut ack_rx, offer, batch, state).await? {
+                    update(state, |s| {
+                        s.transfer = "Recipient declined the file transfer".into()
+                    });
+                    break;
+                }
             }
         }
         Err("File queue closed".into())
@@ -376,6 +444,89 @@ pub(super) async fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_batch_requires_one_local_confirmation_and_ordered_items() {
+        let id = Uuid::new_v4();
+        let first = Batch {
+            id,
+            index: 0,
+            count: 2,
+        };
+        let second = Batch {
+            id,
+            index: 1,
+            count: 2,
+        };
+        assert!(needs_paste_confirmation(None, Some(&first), true).unwrap());
+        assert!(!needs_paste_confirmation(Some((id, 2, 1)), Some(&second), true).unwrap());
+        assert!(needs_paste_confirmation(None, Some(&first), false).is_err());
+        assert!(needs_paste_confirmation(None, Some(&second), true).is_err());
+        assert!(
+            needs_paste_confirmation(Some((Uuid::new_v4(), 2, 1)), Some(&second), true).is_err()
+        );
+        assert!(needs_paste_confirmation(Some((id, 2, 1)), None, true).is_err());
+        assert!(
+            needs_paste_confirmation(
+                None,
+                Some(&Batch {
+                    id: Uuid::nil(),
+                    index: 0,
+                    count: 1
+                }),
+                true
+            )
+            .is_err()
+        );
+        assert!(!needs_paste_confirmation(None, None, false).unwrap());
+    }
+
+    #[tokio::test]
+    async fn declined_clipboard_offer_never_sends_chunks() -> Result<()> {
+        let (mut host, mut client, sender, receiver_id) = super::super::tests::peers().await?;
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("sample.bin");
+        std::fs::write(&path, b"synthetic content")?;
+        let offer = exchange::prepare(path, sender, receiver_id)?;
+        let state = Shared::default();
+        let write = send_one(
+            &mut host.files.0,
+            &mut host.receipts.1,
+            offer,
+            Some(Batch {
+                id: Uuid::new_v4(),
+                index: 0,
+                count: 1,
+            }),
+            &state,
+        );
+        let decline = async {
+            let offer: Offer = recv(&mut client.files.1, 16384).await?;
+            send(
+                &mut client.receipts.0,
+                &Reply::Declined {
+                    id: offer.manifest.id,
+                },
+                128,
+            )
+            .await?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        };
+        let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::try_join!(write, decline)
+        })
+        .await??;
+        assert!(!sent);
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(100),
+                recv::<Chunk>(&mut client.files.1, BLOCK as u64 + 1024)
+            )
+            .await
+            .is_err()
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn resumes_verified_prefix_and_restarts_a_corrupt_checkpoint() -> Result<()> {
@@ -426,10 +577,11 @@ mod tests {
                 .await
             };
             let write = send_one(&mut host.files.0, &mut host.receipts.1, offer, None, &state);
-            let ((), (output, _)) = tokio::time::timeout(Duration::from_secs(10), async {
+            let (sent, (output, _)) = tokio::time::timeout(Duration::from_secs(10), async {
                 tokio::try_join!(write, read)
             })
             .await??;
+            assert!(sent);
             assert_eq!(std::fs::read(output)?, bytes);
             assert!(!record_path(&inbox, &sender)?.exists());
         }

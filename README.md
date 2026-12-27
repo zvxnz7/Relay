@@ -228,7 +228,10 @@ download from these read-only libraries. The agent also supports
 Drop local files onto the Files page during a connected file session, or enter
 an absolute path. Interrupted direct transfers resume when the same file is
 sent again to the same peer. Copied regular files sync only when both sides
-enable **Copied files**, **Shared clipboard**, and **File exchange**.
+enable **Copied files**, **Shared clipboard**, and **File exchange**. The
+receiving host asks for local paste confirmation before requesting file contents.
+Linux requires a graphical session with `zenity` for this confirmation. If the
+dialog is unavailable or dismissed, the transfer is declined.
 
 Download a shared file before dragging it from the Files page into a local
 application. Drag-out is limited to files downloaded by the current Relay

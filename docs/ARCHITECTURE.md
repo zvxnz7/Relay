@@ -28,9 +28,11 @@ peer at both ends. Revocation is checked during active sessions.
 
 ## Desktop sessions
 
-Desktop protocol version 4 multiplexes control, video, clipboard, file data,
+Desktop protocol version 5 multiplexes control, video, clipboard, file data,
 audio, library requests and transfer receipts over separate QUIC streams.
 The host and controller independently enable each optional capability.
+Version 5 requires receiver approval for copied file contents. Both peers must
+run a compatible version before a desktop session can start.
 The executable-based FFmpeg H.264 path probes available encoders and falls
 back when hardware is unavailable. Native codec and GPU engines are also
 available in the workspace, but the foreground session currently uses the
@@ -67,6 +69,9 @@ land in Relay Inbox. Direct transfers retain verified checkpoints bound to
 the peer and file hash. Library downloads restart after interruption.
 Native drag-out is limited to library files downloaded by the current
 process. Copied regular files require separate consent on both endpoints.
+A bounded clipboard offer triggers a local paste dialog on the receiver before
+it requests contents. Windows uses a cancellable native dialog and Linux uses
+Zenity in a graphical session. An unavailable dialog declines the offer.
 
 ## Management
 

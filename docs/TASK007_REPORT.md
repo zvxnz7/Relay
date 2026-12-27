@@ -171,3 +171,40 @@ remains unverified under the isolated-display restriction.
 
 Task commits include `f926294`, `e4d629c`, `36cb35d`, `c136432`, `f5eccc2`,
 `c23fa23`, `6433bbd`, `89176f2`, `42ee568`, `376de15` and `8487ee6`.
+
+## Receiver paste approval
+
+The desktop host now requests local paste confirmation before it asks the peer
+for clipboard file contents. Both endpoints still need their file and clipboard
+grants. A declined or unavailable dialog sends a rejection without requesting
+chunks. The first file name and size are shown with the batch count and peer
+identifier. Offers are validated and bounded before prompting. A single approval
+covers the ordered batch of up to 16 files.
+
+Windows uses a cancellable native message box. Linux uses Zenity and declines
+when no graphical session or dialog is available. Both time out after two
+minutes. The existing authenticated session carries the offers and chunks.
+The Tauri frontend remains unchanged.
+Desktop protocol version 5 rejects older peers that lack the approval step.
+Both endpoints must be updated for a desktop session.
+
+An isolated Windows window station exercised approval, rejection and cancellation.
+Private Xvfb with Zenity exercised approval and rejection on Ubuntu. The agent
+also tests that a declined offer sends no chunks and that invalid batch ordering
+is rejected. The synthetic `file_clipboard` example demonstrates deferred
+retrieval and verified paste without accessing the system clipboard. Physical
+desktop behavior remains unverified.
+
+Run the Windows private-dialog test with
+`cargo test --locked -p relay-agent --features desktop --lib desktop::clipboard_approval::tests::isolated_native_confirmation -- --ignored --exact`.
+Run `sh scripts/test-clipboard-approval-x11.sh` on Linux with Xvfb, xauth,
+openssl, xdotool, Zenity and Cargo. These tests require permission to create
+isolated windows and do not interact with the physical desktop.
+
+Final Windows workspace validation passed 157 tests with 10 ignored.
+Formatting, workspace check, Clippy and the separate private dialog test
+passed. The Linux desktop agent passed 25 tests with five ignored, and its
+Clippy check passed. The private Xvfb dialog tests passed for both answers.
+A private Xvfb desktop session also streamed video, reconnected and stopped
+cleanly with protocol version 5. The frontend build, type check, lint,
+formatting and 21 tests passed. Physical desktop validation remains open.

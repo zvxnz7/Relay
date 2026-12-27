@@ -43,6 +43,20 @@ with isolated compositors. Physical desktop behavior remains unverified.
 
 ## Rust usage
 
+For a synthetic deferred file offer, run the following commands. The first
+only receives a manifest. The second simulates explicit paste approval and
+verifies the resulting files in temporary directories.
+
+```sh
+cargo run --locked -p relay-clipboard --example file_clipboard
+cargo run --locked -p relay-clipboard --example file_clipboard -- --confirm-paste
+```
+
+On Linux, `sh scripts/test-clipboard-approval-x11.sh` tests the native paste
+dialog on a private Xvfb display. It requires Xvfb, xauth, openssl, xdotool,
+Zenity, Cargo and `timeout`. The script creates its own authenticated X server.
+The Windows private dialog test is described in the Task 007 report.
+
 ```rust
 use relay_clipboard::{Activation, Config, Direction, Format, Peer, SyncEngine};
 

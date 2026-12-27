@@ -66,9 +66,11 @@ a cloud in the middle.
   libraries are read-only and configured locally. Their absolute paths are
   never sent to the peer. Removing a library revokes subsequent access.
 - Copied files require a separate grant on both endpoints. Up to 16 regular
-  files can be forwarded automatically. Received files are verified before
-  being placed on the native clipboard. Relay Inbox is excluded from forwarding
-  to prevent loops.
+  files can be offered as a batch. The receiving host requests local paste
+  confirmation before requesting any file contents. A missing, dismissed or
+  timed-out dialog declines the offer. Received files are verified before being
+  placed on the native clipboard. Relay Inbox is excluded from forwarding to
+  prevent loops.
 - Direct transfers retain a local checkpoint for up to seven days. The
   authenticated peer, filename, size, full hash and checkpoint prefix are
   checked before resuming. Partial files are never opened automatically.

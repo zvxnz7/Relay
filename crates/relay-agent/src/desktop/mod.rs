@@ -1,5 +1,6 @@
 //! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
 mod audio;
+mod clipboard_approval;
 mod exchange;
 mod flow;
 mod input;
@@ -28,6 +29,8 @@ use tokio::sync::{mpsc, oneshot};
 use wire::{Pair, recv, send};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const SECOND: Duration = Duration::from_secs(1);
+// Version 5 requires receiver approval before clipboard file contents are sent.
+const DESKTOP_PROTOCOL_VERSION: u16 = 5;
 
 /// A lost input lease or stalled video requires releasing input before reconnecting.
 #[derive(Debug, thiserror::Error)]
@@ -323,6 +326,14 @@ struct Offer {
     height: u32,
     display: String,
 }
+
+fn validate_peer_offer(peer: &Offer, host: bool) -> Result<()> {
+    if peer.host == host || peer.version != DESKTOP_PROTOCOL_VERSION {
+        return Err("Incompatible session".into());
+    }
+    Ok(())
+}
+
 struct Workers {
     files: mpsc::Receiver<resumable::Intent>,
     clipboard_outgoing: mpsc::Sender<resumable::Intent>,
@@ -472,7 +483,7 @@ async fn run_once(
     };
     let _guard = SessionGuard(channels.connection.clone());
     let hello = Offer {
-        version: 4,
+        version: DESKTOP_PROTOCOL_VERSION,
         host,
         control: req.control,
         clipboard: req.clipboard,
@@ -486,9 +497,7 @@ async fn run_once(
     send(&mut channels.control.0, &hello, 4096).await?;
     let peer: Offer =
         tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096)).await??;
-    if peer.host == host || peer.version != 4 {
-        return Err("Incompatible session".into());
-    }
+    validate_peer_offer(&peer, host)?;
     let control = req.control && peer.control;
     let clip = req.clipboard && peer.clipboard;
     let exchange = req.files && peer.files;

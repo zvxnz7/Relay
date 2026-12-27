@@ -42,7 +42,7 @@ async fn isolated_reconnect() -> Result<()> {
         send(
             &mut channels.control.0,
             &Offer {
-                version: 4,
+                version: DESKTOP_PROTOCOL_VERSION,
                 host: false,
                 control: false,
                 clipboard: false,
@@ -57,7 +57,7 @@ async fn isolated_reconnect() -> Result<()> {
         )
         .await?;
         let offer: Offer = recv(&mut channels.control.1, 4096).await?;
-        assert!(offer.host && offer.version == 4);
+        assert!(offer.host && offer.version == DESKTOP_PROTOCOL_VERSION);
         let size = relay_media::Size::new(offer.width, offer.height)?;
         {
             let frame = video::read_frame(&mut channels.video.1, video::coded(size)?);
@@ -174,7 +174,7 @@ async fn isolated_host() -> Result<()> {
     }
     let mut c = timeout(12 * SECOND, wire::connect(&id, peer, addr, false, |_| {})).await??;
     let offer = Offer {
-        version: 4,
+        version: DESKTOP_PROTOCOL_VERSION,
         host: false,
         control: true,
         clipboard: true,
@@ -187,7 +187,13 @@ async fn isolated_host() -> Result<()> {
     };
     send(&mut c.control.0, &offer, 4096).await?;
     let host: Offer = recv(&mut c.control.1, 4096).await?;
-    assert!(host.control && host.host && host.files && host.clipboard && host.version == 4);
+    assert!(
+        host.control
+            && host.host
+            && host.files
+            && host.clipboard
+            && host.version == DESKTOP_PROTOCOL_VERSION
+    );
     let size = relay_media::Size::new(host.width, host.height)?;
     let screen = relay_media::enumerate_displays()?
         .pop()

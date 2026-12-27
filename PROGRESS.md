@@ -348,3 +348,14 @@ transport (see docs/ROADMAP.md M1).
   revocation.
 - Windows and Linux file-crate tests and Clippy passed. Linux validation used a
   fresh temporary build directory on the authorized server, which was removed.
+
+### Task 007 receiver paste approval
+
+- Require a local decision before the desktop host requests copied file contents.
+  Rejected, unavailable and timed-out confirmations decline the offer. Added
+  bounded batch validation, a deferred-paste example and isolated dialog tests.
+- Private Windows and Xvfb dialog tests cover the native confirmation paths.
+  Physical desktop validation remains outstanding under the test restriction.
+- Desktop protocol version 5 rejects older peers without the paste approval
+  step. Windows workspace checks and 157 tests passed. Linux agent checks and
+  25 tests passed. A separate private Xvfb video reconnect test also passed.

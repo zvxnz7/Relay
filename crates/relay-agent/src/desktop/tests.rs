@@ -7,6 +7,27 @@ use relay_media::{
 use tokio::time::timeout;
 
 #[test]
+fn desktop_session_rejects_peers_without_paste_approval() -> Result<()> {
+    let mut offer = Offer {
+        version: DESKTOP_PROTOCOL_VERSION,
+        host: true,
+        control: false,
+        clipboard: true,
+        files: true,
+        clipboard_files: true,
+        audio: false,
+        width: 1280,
+        height: 720,
+        display: "test".into(),
+    };
+    assert!(validate_peer_offer(&offer, false).is_ok());
+    assert!(validate_peer_offer(&offer, true).is_err());
+    offer.version = 4;
+    assert!(validate_peer_offer(&offer, false).is_err());
+    Ok(())
+}
+
+#[test]
 fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut desktop = Desktop::paired(directory.path().to_owned())?;

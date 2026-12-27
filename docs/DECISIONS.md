@@ -359,3 +359,20 @@ relayed manifest is an assertion by the authenticated controller.
 **Rationale** — Remote devices may each authenticate only to the controller.
 The controller must authenticate the source and validate its manifest before
 forwarding. The destination retains authority over its own filesystem.
+
+## D028 - Confirm clipboard file retrieval at the receiver
+
+**Status** - Accepted for Task 007 validation (2026-12-27)
+
+**Decision** - Require a local paste decision before the desktop host requests
+clipboard file contents. A single decision covers the ordered batch of up to
+16 files. Decline unavailable, dismissed and timed-out dialogs. Windows uses a
+cancellable native message box. Linux uses Zenity in a graphical session.
+
+**Rationale** - Enabling file sharing permits offers, while each paste still
+needs an explicit local action. The receiver checks the peer, manifest and
+remaining byte budget before displaying the prompt. Files continue over the
+existing authenticated session only after approval.
+
+Require desktop protocol version 5 on both endpoints. Version 4 peers could
+otherwise receive clipboard files without the new local approval step.
