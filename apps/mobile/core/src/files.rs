@@ -1,0 +1,269 @@
+//! Single-file transfers and read-only library browsing over the desktop protocol.
+use crate::wire::{self, Result};
+use relay_files::{
+    RelPath,
+    scope::{AuthorizedShare, Permissions, Shares},
+    transfer::{
+        Accepted, Chunk, CollisionPolicy, Kind, Manifest, OverwriteConfirmation, PreparedTransfer,
+        Receiver,
+    },
+};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+const BLOCK: usize = 128 * 1024;
+const LIMIT: u64 = 1024 * 1024 * 1024;
+const PAGE: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Batch {
+    id: Uuid,
+    index: usize,
+    count: usize,
+}
+#[derive(Serialize, Deserialize)]
+struct Offer {
+    manifest: Manifest,
+    clipboard: Option<Batch>,
+}
+#[derive(Serialize, Deserialize)]
+enum Reply {
+    Start { id: Uuid, offset: u64 },
+    Complete { id: Uuid },
+    Declined { id: Uuid },
+}
+
+fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedShare> {
+    let shares = Shares::default();
+    let id = shares.add("Mobile session".into(), root, read)?;
+    shares.grant(
+        id,
+        peer.into(),
+        Permissions {
+            read: true,
+            write: !read,
+            delete: false,
+        },
+    )?;
+    Ok(shares.open(id, peer)?)
+}
+
+fn prepare(root: &Path, name: &str, me: &str, peer: &str) -> Result<PreparedTransfer> {
+    let path = RelPath::new(name)?;
+    if !path.parent().is_root() || name.len() > 150 {
+        return Err("Select one file from the outbox".into());
+    }
+    let file = root.join(name);
+    let meta = file.symlink_metadata()?;
+    if !meta.is_file() || meta.len() > LIMIT {
+        return Err("Select a regular file of at most 1 GiB".into());
+    }
+    Ok(PreparedTransfer::prepare(
+        share(root, peer, true)?,
+        me.into(),
+        &[path],
+    )?)
+}
+
+fn target(root: &Path, peer: &str, manifest: &Manifest) -> Result<(Receiver, PathBuf, u64)> {
+    let size = manifest.validate()?;
+    if manifest.source_device != peer || size > LIMIT || manifest.items.len() != 1 {
+        return Err("Unauthorized or oversized file offer".into());
+    }
+    let item = &manifest.items[0];
+    let name = item.path.as_str();
+    if !item.path.parent().is_root() || name.len() > 150 || !matches!(item.kind, Kind::File { .. })
+    {
+        return Err("Invalid incoming file".into());
+    }
+    let name = format!("{}-{name}", manifest.id);
+    let mut renamed = manifest.clone();
+    renamed.items[0].path = RelPath::new(&name)?;
+    let receiver = Receiver::new(
+        share(root, peer, false)?,
+        renamed,
+        RelPath::root(),
+        CollisionPolicy::Ask,
+        OverwriteConfirmation::Denied,
+    )?;
+    Ok((receiver, root.join(name), size))
+}
+
+async fn receive_contents(rx: &mut quinn::RecvStream, target: Receiver, size: u64) -> Result<()> {
+    let mut file = target.start_file(0, None)?;
+    let mut offset = 0;
+    while offset < size {
+        let chunk: Chunk = wire::recv(rx, BLOCK as u64 + 1024).await?;
+        if chunk.compressed || chunk.raw_len == 0 || chunk.raw_len > BLOCK {
+            return Err("Invalid file chunk".into());
+        }
+        file.write_chunk(&chunk)?;
+        offset += chunk.raw_len as u64;
+    }
+    file.finish()?;
+    Ok(())
+}
+
+pub async fn receive_files(
+    mut rx: quinn::RecvStream,
+    mut ack: quinn::SendStream,
+    root: PathBuf,
+    peer: String,
+    notify: impl Fn(String) + Send + Sync,
+) -> Result<()> {
+    loop {
+        let offer: Offer = wire::recv(&mut rx, 8192).await?;
+        if offer.clipboard.is_some() {
+            return Err("Clipboard file batches are not supported".into());
+        }
+        let id = offer.manifest.id;
+        let (receiver, path, size) = target(&root, &peer, &offer.manifest)?;
+        wire::send(&mut ack, &Reply::Start { id, offset: 0 }, 128).await?;
+        receive_contents(&mut rx, receiver, size).await?;
+        wire::send(&mut ack, &Reply::Complete { id }, 128).await?;
+        notify(path.display().to_string());
+    }
+}
+
+fn remove_staged(path: &Path, notify: &impl Fn(String)) {
+    if let Err(error) = std::fs::remove_file(path) {
+        notify(format!("Could not remove the staged copy: {error}"));
+    }
+}
+
+pub async fn upload_files(
+    mut tx: quinn::SendStream,
+    mut ack: quinn::RecvStream,
+    mut commands: tokio::sync::mpsc::Receiver<String>,
+    root: PathBuf,
+    me: String,
+    peer: String,
+    notify: impl Fn(String) + Send + Sync,
+) -> Result<()> {
+    while let Some(name) = commands.recv().await {
+        let staged = root.join(&name);
+        let (root, me, peer) = (root.clone(), me.clone(), peer.clone());
+        let offer =
+            tokio::task::spawn_blocking(move || prepare(&root, &name, &me, &peer)).await??;
+        let id = offer.manifest.id;
+        let size = offer.manifest.validate()?;
+        wire::send(
+            &mut tx,
+            &Offer {
+                manifest: offer.manifest.clone(),
+                clipboard: None,
+            },
+            8192,
+        )
+        .await?;
+        match wire::recv::<Reply>(&mut ack, 128).await? {
+            Reply::Start {
+                id: received,
+                offset,
+            } if received == id && offset <= size => {
+                let accepted = Accepted::confirm(id);
+                let mut pos = offset;
+                while pos < size {
+                    let chunk = offer.read_chunk(0, pos, BLOCK, &accepted)?;
+                    pos += chunk.raw_len as u64;
+                    wire::send(&mut tx, &chunk, BLOCK as u64 + 1024).await?;
+                }
+            }
+            Reply::Declined { id: received } if received == id => {
+                drop(offer);
+                remove_staged(&staged, &notify);
+                notify("Transfer declined".into());
+                continue;
+            }
+            _ => return Err("Unexpected transfer response".into()),
+        }
+        match wire::recv::<Reply>(&mut ack, 128).await? {
+            Reply::Complete { id: received } if received == id => {
+                drop(offer);
+                remove_staged(&staged, &notify);
+                notify("File sent".into());
+            }
+            _ => return Err("Transfer did not complete".into()),
+        }
+    }
+    Err("File transfer stopped".into())
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Summary {
+    pub id: Uuid,
+    pub name: String,
+}
+#[derive(Serialize, Deserialize)]
+enum Query {
+    List,
+    Browse(Uuid, RelPath, usize),
+    Download(Uuid, RelPath),
+}
+#[derive(Serialize, Deserialize)]
+enum ReplyLibrary {
+    Libraries(Vec<Summary>),
+    Page(relay_files::scope::Page),
+    Download,
+    Error,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum LibraryRequest {
+    List,
+    Browse {
+        id: Uuid,
+        path: String,
+        offset: usize,
+    },
+    Download {
+        id: Uuid,
+        path: String,
+    },
+}
+
+pub async fn libraries(
+    mut tx: quinn::SendStream,
+    mut rx: quinn::RecvStream,
+    mut commands: tokio::sync::mpsc::Receiver<LibraryRequest>,
+    root: PathBuf,
+    peer: String,
+    notify: impl Fn(serde_json::Value) + Send + Sync,
+) -> Result<()> {
+    while let Some(command) = commands.recv().await {
+        let query = match command {
+            LibraryRequest::List => Query::List,
+            LibraryRequest::Browse { id, path, offset } => {
+                if offset > 100_000 {
+                    return Err("Invalid page offset".into());
+                }
+                Query::Browse(id, RelPath::new(path)?, offset)
+            }
+            LibraryRequest::Download { id, path } => Query::Download(id, RelPath::new(path)?),
+        };
+        wire::send(&mut tx, &query, 8192).await?;
+        let reply: ReplyLibrary = wire::recv(&mut rx, PAGE).await?;
+        let event = match (&query, reply) {
+            (Query::List, ReplyLibrary::Libraries(items)) => {
+                serde_json::json!({"kind":"libraries","libraries":items})
+            }
+            (Query::Browse(..), ReplyLibrary::Page(page)) => {
+                serde_json::json!({"kind":"page","page":page})
+            }
+            (Query::Download(..), ReplyLibrary::Download) => {
+                let manifest: Manifest = wire::recv(&mut rx, 8192).await?;
+                let (receiver, path, size) = target(&root, &peer, &manifest)?;
+                receive_contents(&mut rx, receiver, size).await?;
+                serde_json::json!({"kind":"downloaded","path":path})
+            }
+            (_, ReplyLibrary::Error) => {
+                serde_json::json!({"kind":"libraryError","message":"Library or file unavailable"})
+            }
+            _ => return Err("Unexpected library response".into()),
+        };
+        notify(event);
+    }
+    Err("Library browsing stopped".into())
+}

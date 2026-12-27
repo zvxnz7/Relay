@@ -489,7 +489,7 @@ fn windows_entry_attributes(dir: &Dir, name: &str) -> std::io::Result<u32> {
         .follow(FollowSymlinks::No);
     windows_attributes(&dir.open_with(name, &opts)?)
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
 pub(crate) fn rename_exclusive(
     src: &Dir,
     name: &str,

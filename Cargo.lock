@@ -5361,6 +5361,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "relay-mobile-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "bincode",
+ "opus",
+ "quinn",
+ "rand 0.10.5",
+ "relay-clipboard",
+ "relay-connectivity",
+ "relay-files",
+ "relay-identity",
+ "relay-pairing",
+ "relay-protocol",
+ "relay-transport",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "relay-pairing"
 version = "0.1.0"
 dependencies = [

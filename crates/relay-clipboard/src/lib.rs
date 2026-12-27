@@ -1,9 +1,10 @@
 //! Explicitly activated clipboard synchronization. Payloads are never logged or persisted here.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(all(feature = "native", not(any(windows, target_os = "linux"))))]
 compile_error!("relay-clipboard supports Windows and Linux");
 
+#[cfg(feature = "native")]
 pub mod native;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "native", target_os = "linux"))]
 mod wayland_monitor;
 use bincode::Options;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
