@@ -1,5 +1,6 @@
 import { Localized } from "@/components/localized";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useLocale } from "@/hooks/use-locale";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,8 @@ interface UpdateStatus {
 }
 
 export function UpdatePanel() {
+  const id = useId();
+  const { t } = useLocale();
   const [status, setStatus] = useState<UpdateStatus>();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +74,7 @@ export function UpdatePanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle role="heading" aria-level={2}>
           <Localized text={"Application updates"} />
         </CardTitle>
         <CardDescription>
@@ -92,10 +95,13 @@ export function UpdatePanel() {
           <>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">
+                <p id={id + "-automatic-label"} className="text-sm font-medium">
                   <Localized text={"Automatic updates"} />
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p
+                  id={id + "-automatic-description"}
+                  className="text-xs text-muted-foreground"
+                >
                   <Localized
                     text={
                       "Check periodically and verify new releases in the background."
@@ -104,7 +110,8 @@ export function UpdatePanel() {
                 </p>
               </div>
               <Switch
-                aria-label="Automatic updates"
+                aria-labelledby={id + "-automatic-label"}
+                aria-describedby={id + "-automatic-description"}
                 checked={status.automatic}
                 disabled={busy || !status.configured}
                 onCheckedChange={(automatic) =>
@@ -116,11 +123,15 @@ export function UpdatePanel() {
               {!status.configured ? (
                 status.reason
               ) : status.phase === "checking" ? (
-                "Checking for updates…"
+                t("Checking for updates…")
               ) : status.phase === "downloading" ? (
-                `Downloading version ${status.version ?? ""}…`
+                t("Downloading version") + " " + (status.version ?? "") + "…"
               ) : status.phase === "ready" ? (
-                `Version ${status.version ?? ""} is verified and ready to install.`
+                t("Version") +
+                " " +
+                (status.version ?? "") +
+                " " +
+                t("is verified and ready to install.")
               ) : status.phase === "current" ? (
                 <Localized text={"Relay is up to date."} />
               ) : (

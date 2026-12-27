@@ -1,5 +1,5 @@
 import { Localized } from "@/components/localized";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -23,6 +23,7 @@ interface BackgroundStatus extends BackgroundOptions {
 }
 
 export function BackgroundPanel() {
+  const id = useId();
   const [status, setStatus] = useState<BackgroundStatus>();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,7 +67,7 @@ export function BackgroundPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle role="heading" aria-level={2}>
           <Localized text={"Startup and background"} />
         </CardTitle>
         <CardDescription>
@@ -87,17 +88,21 @@ export function BackgroundPanel() {
           <>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">
+                <p id={id + "-launch-label"} className="text-sm font-medium">
                   <Localized text={"Launch at login"} />
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p
+                  id={id + "-launch-description"}
+                  className="text-xs text-muted-foreground"
+                >
                   <Localized
                     text={"Register Relay for this user’s desktop session."}
                   />
                 </p>
               </div>
               <Switch
-                aria-label="Launch at login"
+                aria-labelledby={id + "-launch-label"}
+                aria-describedby={id + "-launch-description"}
                 checked={status.launchAtLogin}
                 disabled={busy}
                 onCheckedChange={(launchAtLogin) =>
@@ -107,10 +112,13 @@ export function BackgroundPanel() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">
+                <p id={id + "-tray-label"} className="text-sm font-medium">
                   <Localized text={"Keep running in the tray"} />
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p
+                  id={id + "-tray-description"}
+                  className="text-xs text-muted-foreground"
+                >
                   <Localized
                     text={
                       "Closing the window keeps the host available. Quit from the tray to stop hosting."
@@ -119,7 +127,8 @@ export function BackgroundPanel() {
                 </p>
               </div>
               <Switch
-                aria-label="Keep running in the tray"
+                aria-labelledby={id + "-tray-label"}
+                aria-describedby={id + "-tray-description"}
                 checked={status.keepRunning}
                 disabled={busy || !status.trayAvailable}
                 onCheckedChange={(keepRunning) => void update({ keepRunning })}
@@ -127,17 +136,21 @@ export function BackgroundPanel() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">
+                <p id={id + "-start-label"} className="text-sm font-medium">
                   <Localized text={"Start in the tray"} />
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p
+                  id={id + "-start-description"}
+                  className="text-xs text-muted-foreground"
+                >
                   <Localized
                     text={"Hide the window when Relay launches at login."}
                   />
                 </p>
               </div>
               <Switch
-                aria-label="Start in the tray"
+                aria-labelledby={id + "-start-label"}
+                aria-describedby={id + "-start-description"}
                 checked={status.startInTray}
                 disabled={
                   busy ||
