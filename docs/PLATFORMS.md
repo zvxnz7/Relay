@@ -5,8 +5,9 @@
 Windows is the primary controller platform. The desktop uses native monitor
 enumeration, a single input hook, an emergency release chord and registered
 switching shortcuts. Host capture and injection use Windows platform adapters.
-FFmpeg must be installed and accessible to the application. The NSIS installer
-is unsigned and does not bundle FFmpeg.
+FFmpeg must be installed and accessible to the application. Installer sources
+are present, and no signed production installer was validated here.
+Optional gamepad output requires an existing accessible ViGEmBus driver.
 
 The Windows build and application launch have been tested. Physical
 multi-monitor handoff, GPU capture and encoding latency, audio devices and
@@ -14,8 +15,8 @@ actual power transitions still require hardware validation.
 
 ## Linux
 
-Ubuntu 24.04 amd64 packages are available for the Tauri desktop and the
-foreground agent. The built binaries require glibc 2.39 or newer. The desktop
+Packaging sources target Ubuntu 24.04 amd64 for the Tauri desktop and the
+foreground agent. Those builds require glibc 2.39 or newer. The desktop
 requires WebKitGTK. The agent can share an authorized X11
 display or start a private Xvfb terminal. The agent package depends on FFmpeg,
 Xvfb, xauth and xterm. PulseAudio-compatible utilities and a running audio
@@ -23,6 +24,7 @@ server are needed for optional audio.
 
 Linux viewer-side input suppression is unsupported, so the viewer is
 view-only. Wayland capture is not integrated into foreground sessions.
+Optional gamepad forwarding uses existing evdev and uinput access.
 The headless display separates X11 windows from other displays. It grants
 the controller shell access as the agent account and provides no process or
 filesystem isolation.
@@ -38,7 +40,10 @@ It does not validate physical display behavior or GPU acceleration.
 ## Platform scope
 
 Relay supports Windows and Linux desktops. A macOS desktop port is outside the
-project scope. Self-hosted internet connectivity is implemented with independent
-network validation outstanding. iOS and Android controllers are planned in
-Task 014. Building an iOS controller will require Apple's macOS and Xcode
-toolchain.
+project scope. Android and iOS controller sources are in `apps/mobile`.
+Native compilation, signing and physical-device validation remain pending.
+The iOS build requires Apple's macOS and Xcode toolchain. See the
+[mobile build guide](../apps/mobile/README.md).
+
+Self-hosted internet connectivity is implemented with independent network
+validation outstanding.

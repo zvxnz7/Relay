@@ -390,7 +390,9 @@ function PairForm() {
                   disabled={
                     (key === "clipboardFiles" &&
                       (!grants.clipboard || !grants.files)) ||
-                    (key === "gamepad" && !grants.gamepad && live.some((s) => s.gamepad))
+                    (key === "gamepad" &&
+                      !grants.gamepad &&
+                      live.some((s) => s.gamepad))
                   }
                   onCheckedChange={(v) =>
                     setGrants({

@@ -399,7 +399,14 @@ impl Router {
                             edge
                         }
                     };
-                    if past_edge(rect, point, edge, self.config.entry_hysteresis) {
+                    // Both displays are already controlled. Cross their seam
+                    // promptly while retaining a one-pixel guard against jitter.
+                    let distance = if self.active.is_some() {
+                        self.config.entry_hysteresis.min(1)
+                    } else {
+                        self.config.entry_hysteresis
+                    };
+                    if past_edge(rect, point, edge, distance) {
                         self.release(out);
                         self.active = Some(i);
                         out.actions.push(RouteAction::Entered(
@@ -617,6 +624,52 @@ mod tests {
         assert!(!leave.suppress_local);
         assert!(matches!(&leave.actions[0], RouteAction::ReleaseAll(_)));
         assert!(r.handle(key(KeyCode::AltRight, State::Up)).suppress_local);
+    }
+
+    #[test]
+    fn adjacent_remote_displays_handoff_with_a_shorter_guard() {
+        let target = |id: &str| RemoteTarget {
+            device_id: id.into(),
+            display_id: "screen".into(),
+            size: Size {
+                width: 100,
+                height: 100,
+            },
+        };
+        let layout = MonitorLayout::new(
+            vec![
+                test_display("local", 0, 0, 100, 100),
+                test_display("first", 100, 0, 100, 100),
+                test_display("second", 200, 0, 100, 100),
+            ],
+            vec![
+                Assignment {
+                    local_display_id: "first".into(),
+                    target: target("first"),
+                },
+                Assignment {
+                    local_display_id: "second".into(),
+                    target: target("second"),
+                },
+            ],
+        )
+        .unwrap();
+        let mut router =
+            Router::new(layout, RoutingConfig::default(), Point { x: 50, y: 50 }).unwrap();
+        router.handle(CaptureEvent::Move(Point { x: 110, y: 50 }));
+        router.handle(key(KeyCode::ShiftLeft, State::Down));
+        router.handle(CaptureEvent::Move(Point { x: 200, y: 50 }));
+        assert_eq!(router.active_target().unwrap().device_id, "first");
+        let handoff = router.handle(CaptureEvent::Move(Point { x: 201, y: 50 }));
+        assert_eq!(router.active_target().unwrap().device_id, "second");
+        assert!(
+            matches!(&handoff.actions[0], RouteAction::ReleaseAll(t) if t.device_id == "first")
+        );
+        assert!(handoff.actions.iter().any(|action| matches!(
+            action,
+            RouteAction::Send { target, kind: InputKind::Key { key: KeyCode::ShiftLeft, state: State::Down } }
+                if target.device_id == "second"
+        )));
     }
     #[test]
     fn local_key_up_is_allowed_after_entry() {

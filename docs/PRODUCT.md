@@ -12,8 +12,9 @@ One premium, local-first desktop application that unifies:
   own
 
 The primary controller is a Windows 11 PC with two monitors. Remote devices
-include Windows computers and Ubuntu servers. Mobile controllers are planned
-for iOS and Android. A macOS desktop application is outside scope.
+include Windows computers and Ubuntu servers. iOS and Android controller
+sources are implemented and await native builds and device validation.
+A macOS desktop application is outside scope.
 Relay is for personal use only: no cloud infrastructure, no subscriptions,
 no external accounts. Everything works on the local network and nothing
 leaves it unless the user explicitly sends it.

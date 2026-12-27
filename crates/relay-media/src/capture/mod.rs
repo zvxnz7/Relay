@@ -80,6 +80,22 @@ impl CaptureRateLimiter {
     }
 }
 
+/// A pointer update dropped by pacing still needs to appear if the pointer
+/// stops moving before the next desktop update arrives.
+#[cfg(any(windows, test))]
+pub(crate) fn cursor_refresh_due(
+    pending: &mut bool,
+    has_image: bool,
+    limiter: &mut Option<CaptureRateLimiter>,
+    now: u64,
+) -> bool {
+    if !*pending || !has_image || limiter.as_mut().is_some_and(|limit| !limit.accept(now)) {
+        return false;
+    }
+    *pending = false;
+    true
+}
+
 pub fn enumerate_displays() -> Result<Vec<Display>> {
     #[cfg(windows)]
     return windows::enumerate();
@@ -194,5 +210,28 @@ mod tests {
         assert!(limiter.accept(16_400));
         assert!(limiter.accept(1_000_000));
         assert!(!limiter.accept(1_001_000));
+    }
+
+    #[test]
+    fn paced_cursor_updates_are_delivered_when_motion_stops() {
+        let mut limiter = Some(CaptureRateLimiter::new(60).unwrap());
+        assert!(limiter.as_mut().unwrap().accept(0));
+        let mut pending = true;
+        assert!(!cursor_refresh_due(&mut pending, true, &mut limiter, 8_000));
+        assert!(pending);
+        assert!(!cursor_refresh_due(
+            &mut pending,
+            false,
+            &mut limiter,
+            16_667
+        ));
+        assert!(cursor_refresh_due(&mut pending, true, &mut limiter, 16_667));
+        assert!(!pending);
+        assert!(!cursor_refresh_due(
+            &mut pending,
+            true,
+            &mut limiter,
+            33_334
+        ));
     }
 }

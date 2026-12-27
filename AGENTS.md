@@ -85,6 +85,10 @@ TASKS.md                backlog with statuses
     others' work) and no pushing to external repositories unless asked.
 11. Do not expand the current task without approval. Record ideas in
     TASKS.md instead.
+12. Desktop support is Windows and Linux. Android and iOS are foreground
+    controllers only. Do not add a macOS desktop target.
+13. Preserve version 8 desktop interoperability for mobile and existing peers.
+    Negotiate optional capabilities explicitly and test both endpoints' consent.
 
 ## Conventions
 

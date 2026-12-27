@@ -290,9 +290,6 @@ impl Desktop {
             .find(|d| d.id.0 == req.display)
             .ok_or("Display disconnected")?
             .clone();
-        if req.gamepad && req.host {
-            relay_input::GamepadOutput::check_available()?;
-        }
         if req.control
             && !req.host
             && !relay_input::platform::capabilities()
@@ -417,6 +414,18 @@ struct Offer {
 struct GamepadOffer {
     offer: Offer,
     gamepad: bool,
+}
+
+fn preflight_gamepad(
+    version: u16,
+    host_enabled: bool,
+    peer_enabled: bool,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if version == GAMEPAD_PROTOCOL_VERSION && host_enabled && peer_enabled {
+        check()?;
+    }
+    Ok(())
 }
 
 fn decode_offer(bytes: &[u8]) -> Result<(Offer, bool)> {
@@ -738,6 +747,9 @@ async fn run_once(
         let (peer, gamepad) = receive_offer(&mut channels.control.1).await?;
         validate_peer_offer(&peer, host)?;
         hello.version = peer.version;
+        preflight_gamepad(hello.version, req.gamepad, gamepad, || {
+            Ok(relay_input::GamepadOutput::check_available()?)
+        })?;
         send_offer(&mut channels.control.0, &hello, req.gamepad).await?;
         (peer, gamepad)
     } else {

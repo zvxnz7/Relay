@@ -7,6 +7,25 @@ use relay_media::{
 use tokio::time::timeout;
 
 #[test]
+fn gamepad_preflight_only_runs_after_both_peers_consent() {
+    for (version, host, peer) in [
+        (DESKTOP_PROTOCOL_VERSION, true, true),
+        (GAMEPAD_PROTOCOL_VERSION, false, true),
+        (GAMEPAD_PROTOCOL_VERSION, true, false),
+    ] {
+        assert!(
+            preflight_gamepad(version, host, peer, || { Err("driver unavailable".into()) }).is_ok()
+        );
+    }
+    assert!(
+        preflight_gamepad(GAMEPAD_PROTOCOL_VERSION, true, true, || {
+            Err("driver unavailable".into())
+        })
+        .is_err()
+    );
+}
+
+#[test]
 fn local_file_selections_are_queued_as_one_bounded_operation() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let paths = vec![temp.path().join("one.txt"), temp.path().join("two.txt")];

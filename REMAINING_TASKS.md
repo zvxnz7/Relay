@@ -17,9 +17,12 @@ Work through the following milestones in order. Verify dependencies before begin
 - [x] Complete Task 012 engineering work. Physical audio validation remains.
 - [x] Complete Task 013 engineering work. Live Docker and service mutations
       require authorized host validation.
-- [ ] Complete Task 014.
-- [ ] Complete Task 015.
-- [ ] Complete Task 016.
+- [x] Complete Task 014 engineering work. Native builds and device validation
+      remain open.
+- [x] Complete Task 015 engineering work. Physical hardware and performance
+      validation remain open.
+- [x] Complete Task 016 engineering work. Signed releases and installers remain
+      deferred or require external credentials and target platforms.
 
 ### General development rules
 
@@ -322,27 +325,30 @@ Implement native-feeling mobile controllers for iOS and Android.
 
 Choose the mobile architecture based on the existing Rust networking and protocol implementation, code reuse, performance and maintainability.
 
-- [ ] Shared secure device identity.
-- [ ] Device discovery and pairing.
-- [ ] Trusted device management.
-- [ ] LAN connectivity.
-- [ ] Internet connectivity.
-- [ ] Hardware-accelerated remote desktop decoding.
-- [ ] Touch-based pointer control.
-- [ ] Trackpad-style gestures.
-- [ ] On-screen keyboard.
-- [ ] External keyboard and mouse support.
-- [ ] Remote audio.
-- [ ] Clipboard synchronization.
-- [ ] File browsing and transfers.
-- [ ] System monitoring.
-- [ ] Remote terminal.
-- [ ] Power management.
-- [ ] Portrait and landscape layouts.
-- [ ] Adaptive streaming for mobile networks.
-- [ ] Battery-conscious resource management.
-- [ ] Secure credential storage.
-- [ ] Mobile application packaging.
+- [x] Shared secure device identity.
+- [x] Device discovery and pairing.
+- [x] Trusted device management.
+- [x] LAN connectivity.
+- [x] Internet connectivity through reachable addresses and self-hosted routes.
+- [ ] Hardware-accelerated remote desktop decoding. Native adapters exist;
+      device decoding remains unverified.
+- [x] Touch-based pointer control.
+- [x] Trackpad-style gestures.
+- [x] On-screen keyboard.
+- [x] External keyboard and mouse support.
+- [x] Remote audio.
+- [x] Clipboard synchronization.
+- [x] File browsing and transfers.
+- [x] System monitoring.
+- [x] Remote terminal.
+- [x] Power management.
+- [x] Portrait and landscape layouts.
+- [x] Adaptive streaming for mobile networks through host path measurements.
+- [x] Battery-conscious resource management with bounded queues and foreground
+      sessions. Device power measurements remain pending.
+- [x] Secure credential storage through Android Keystore and iOS Keychain.
+- [x] Mobile application packaging sources and build instructions. Native
+      builds and signing remain unverified. See [mobile validation](docs/milestones/014-mobile.md).
 
 Mobile applications are controllers. Do not attempt unsupported mobile screen-control capabilities.
 
@@ -354,25 +360,33 @@ Acceptance criterion: A user can securely access and manage their Windows and Li
 
 Improve Relay beyond basic remote desktop functionality.
 
-- [ ] HEVC support where hardware and licensing permit.
-- [ ] AV1 support where hardware and licensing permit.
-- [ ] Automatic codec negotiation.
-- [ ] Improved adaptive bitrate and frame pacing.
-- [ ] High-refresh-rate streaming.
-- [ ] 4K streaming optimization.
-- [ ] Multiple simultaneous remote desktops.
-- [ ] Multiple remote monitors.
-- [ ] Persistent physical monitor assignments.
-- [ ] Virtual display support where feasible.
-- [ ] Headless desktop streaming.
-- [ ] Improved cursor synchronization.
-- [ ] Improved seamless monitor transitions.
-- [ ] Gamepad forwarding.
-- [ ] Remote keyboard layout improvements.
-- [ ] Configurable streaming profiles.
-- [ ] Automatic quality selection.
-- [ ] Bandwidth prioritization between sessions.
-- [ ] Improved drag-and-drop between local and remote desktops.
+- [x] HEVC support where hardware and licensing permit. Physical GPU validation
+      remains open.
+- [x] AV1 support where hardware and licensing permit. Physical GPU validation
+      remains open.
+- [x] Automatic codec negotiation.
+- [x] Improved adaptive bitrate and frame pacing.
+- [ ] High-refresh-rate streaming. A 120 fps target exists, with sustained
+      hardware performance unmeasured.
+- [ ] 4K streaming optimization. Resolution-aware targets exist, with physical
+      4K performance unmeasured.
+- [x] Multiple simultaneous remote desktops.
+- [x] Multiple remote monitors.
+- [x] Persistent physical monitor assignments. Physical identity validation
+      remains open.
+- [x] Virtual display support where feasible through private Linux Xvfb.
+- [x] Headless desktop streaming.
+- [x] Improved cursor synchronization through paced pending-cursor delivery on
+      Windows. Physical timing remains unverified.
+- [x] Improved seamless monitor transitions. Physical handoff remains unverified.
+- [x] Gamepad forwarding with separate consent. Physical devices and native
+      virtual drivers remain unverified.
+- [x] Remote keyboard letter-position mappings for common layouts.
+- [x] Configurable streaming profiles.
+- [x] Automatic quality selection.
+- [x] Bandwidth prioritization between sessions.
+- [x] Improved drag-and-drop between local and remote desktops with peer-bound
+      destination confirmation.
 
 Prioritize features based on actual platform capabilities and measured performance.
 
@@ -384,29 +398,32 @@ Acceptance criterion: Relay delivers a responsive, flexible remote desktop exper
 
 Prepare Relay for a stable, distributable release.
 
-- [ ] Comprehensive cross-platform testing.
-- [ ] Final security audit.
-- [ ] Final dependency and licensing review.
-- [ ] Accessibility improvements.
-- [ ] Keyboard navigation.
-- [ ] Light and dark theme consistency.
-- [ ] English and Polish localization.
-- [ ] Responsive desktop layouts.
-- [ ] Consistent loading and error states.
-- [ ] Improved onboarding and pairing experience.
+- [ ] Comprehensive cross-platform testing. Windows and isolated Linux checks
+      run, while native mobile and physical hardware testing remain open.
+- [x] Final security review of integrated changes. External deployment and
+      hardware validation remain open.
+- [x] Dependency and licensing review. Review actual distribution notices and
+      codec terms before releasing artifacts.
+- [x] Accessibility improvements.
+- [x] Keyboard navigation.
+- [x] Light and dark theme consistency.
+- [x] English and Polish localization for application-owned interface text.
+- [x] Responsive desktop layouts.
+- [x] Consistent loading and error states.
+- [x] Improved onboarding and pairing experience.
 - [x] Automatic update mechanism with verified update authenticity. Signed
       release setup and end-to-end installation remain unverified.
-- [ ] Diagnostics and troubleshooting tools.
-- [ ] Privacy-conscious optional diagnostic reporting.
-- [ ] Import and export of non-sensitive settings.
-- [ ] Configuration migration between versions.
-- [ ] Production-ready installers.
-- [ ] Mobile release builds.
-- [ ] Self-hosted infrastructure documentation.
-- [ ] Complete user documentation.
-- [ ] Complete developer documentation.
-- [ ] Release notes.
-- [ ] Stable release artifacts.
+- [x] Diagnostics and troubleshooting tools.
+- [x] Privacy-conscious optional diagnostic reporting.
+- [x] Import and export of non-sensitive settings.
+- [x] Configuration migration between versions for supported settings formats.
+- [ ] Production-ready installers. Standalone installers were deferred.
+- [ ] Mobile release builds. Native SDKs, signing and devices remain required.
+- [x] Self-hosted infrastructure documentation.
+- [x] User documentation for implemented functionality.
+- [x] Developer documentation for implemented functionality.
+- [x] Release notes for the development preview.
+- [ ] Stable release artifacts. No signed release was produced or published.
 
 Acceptance criterion: Relay is a polished, secure and maintainable cross-platform remote desktop and workstation management application.
 

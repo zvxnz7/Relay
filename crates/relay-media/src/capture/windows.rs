@@ -1,5 +1,6 @@
 use super::{
-    CaptureRateLimiter, CaptureSession, CaptureStatistics, Display, DisplayId, rotate_bgra,
+    CaptureRateLimiter, CaptureSession, CaptureStatistics, Display, DisplayId, cursor_refresh_due,
+    rotate_bgra,
 };
 use crate::{
     Cursor, CursorShape, CursorShapeKind, MediaError, MediaTime, RawFrame, Rect, Result, Size,
@@ -134,6 +135,8 @@ struct Duplication {
     rotation: u8,
     cursor: Option<Cursor>,
     last_pixels: Option<(Size, Bytes)>,
+    cursor_pending: bool,
+    last_protected: bool,
 }
 
 struct Surface {
@@ -190,6 +193,8 @@ impl Duplication {
                 rotation,
                 cursor: None,
                 last_pixels: None,
+                cursor_pending: false,
+                last_protected: false,
             })
         }
     }
@@ -204,13 +209,20 @@ impl Duplication {
         unsafe {
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut resource = None;
+            let timeout = if self.cursor_pending {
+                timeout.min(Duration::from_millis(1))
+            } else {
+                timeout
+            };
             let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
             match self
                 .duplication
                 .AcquireNextFrame(ms, &mut info, &mut resource)
             {
                 Ok(()) => {}
-                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                    return self.pending_cursor(limiter, frequency);
+                }
                 Err(e) => return Err(capture_error("acquire desktop frame", e)),
             }
             stats.updates += 1;
@@ -218,6 +230,7 @@ impl Duplication {
             if !matches!(accepted, Ok(true)) {
                 stats.rate_limited += 1;
                 let metadata = self.update_cursor_only(info);
+                self.cursor_pending |= info.LastMouseUpdateTime != 0;
                 let release = self
                     .duplication
                     .ReleaseFrame()
@@ -233,6 +246,7 @@ impl Duplication {
                 frame.latency = acquired.elapsed();
                 frame
             });
+            self.cursor_pending = false;
             let release = self
                 .duplication
                 .ReleaseFrame()
@@ -242,6 +256,38 @@ impl Duplication {
                 (Ok(frame), Ok(())) => Ok(Some(frame)),
             }
         }
+    }
+
+    fn pending_cursor(
+        &mut self,
+        limiter: &mut Option<CaptureRateLimiter>,
+        frequency: i64,
+    ) -> Result<Option<Surface>> {
+        if !self.cursor_pending || self.last_pixels.is_none() {
+            return Ok(None);
+        }
+        let mut now = 0;
+        unsafe { QueryPerformanceCounter(&mut now) }
+            .map_err(|e| capture_error("query cursor clock", e))?;
+        if !cursor_refresh_due(
+            &mut self.cursor_pending,
+            true,
+            limiter,
+            qpc_micros(now, frequency),
+        ) {
+            return Ok(None);
+        }
+        let (size, pixels) = self.last_pixels.as_ref().expect("cached desktop").clone();
+        Ok(Some(Surface {
+            size,
+            pixels,
+            cursor: self.cursor.clone(),
+            dirty: Vec::new(),
+            latency: Duration::ZERO,
+            present_time: 0,
+            accumulated: 1,
+            protected: self.last_protected,
+        }))
     }
 
     fn update_cursor_only(&mut self, mut info: DXGI_OUTDUPL_FRAME_INFO) -> Result<()> {
@@ -352,6 +398,9 @@ impl Duplication {
                 .as_ref()
                 .filter(|_| info.LastPresentTime == 0)
                 .cloned();
+            if cached.is_none() {
+                self.last_protected = info.ProtectedContentMaskedOut.as_bool();
+            }
             let (size, pixels) = if let Some((size, pixels)) = cached {
                 (size, pixels)
             } else {
@@ -432,7 +481,7 @@ impl Duplication {
                 latency: Duration::ZERO,
                 present_time: info.LastPresentTime,
                 accumulated: info.AccumulatedFrames,
-                protected: info.ProtectedContentMaskedOut.as_bool(),
+                protected: self.last_protected,
             })
         }
     }

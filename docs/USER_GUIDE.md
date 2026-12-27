@@ -56,6 +56,17 @@ libraries or send selected files. Received files go to Relay Inbox. Clipboard
 sync is opt-in and has no history. Copied files require an additional grant
 and local paste approval on the receiver.
 
+To forward a gamepad, enable **Gamepad forwarding** on both computers. One
+session can use it at a time. Windows hosts need an existing accessible
+ViGEmBus driver. Linux hosts need existing access to `/dev/uinput`, and Linux
+controllers need access to the physical input device. Relay does not install
+drivers or change permissions. Local applications may also receive input from
+the physical controller.
+
+Android and iOS controllers are described in the
+[mobile build guide](../apps/mobile/README.md). Their sessions run in the
+foreground and stop when the app is backgrounded.
+
 ## Headless Linux
 
 The agent can run without a physical display. The headless command creates

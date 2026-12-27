@@ -12,6 +12,9 @@ The Rust workspace separates identity and pairing, discovery, transport,
 capture and codecs, rendering, input, clipboard and file access. The
 `relay-agent` crate owns the foreground session lifecycle and management
 protocol. The standalone agent also provides a headless Linux command.
+Android and iOS controllers share `apps/mobile/core` through a C ABI. Native
+interfaces own secure storage, hardware decoding, audio and platform pickers.
+They operate in the foreground and cannot host a mobile desktop.
 
 ## Discovery and trust
 
@@ -32,12 +35,14 @@ peer at both ends. Revocation is checked during active sessions.
 
 ## Desktop sessions
 
-Desktop protocol version 8 multiplexes control, video, clipboard, file data,
-system audio, library requests, transfer receipts and microphone audio over
-separate QUIC streams. The host and controller independently enable each
-optional capability. Copied files require receiver approval. Both peers must
-run the same desktop protocol version before a session can start. Pairing
-identities and saved trust are independent of this version.
+Desktop protocol versions 8 and 9 multiplex control, video, clipboard, file
+data, system audio, library requests, transfer receipts and microphone audio
+over separate QUIC streams. The host and controller independently enable each
+optional capability. Copied files require receiver approval. The controller
+selects version 8 by default or version 9 for explicitly requested gamepad
+forwarding. The host accepts the offered version and requires separate gamepad
+consent. Mobile controllers use version 8 and advertise H.264. Pairing
+identities and saved trust are independent of the desktop version.
 
 The controller advertises H.264, HEVC and AV1 decoder capabilities as a
 bounded bitmask. The host probes hardware encoders at the requested input
@@ -59,6 +64,13 @@ display. One Windows input hook routes events by physical pointer position.
 Changing assignments releases held input before rebuilding the hook. The
 emergency chord is Ctrl+Alt+Shift+F12. Configurable switching chords are
 registered on Windows and apply to the assigned monitors.
+
+Saved assignments resolve Windows monitor interface identities or Linux X11
+output names against the current inventory. Missing or ambiguous identities
+require a new selection. Optional keyboard mappings translate common letter
+positions before sending input. Gamepad snapshots have their own consent,
+bounded update rate and short output lease. A native virtual controller is
+removed when the lease expires or the session ends.
 
 A host can share multiple displays with one paired controller by using a
 distinct UDP port per display. Clipboard and audio are each limited to one
@@ -91,7 +103,9 @@ process. Copied regular files require separate consent on both endpoints.
 A bounded clipboard offer triggers a local paste dialog on the receiver before
 it requests contents. Windows uses a cancellable native dialog and Linux uses
 Zenity in a graphical session. An unavailable dialog declines the offer.
-Native drops queue up to 16 regular files as one selection. Sources are
+Native drops queue up to 16 regular files as one selection. When several
+sessions can receive files, the user confirms the destination peer. The
+backend checks the selected peer under the session lock. Sources are
 validated before the first offer and transferred sequentially within the
 receiver's 1 GiB and 64-file session limits.
 

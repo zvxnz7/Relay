@@ -11,9 +11,12 @@ no subscriptions and no accounts.
 **Status:** Relay supports foreground pairing, desktop sessions, file exchange,
 clipboard, audio and authorized system management. Windows supports input
 routing between assigned monitors. Linux can host an X11 display or a private
-virtual terminal without a monitor. See [PROGRESS.md](PROGRESS.md) for verified
+virtual terminal without a monitor. Android and iOS controller sources share
+the Rust networking core. See [PROGRESS.md](PROGRESS.md) for verified
 configurations and remaining hardware checks.
-See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
+
+The [mobile build guide](apps/mobile/README.md) covers native prerequisites and
+pairing. Native mobile builds and physical devices still need validation.
 
 ## Product capabilities
 
