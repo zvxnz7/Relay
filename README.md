@@ -115,11 +115,19 @@ port plus one, such as `192.168.1.191:51821`. Edit it for your LAN or VPN
 if needed. Omit Linux permission flags to disable those capabilities. Both
 UDP ports must be reachable through the network and host firewall.
 
-The virtual display is 1280 × 720 and exists for the session. Ctrl+C ends
-sharing. Keyboard control grants access to the Linux account running the
-agent, including its files and shell permissions. Use a dedicated account
-for testing. Xvfb separates the display from other displays and does not
-sandbox commands. The agent requires no physical monitor or desktop
+The virtual display defaults to 1280 × 720 and exists for the session. Use
+`headless --size 1920x1080` to select an even-sized resolution, including 4K
+up to 3840 × 2160. To launch a specific graphical application, pass its
+absolute executable path and repeat `--app-arg=VALUE` for its arguments.
+For example, `headless --application /usr/bin/xterm --app-arg=-ls` starts
+xterm as a login shell. The default application is xterm. Closing the
+application or pressing Ctrl+C ends sharing.
+
+Keyboard control grants access to the Linux account running the agent,
+including its files and shell permissions. Use a dedicated account for
+testing. Xvfb separates the display from other displays and does not sandbox
+commands. Application arguments are visible to other users of the host, so do
+not include secrets. The agent requires no physical monitor or desktop
 environment. Normal `share --monitor` remains available for an existing X11
 desktop.
 

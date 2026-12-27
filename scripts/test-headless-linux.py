@@ -3,7 +3,8 @@
 Requires Cargo, Xvfb, xauth, xterm, xclip and FFmpeg. Run as an unprivileged user.
 The test uses temporary homes and private X displays. It compares pairing
 codes, persists trust, and exchanges input, a file and clipboard text.
-Pass --one-use to test the legacy flow.
+Pass --one-use to test the legacy flow. Pass --custom-display to exercise
+an explicitly sized display and application launch.
 """
 
 import json
@@ -13,6 +14,7 @@ import pathlib
 import queue
 import re
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -136,9 +138,11 @@ if sys.platform != "linux":
     raise SystemExit("This test requires Linux.")
 if os.geteuid() == 0:
     raise SystemExit("Run this test as an unprivileged user.")
-if sys.argv[1:] not in ([], ["--one-use"]):
-    raise SystemExit("Usage: test-headless-linux.py [--one-use]")
-paired = not sys.argv[1:]
+if any(arg not in ("--one-use", "--custom-display") for arg in sys.argv[1:]):
+    raise SystemExit("Usage: test-headless-linux.py [--one-use] [--custom-display]")
+paired = "--one-use" not in sys.argv[1:]
+custom_display = "--custom-display" in sys.argv[1:]
+width, height = (1600, 900) if custom_display else (1280, 720)
 
 workspace = pathlib.Path(__file__).resolve().parents[1]
 agent = build_artifact(workspace, ["build"], "relay-agent")
@@ -176,6 +180,12 @@ with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
         host_args = [agent, "--bind", address, "headless"]
         if not paired:
             host_args.append("--one-use")
+        if custom_display:
+            xterm = shutil.which("xterm")
+            if not xterm:
+                raise RuntimeError("xterm is required for the custom display test")
+            host_args.extend(["--size", f"{width}x{height}", "--application", xterm,
+                              "--app-arg=-title", "--app-arg=Relay-test"])
         host = subprocess.Popen([*host_args, "--control", "--clipboard", "--files"],
                                 env=env, **common)
         host_lines = stream_lines(host)
@@ -226,7 +236,7 @@ with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
             position = subprocess.run([sys.executable, __file__, "--pointer-position"],
                                       env=xenv, capture_output=True, text=True, check=True, timeout=2)
             x, y = map(int, position.stdout.split())
-            if abs(x - 320) <= 2 and abs(y - 180) <= 2:
+            if abs(x - width / 4) <= 2 and abs(y - height / 4) <= 2:
                 break
             time.sleep(0.1)
         else:

@@ -109,7 +109,9 @@ a cloud in the middle.
 ## Headless Linux sessions
 
 The Linux `headless` command starts Xvfb with an Xauthority cookie and TCP
-listening disabled. It creates a terminal under the account running the agent.
+listening disabled. It creates a terminal or an explicitly selected application
+under the account running the agent. Application arguments are passed directly
+without shell interpretation and are visible in the process list.
 The host requires a paired controller. Compare the code on the Windows
 controller and in the host's local approval terminal before approving.
 Permissions for input, clipboard and files are enabled independently for the

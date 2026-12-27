@@ -531,3 +531,12 @@ transport (see docs/ROADMAP.md M1).
 - Windows workspace Clippy and tests, frontend checks and production build,
   and isolated Linux desktop and headless checks passed. Live service and timer
   mutations remain unverified.
+
+### Task 015 follow-up — configurable headless Linux displays
+
+- Added bounded, even-sized private X11 resolutions and optional direct
+  application launch with explicit arguments. The default remains xterm at
+  1280 × 720. The application runs as the agent account.
+- Linux unit tests and strict Clippy passed. An isolated 1600 × 900 Xvfb
+  end-to-end test verified pairing, video, pointer input, clipboard round trip
+  and file transfer. No physical input or privileged operations were used.

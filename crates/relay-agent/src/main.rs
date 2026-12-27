@@ -119,6 +119,13 @@ enum ManagementCommand {
 #[cfg(feature = "desktop")]
 #[derive(clap::Args)]
 struct ShareOptions {
+    /// Internal application launched inside the private headless display.
+    #[cfg(target_os = "linux")]
+    #[arg(long, hide = true)]
+    private_application: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    private_app_arg: Vec<std::ffi::OsString>,
     /// One-based display number (omit to list displays).
     #[arg(long)]
     monitor: Option<usize>,
@@ -671,6 +678,10 @@ async fn share(
     options: ShareOptions,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let ShareOptions {
+        #[cfg(target_os = "linux")]
+        private_application,
+        #[cfg(target_os = "linux")]
+        private_app_arg,
         monitor,
         one_use,
         peer,
@@ -683,7 +694,10 @@ async fn share(
     } = options;
     use relay_agent::desktop::{Desktop, Request};
     #[cfg(target_os = "linux")]
-    let mut terminal = headless::Terminal::start_if_requested()?;
+    let mut terminal = headless::PrivateApplication::start_if_requested(
+        private_application.as_deref(),
+        &private_app_arg,
+    )?;
     let displays = relay_media::enumerate_displays()?;
     for (i, d) in displays.iter().enumerate() {
         println!(
