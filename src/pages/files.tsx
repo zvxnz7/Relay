@@ -1,7 +1,6 @@
 import { Localized } from "@/components/localized";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Link } from "react-router-dom";
 import {
   ArrowDownToLine,
@@ -22,6 +21,10 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { useSession } from "@/hooks/use-session";
+import { useLocale } from "@/hooks/use-locale";
+import { useNativeFileDrop } from "@/hooks/use-native-file-drop";
+import { FileDropConfirmation } from "@/components/file-drop-confirmation";
+import { fileDropCopy } from "@/lib/file-drop-copy";
 import { errorMessage } from "@/lib/tauri";
 
 interface Library {
@@ -57,15 +60,25 @@ function sizeLabel(size: number) {
 
 export function FilesPage() {
   const { live, run, error: sessionError } = useSession();
-  const controllers = live.filter(
-    (s) => s.phase === "connected" && s.files && !s.host,
+  const { locale } = useLocale();
+  const copy = fileDropCopy(locale);
+  const controllers = useMemo(
+    () =>
+      live.filter(
+        (s) => s.phase === "connected" && s.files && !s.host && Boolean(s.peer),
+      ),
+    [live],
   );
   const [selected, setSelected] = useState("");
   const session = controllers.find((s) => s.id === selected) ?? controllers[0];
   const [local, setLocal] = useState<Library[]>([]);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
-  const [file, setFile] = useState("");
+  const [file, setFile] = useState<{
+    path: string;
+    id: string;
+    peer: string;
+  } | null>(null);
   const [libraries, setLibraries] = useState<RemoteLibrary[]>([]);
   const [library, setLibrary] = useState("");
   const [path, setPath] = useState("");
@@ -77,6 +90,17 @@ export function FilesPage() {
   const [downloads, setDownloads] = useState<Record<string, string>>({});
   const dropZone = useRef<HTMLDivElement>(null);
   const sessionId = session?.id;
+  const fileForSession =
+    file && file.id === session?.id && file.peer === session.peer
+      ? file.path
+      : "";
+  const drop = useNativeFileDrop({
+    sessions: controllers,
+    zone: dropZone,
+    copy,
+    setMessage,
+    setFailure,
+  });
 
   const loadLocal = useCallback(async () => {
     try {
@@ -120,43 +144,6 @@ export function FilesPage() {
       clearTimeout(timer);
     };
   }, [sessionId, library, path, offset]);
-
-  useEffect(() => {
-    if (!isTauri() || !sessionId) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type !== "drop" || !dropZone.current) return;
-        const rect = dropZone.current.getBoundingClientRect();
-        const x = event.payload.position.x / window.devicePixelRatio;
-        const y = event.payload.position.y / window.devicePixelRatio;
-        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)
-          return;
-        setFailure("");
-        setMessage("");
-        void invoke("session_send_files", {
-          id: sessionId,
-          paths: event.payload.paths,
-        }).then(
-          () => setMessage("Files queued for transfer"),
-          (e) => setFailure(errorMessage(e)),
-        );
-      })
-      .then(
-        (stop) => {
-          if (disposed) stop();
-          else unlisten = stop;
-        },
-        (e) => {
-          if (!disposed) setFailure(errorMessage(e));
-        },
-      );
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [sessionId]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true);
@@ -218,6 +205,7 @@ export function FilesPage() {
                   value={session.id}
                   onChange={(e) => {
                     setSelected(e.target.value);
+                    setFile(null);
                     chooseLibrary("");
                     setLibraries([]);
                   }}
@@ -388,7 +376,10 @@ export function FilesPage() {
                 )}
                 <div
                   ref={dropZone}
-                  className="space-y-2 rounded-lg border border-dashed p-4"
+                  role="region"
+                  aria-label={copy.dropZone}
+                  tabIndex={-1}
+                  className="space-y-2 rounded-lg border border-dashed p-4 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <p className="text-sm text-muted-foreground">
                     <Upload className="mr-1 inline size-4" />{" "}
@@ -401,20 +392,27 @@ export function FilesPage() {
                   <Input
                     aria-label="Local file path"
                     placeholder="Absolute file path"
-                    value={file}
-                    onChange={(e) => setFile(e.target.value)}
+                    value={fileForSession}
+                    onChange={(e) =>
+                      setFile({
+                        path: e.target.value,
+                        id: session.id,
+                        peer: session.peer,
+                      })
+                    }
                   />
                   <Button
-                    disabled={!file.trim() || busy}
+                    disabled={!fileForSession.trim() || busy}
                     onClick={() =>
                       void action(async () => {
                         if (
                           await run("session_send_file", {
                             id: session.id,
-                            path: file.trim(),
+                            expectedPeer: session.peer,
+                            path: fileForSession.trim(),
                           })
                         ) {
-                          setFile("");
+                          setFile(null);
                           setMessage("File queued");
                         }
                       })
@@ -509,9 +507,30 @@ export function FilesPage() {
           </CardContent>
         </Card>
       </div>
-      <p role="status" className="px-6 text-sm text-muted-foreground">
-        {failure || sessionError || message}
-      </p>
+      {drop.paths && (
+        <FileDropConfirmation
+          paths={drop.paths}
+          sessions={controllers}
+          copy={copy}
+          cancel={drop.cancel}
+          confirm={drop.confirm}
+          notice={drop.notice}
+          restoreFocus={() =>
+            (
+              dropZone.current ?? document.getElementById("main-content")
+            )?.focus()
+          }
+        />
+      )}
+      {failure || sessionError ? (
+        <p role="alert" className="break-all px-6 text-sm text-destructive">
+          {failure || sessionError}
+        </p>
+      ) : (
+        <p role="status" className="px-6 text-sm text-muted-foreground">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

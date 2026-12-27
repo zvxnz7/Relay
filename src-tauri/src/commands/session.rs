@@ -149,6 +149,21 @@ fn running(status: &Status) -> bool {
     matches!(status.phase.as_str(), "connecting" | "connected")
 }
 
+/// Bind a file send to the peer the user selected, even if a session ID was reused.
+fn check_file_target(status: &Status, expected_peer: &str) -> Result<()> {
+    if expected_peer.is_empty() || status.peer != expected_peer {
+        return Err(error(
+            "File destination changed. Select the destination again.",
+        ));
+    }
+    if status.host || status.phase != "connected" || !status.files {
+        return Err(error(
+            "The selected session no longer allows file transfers",
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct SessionInfo {
     id: String,
@@ -288,18 +303,23 @@ impl Pool {
         Ok(())
     }
 
-    fn send_file(&mut self, id: Option<&str>, path: PathBuf) -> Result<()> {
-        self.send_files(id, vec![path])
+    fn send_file(&mut self, id: Option<&str>, expected_peer: &str, path: PathBuf) -> Result<()> {
+        self.send_files(id, expected_peer, vec![path])
     }
 
-    fn send_files(&mut self, id: Option<&str>, paths: Vec<PathBuf>) -> Result<()> {
+    fn send_files(
+        &mut self,
+        id: Option<&str>,
+        expected_peer: &str,
+        paths: Vec<PathBuf>,
+    ) -> Result<()> {
         let id = match id {
             Some(id) => id.to_owned(),
             None => {
                 let eligible: Vec<_> = self
                     .list()?
                     .into_iter()
-                    .filter(|s| s.status.phase == "connected" && s.status.files)
+                    .filter(|s| !s.status.host && s.status.phase == "connected" && s.status.files)
                     .map(|s| s.id)
                     .collect();
                 if eligible.len() != 1 {
@@ -308,11 +328,13 @@ impl Pool {
                 eligible[0].clone()
             }
         };
-        self.desktops
+        let desktop = self
+            .desktops
             .get_mut(&id)
-            .ok_or_else(|| error("Session no longer exists"))?
-            .send_files(paths)
-            .map_err(error)
+            .ok_or_else(|| error("Session no longer exists"))?;
+        let status = desktop.status().map_err(error)?;
+        check_file_target(&status, expected_peer)?;
+        desktop.send_files(paths).map_err(error)
     }
     fn library_request(
         &mut self,
@@ -387,12 +409,13 @@ pub fn session_send_file(
     state: State<'_, Session>,
     path: PathBuf,
     id: Option<String>,
+    expected_peer: String,
 ) -> Result<()> {
     state
         .0
         .lock()
         .map_err(error)?
-        .send_file(id.as_deref(), path)
+        .send_file(id.as_deref(), &expected_peer, path)
 }
 
 /// Queue one native file-drop selection for an authorized desktop session.
@@ -401,12 +424,13 @@ pub fn session_send_files(
     state: State<'_, Session>,
     paths: Vec<PathBuf>,
     id: Option<String>,
+    expected_peer: String,
 ) -> Result<()> {
     state
         .0
         .lock()
         .map_err(error)?
-        .send_files(id.as_deref(), paths)
+        .send_files(id.as_deref(), &expected_peer, paths)
 }
 
 /// Browse or download from a host's explicitly shared read-only libraries.
@@ -509,9 +533,33 @@ mod tests {
     fn empty_pool_rejects_file_sends_and_can_stop() {
         let mut pool = Pool::default();
         assert!(pool.list().unwrap().is_empty());
-        assert!(pool.send_file(None, "test".into()).is_err());
-        assert!(pool.send_file(Some("missing"), "test".into()).is_err());
+        assert!(pool.send_file(None, "peer", "test".into()).is_err());
+        assert!(
+            pool.send_file(Some("missing"), "peer", "test".into())
+                .is_err()
+        );
         pool.stop(None).unwrap();
+    }
+
+    #[test]
+    fn file_target_requires_the_selected_peer_and_current_grant() {
+        let mut status = Status {
+            phase: "connected".into(),
+            peer: "selected-peer".into(),
+            files: true,
+            ..Default::default()
+        };
+        assert!(check_file_target(&status, "selected-peer").is_ok());
+        assert!(check_file_target(&status, "").is_err());
+        assert!(check_file_target(&status, "different-peer").is_err());
+        status.files = false;
+        assert!(check_file_target(&status, "selected-peer").is_err());
+        status.files = true;
+        status.host = true;
+        assert!(check_file_target(&status, "selected-peer").is_err());
+        status.host = false;
+        status.phase = "connecting".into();
+        assert!(check_file_target(&status, "selected-peer").is_err());
     }
 
     #[test]
