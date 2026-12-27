@@ -28,10 +28,11 @@ is tracked separately from automated and virtual-display tests.
 
 ## M5 — Monitoring and management
 
-- [ ] Local and authorized remote system metrics.
-- [ ] Explicitly authorized remote terminal.
-- [ ] Authorized power actions and Wake-on-LAN.
-- [ ] Authorized Linux Docker and systemd management.
+- [x] Local and authorized remote system metrics.
+- [x] Explicitly authorized remote terminal.
+- [x] Authorized power actions and Wake-on-LAN.
+- [x] Authorized Linux Docker and systemd management.
+- [ ] Verify temperature sensors, power actions and Linux service integration on suitable hosts.
 
 ## M6 — Daily use and distribution
 

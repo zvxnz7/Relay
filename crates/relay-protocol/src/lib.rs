@@ -11,6 +11,7 @@
 
 pub mod error;
 pub mod frame;
+pub mod management;
 pub mod message;
 
 pub use error::{ProtocolError, ProtocolResult};

@@ -261,3 +261,16 @@ separate consent for copied-file synchronization.
 **Rationale:** pairing alone should not grant filesystem access. Verified
 prefixes allow interrupted transfers to resume while preserving integrity.
 Separate clipboard consent makes automatic file disclosure explicit.
+
+## D020 — Grant management capabilities on the host
+
+**Status:** accepted for Task 013 (2026-12-27)
+
+**Decision:** route management over the existing authenticated agent endpoint.
+Store per-controller grants locally and require separate permissions for metrics,
+shell, power and service management. Use system tools with fixed arguments for
+power and Linux services.
+
+**Rationale:** pairing establishes identity and should not implicitly authorize
+shell or power access. A pipe-based shell works on headless Linux and Windows
+without requiring a display or an additional listening port.

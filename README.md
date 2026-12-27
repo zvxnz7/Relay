@@ -189,3 +189,19 @@ Drop local files onto the Files page during a connected file session, or enter
 an absolute path. Interrupted direct transfers resume when the same file is
 sent again to the same peer. Copied regular files sync only when both sides
 enable **Copied files**, **Shared clipboard**, and **File exchange**.
+
+## System monitoring and management
+
+Start the host in **Devices** and pair the controller. On the host, open
+**System Monitor** and save the desired permissions for that controller.
+Select the host on the controller's System Monitor page and enter its pairing
+address. Metrics, shell, power and Linux service permissions are independent.
+The Devices page also offers confirmed sleep and a locally saved wake profile
+for one-click Wake-on-LAN.
+
+On a headless host, use `relay-agent management grant <fingerprint> --metrics
+--terminal` with the same data directory as the running agent. Add
+`--power` or `--services` only when needed. Use `management revoke
+<fingerprint>` to remove the grant. The shell uses the host account's
+privileges and supports line-oriented commands. Full-screen terminal programs
+require a PTY and are unsupported.

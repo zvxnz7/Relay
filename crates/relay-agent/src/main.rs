@@ -58,6 +58,11 @@ enum Command {
         #[command(subcommand)]
         command: TrustCommand,
     },
+    /// Configure local management permissions for paired controllers.
+    Management {
+        #[command(subcommand)]
+        command: ManagementCommand,
+    },
     /// Configure read-only folders for authorized file sessions.
     #[cfg(feature = "desktop")]
     Libraries {
@@ -72,6 +77,25 @@ enum LibraryCommand {
     List,
     Add { name: String, path: PathBuf },
     Remove { id: String },
+}
+
+#[derive(Subcommand)]
+enum ManagementCommand {
+    List,
+    Grant {
+        peer: String,
+        #[arg(long)]
+        metrics: bool,
+        #[arg(long)]
+        terminal: bool,
+        #[arg(long)]
+        power: bool,
+        #[arg(long)]
+        services: bool,
+    },
+    Revoke {
+        peer: String,
+    },
 }
 
 #[cfg(feature = "desktop")]
@@ -201,8 +225,56 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         }
         Some(Command::Pair { command }) => pair_command(command, &data_dir),
         Some(Command::Trust { command }) => trust_command(command, &data_dir),
+        Some(Command::Management { command }) => management_command(command, &data_dir),
         #[cfg(feature = "desktop")]
         Some(Command::Libraries { command }) => library_command(command, data_dir),
+    }
+}
+
+fn management_command(command: ManagementCommand, directory: &std::path::Path) -> i32 {
+    use relay_agent::management::GrantStore;
+    use relay_protocol::management::Grants;
+    let store = GrantStore::new(directory);
+    let result = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        match command {
+            ManagementCommand::List => {
+                for (peer, grants) in store.list()? {
+                    println!("{peer}  {}", serde_json::to_string(&grants)?);
+                }
+            }
+            command => {
+                let trust = TrustStore::open(TrustStore::in_directory(directory))?;
+                let (peer, grants) = match command {
+                    ManagementCommand::Grant {
+                        peer,
+                        metrics,
+                        terminal,
+                        power,
+                        services,
+                    } => (
+                        peer,
+                        Grants {
+                            metrics,
+                            terminal,
+                            power,
+                            services,
+                        },
+                    ),
+                    ManagementCommand::Revoke { peer } => (peer, Grants::default()),
+                    ManagementCommand::List => unreachable!(),
+                };
+                store.set(&trust, &peer, grants)?;
+                println!("Management permissions updated for {peer}.");
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Management policy error: {e}");
+            1
+        }
     }
 }
 
@@ -367,23 +439,33 @@ fn trust_command(command: TrustCommand, data_dir: &std::path::Path) -> i32 {
                     eprintln!("no trusted device starts with {device_id}");
                     1
                 }
-                1 => match store.remove(&matches[0].device_id) {
-                    Ok(true) => {
-                        println!(
-                            "Revoked trust for {} ({}).",
-                            matches[0].name, matches[0].device_id
-                        );
-                        0
+                1 => {
+                    match store.remove(&matches[0].device_id) {
+                        Ok(true) => {
+                            if let Err(error) = relay_agent::management::GrantStore::new(data_dir)
+                                .set(&store, &matches[0].device_id, Default::default())
+                            {
+                                eprintln!(
+                                    "Trust revoked, but management policy cleanup failed: {error}"
+                                );
+                                return 1;
+                            }
+                            println!(
+                                "Revoked trust for {} ({}).",
+                                matches[0].name, matches[0].device_id
+                            );
+                            0
+                        }
+                        Ok(false) => {
+                            eprintln!("device disappeared before revocation");
+                            1
+                        }
+                        Err(error) => {
+                            eprintln!("could not revoke: {error}");
+                            1
+                        }
                     }
-                    Ok(false) => {
-                        eprintln!("device disappeared before revocation");
-                        1
-                    }
-                    Err(error) => {
-                        eprintln!("could not revoke: {error}");
-                        1
-                    }
-                },
+                }
                 _ => {
                     eprintln!("ambiguous device id {device_id}; matches:");
                     for device in matches {

@@ -49,7 +49,7 @@ pub struct PeerInfo {
 }
 
 /// All protocol messages. Encoded with postcard as a length-prefixed frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Message {
     /// First message on a control stream: announces version and identity.
     Hello {
@@ -136,6 +136,18 @@ pub enum Message {
         /// Human-readable message, no secrets.
         message: String,
     },
+    /// Begin an independently authorized management operation.
+    ManagementRequest { request: crate::management::Request },
+    /// Result of a management operation.
+    ManagementResponse {
+        response: crate::management::Response,
+    },
+    /// A bounded line sent to a running remote shell.
+    TerminalInput { data: String },
+    /// A bounded block of shell output.
+    TerminalOutput { data: String },
+    /// End a remote shell.
+    TerminalClose,
 }
 
 impl Message {
@@ -156,6 +168,11 @@ impl Message {
             Self::DeviceInfo { .. } => "device_info",
             Self::Goodbye { .. } => "goodbye",
             Self::Error { .. } => "error",
+            Self::ManagementRequest { .. } => "management_request",
+            Self::ManagementResponse { .. } => "management_response",
+            Self::TerminalInput { .. } => "terminal_input",
+            Self::TerminalOutput { .. } => "terminal_output",
+            Self::TerminalClose => "terminal_close",
         }
     }
 

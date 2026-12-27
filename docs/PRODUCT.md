@@ -34,15 +34,15 @@ PC — without vendor clouds, telemetry or account systems.
 | Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                   |
 | Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending |
 | Global shortcuts   | Configurable switching + emergency local-input restore | Planned (M2/M6)                             |
-| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Planned (M5)                                |
-| File explorer      | Browse and manage remote filesystems                   | Planned (M4)                                |
-| Transfers          | Single-file exchange to Relay Inbox                    | Foreground sessions                         |
-| Shared libraries   | Persistent shared folders across devices               | Planned (M4)                                |
-| Clipboard          | Shared clipboard: text and images                      | Foreground sessions                         |
+| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Host grants and local wake sender           |
+| File explorer      | Browse explicitly shared read-only folders             | Foreground sessions                         |
+| Transfers          | Direct and library downloads to Relay Inbox            | Direct transfers support verified resume    |
+| Shared libraries   | Persistent read-only host folders                      | Implemented                                 |
+| Clipboard          | Shared text, images and opt-in copied files            | Foreground sessions                         |
 | Audio              | Remote audio streamed to the controller                | Opt-in system output streaming              |
-| Monitoring         | CPU, RAM, disk, temperature, network per device        | Planned (M5)                                |
-| Terminal           | Remote shell access                                    | Planned (M5)                                |
-| Linux services     | Docker and systemd management                          | Planned (M5)                                |
+| Monitoring         | CPU, RAM, disk, temperature, network per device        | Local and authorized remote metrics         |
+| Terminal           | Remote shell access                                    | Authorized line-oriented shell              |
+| Linux services     | Docker and systemd management                          | Authorized typed actions                    |
 | Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                        |
 | Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                        |
 | Monitor layout     | Real local monitor information                         | **Implemented (M0)**                        |

@@ -345,6 +345,11 @@ pub async fn host_revoke(state: tauri::State<'_, DevicesState>, device_id: Strin
             TrustStore::open(TrustStore::in_directory(&directory)).map_err(controller_error)?;
         store.remove(&device_id).map_err(controller_error)?;
     }
+    let directory = default_data_dir(DataRole::Agent);
+    let trust = TrustStore::open(TrustStore::in_directory(&directory)).map_err(controller_error)?;
+    relay_agent::management::GrantStore::new(directory)
+        .set(&trust, &device_id, Default::default())
+        .map_err(controller_error)?;
     Ok(())
 }
 

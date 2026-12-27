@@ -226,3 +226,19 @@ transport (see docs/ROADMAP.md M1).
 - Automated QUIC tests cover scoped browsing, revocation, resume and corrupted
   checkpoints. Native file drops and clipboard files on physical desktops
   remain unverified. Library downloads currently restart after interruption.
+
+## Task 013 — Monitoring and management (2026-12-27)
+
+- Added live local and authorized remote CPU, memory, disk, network and
+  available temperature metrics using sysinfo.
+- Added host-local per-controller grants for metrics, shell, power and Linux
+  Docker/systemd operations. The System Monitor page exposes these controls.
+- Added a bounded line-oriented shell, typed power actions and a local
+  Wake-on-LAN sender. Linux service names are validated and commands run
+  without shell interpolation or privilege elevation.
+- Paired loopback tests verify denied and granted metrics, a harmless shell
+  command and grant revocation. A local UDP test verifies the magic packet.
+  Real power transitions, Linux service actions and hardware sensors remain
+  unverified. The shell has no PTY and does not provide full-screen TUI support.
+- Ubuntu on zvserver passed the agent check and management integration tests
+  using a temporary source tree. No firewall or system settings were changed.

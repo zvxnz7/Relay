@@ -16,6 +16,7 @@
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod info;
+pub mod management;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -102,6 +103,7 @@ struct SessionContext {
     display_name: String,
     started: Instant,
     shutdown: watch::Receiver<bool>,
+    data_dir: PathBuf,
 }
 
 impl SessionContext {
@@ -177,6 +179,7 @@ impl AgentRuntime {
             display_name,
             started: Instant::now(),
             shutdown: shutdown_rx,
+            data_dir: config.data_dir,
         };
 
         let tasks = vec![
@@ -340,7 +343,7 @@ async fn handle_session(
 
     context.trust.refresh()?;
     if context.trust.contains(&controller.device_id) {
-        return trusted_session(&mut session, &controller, context).await;
+        return trusted_session(session, &controller, context).await;
     }
     match pairing_session(&mut session, &controller, None, context).await? {
         PairingOutcome::Approved => {
@@ -368,7 +371,7 @@ async fn finish_pairing(session: &mut AgentSession) {
 
 /// Serves an already-trusted controller: heartbeats and device info.
 async fn trusted_session(
-    session: &mut AgentSession,
+    mut session: AgentSession,
     controller: &relay_protocol::PeerInfo,
     context: &SessionContext,
 ) -> Result<(), AgentError> {
@@ -381,7 +384,7 @@ async fn trusted_session(
                 context.trust.refresh()?;
                 if !context.trust.contains(&controller.device_id) {
                     session.close("trust revoked");
-                    break;
+                    return Ok(());
                 }
             }
             _ = shutdown.changed() => {
@@ -412,6 +415,19 @@ async fn trusted_session(
                         break;
                     }
                 }
+                Ok(Message::ManagementRequest { request }) => {
+                    if application_started {
+                        session.close("management requires a new connection");
+                        break;
+                    }
+                    if let Err(error) = management::serve(
+                        session, request, &context.data_dir, &controller.device_id,
+                        Arc::clone(&context.trust), context.shutdown.clone(),
+                    ).await {
+                        tracing::warn!(%error, "management session ended");
+                    }
+                    break;
+                }
                 Ok(Message::PairingRequest { request_id, nonce, .. }) => {
                     if application_started {
                         session.close("pairing requires a new connection");
@@ -420,14 +436,14 @@ async fn trusted_session(
                     // A trusted controller re-pairing (for example after a
                     // rename): refresh the trust record, then keep serving.
                     let outcome = pairing_session(
-                        session,
+                        &mut session,
                         controller,
                         Some((request_id, nonce)),
                         context,
                     )
                     .await?;
                     if matches!(outcome, PairingOutcome::Approved) {
-                        finish_pairing(session).await;
+                        finish_pairing(&mut session).await;
                     }
                     break;
                 }

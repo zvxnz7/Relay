@@ -19,7 +19,7 @@ relay-identity = { path = "../relay-identity" }
 relay-discovery = { path = "../relay-discovery" }
 relay-transport = { path = "../relay-transport" }
 relay-pairing = { path = "../relay-pairing" }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -29,8 +29,11 @@ clap = { workspace = true }
 hostname = { workspace = true }
 dirs = { workspace = true }
 rand = { workspace = true }
+sysinfo = "0.37"
+fs2 = "0.4"
+tempfile = "3"
 [features]
-desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3", "dep:tempfile", "tokio/process"]
+desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3"]
 
 [dependencies.quinn]
 workspace = true
@@ -69,12 +72,9 @@ optional = true
 version = "1.8"
 optional = true
 
-[dependencies.tempfile]
-version = "3"
-optional = true
-
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.16", optional = true }
+windows-sys = { workspace = true, features = ["Win32_System_Power"] }
 
 [dev-dependencies]
 tempfile = "3"

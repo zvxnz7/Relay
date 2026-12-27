@@ -79,11 +79,10 @@ in explicitly authorized desktop sessions.
 
 ## M5 — Monitoring, terminal & power
 
-- [ ] System metrics: CPU, RAM, disk, temperature, network (candidate:
-      `sysinfo`); System Monitor page live data.
-- [ ] Remote terminal access (shell over the control channel).
-- [ ] Remote shutdown, restart, sleep; Wake-on-LAN.
-- [ ] Linux: Docker and systemd service management.
+- [done] System metrics: CPU, RAM, disk, available temperature sensors and network.
+- [done] Remote line-oriented shell with explicit host grants.
+- [done] Authorized shutdown, restart and sleep, plus local Wake-on-LAN.
+- [done] Linux Docker and systemd service management with typed actions.
 
 ## M6 — Shortcuts, polish & packaging
 

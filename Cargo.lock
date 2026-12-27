@@ -3551,7 +3551,9 @@ dependencies = [
  "relay-input",
  "relay-media",
  "relay-pairing",
+ "relay-protocol",
  "relay-render",
+ "relay-transport",
  "serde",
  "serde_json",
  "tauri",
@@ -3570,6 +3572,7 @@ dependencies = [
  "clap",
  "cpal",
  "dirs 6.0.0",
+ "fs2",
  "hostname",
  "quinn",
  "rand",
@@ -3586,12 +3589,14 @@ dependencies = [
  "relay-transport",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

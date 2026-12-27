@@ -109,3 +109,15 @@ when testing. Firewall changes require explicit approval.
   ask first.
 - Never log secrets (keys, pairing codes) at default log levels.
 - New commands must state their auth requirements in doc comments.
+
+## Management permissions
+
+Pairing alone grants no management access. The host locally grants metrics,
+shell, power and Linux service permissions independently. The agent checks
+trust and policy on each request and while a shell is open. Shell access runs
+as the agent account and can execute arbitrary commands. Ending the session
+terminates the shell process, but processes it launched may survive.
+
+Power and service operations use the host account's existing OS permissions.
+Relay never elevates privileges or requests a sudo password. Wake-on-LAN sends
+a magic packet to the address explicitly entered by the local user.

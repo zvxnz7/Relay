@@ -13,6 +13,7 @@ pub use error::{AppError, Result};
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(commands::session::Session::default())
+        .manage(commands::management::TerminalState::default())
         .setup(commands::devices::setup)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
@@ -25,6 +26,14 @@ pub fn run() {
             commands::session::libraries_list,
             commands::session::libraries_add,
             commands::session::libraries_remove,
+            commands::management::local_metrics,
+            commands::management::management_request,
+            commands::management::management_grants,
+            commands::management::management_set_grants,
+            commands::management::wake_device,
+            commands::management::terminal_start,
+            commands::management::terminal_send,
+            commands::management::terminal_stop,
             commands::native::native_report,
             commands::devices::devices_list,
             commands::devices::device_pair,

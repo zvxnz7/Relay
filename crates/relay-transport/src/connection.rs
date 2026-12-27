@@ -460,14 +460,14 @@ impl AgentSession {
 }
 
 /// Sends one length-prefixed frame.
-async fn send_message(sender: &mut SendStream, message: &Message) -> TransportResult<()> {
+pub async fn send_message(sender: &mut SendStream, message: &Message) -> TransportResult<()> {
     let frame = encode(message)?;
     sender.write_all(&frame).await?;
     Ok(())
 }
 
 /// Reads one length-prefixed frame and decodes it.
-async fn recv_message(receiver: &mut RecvStream) -> TransportResult<Message> {
+pub async fn recv_message(receiver: &mut RecvStream) -> TransportResult<Message> {
     let mut prefix = [0u8; LENGTH_PREFIX_BYTES];
     receiver
         .read_exact(&mut prefix)

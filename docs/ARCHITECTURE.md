@@ -204,6 +204,13 @@ src-tauri/
 - Linux: `shutdown`/`systemctl` for power; systemd unit + Docker management
   over the control channel (no SSH dependency).
 
+Management requests use a separate authenticated connection to the existing
+agent endpoint. The host checks a locally stored, per-controller grant for
+each operation. The shell uses bounded line input and output over the encrypted
+connection, with periodic trust and grant checks. It is a pipe-based shell and
+does not provide a terminal emulator or PTY. Linux service actions use fixed
+argument lists with validated names. Wake-on-LAN sends a local UDP magic packet.
+
 ### Persistence
 
 - Identity, trust and pending pairing records currently live in role-specific

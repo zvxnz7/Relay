@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { useDevices } from "@/hooks/use-devices";
 import { useHost } from "@/hooks/use-host";
+import { DeviceActions } from "@/components/device-actions";
 import {
   addDevice,
   errorMessage,
@@ -234,6 +235,12 @@ export function DevicesPage() {
                       </Button>
                     )}
                   </div>
+                  {device.trusted && (
+                    <DeviceActions
+                      id={device.deviceId}
+                      endpoint={device.endpoint}
+                    />
+                  )}
                 </div>
               ))}
           </CardContent>

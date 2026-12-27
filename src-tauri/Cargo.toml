@@ -26,6 +26,8 @@ tracing = { workspace = true }
 relay-controller = { path = "../crates/relay-controller" }
 relay-identity = { path = "../crates/relay-identity" }
 relay-pairing = { path = "../crates/relay-pairing" }
+relay-protocol = { path = "../crates/relay-protocol" }
+relay-transport = { path = "../crates/relay-transport" }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 relay-agent = { path = "../crates/relay-agent", features = ["desktop"] }

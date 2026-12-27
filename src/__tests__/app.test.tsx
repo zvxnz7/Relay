@@ -32,6 +32,24 @@ vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: vi.fn((command: string) => {
     if (command === "libraries_list") return Promise.resolve([]);
+    if (command === "management_grants") return Promise.resolve({});
+    if (command === "wake_device") return Promise.resolve();
+    if (command === "local_metrics")
+      return Promise.resolve({
+        cpuPercent: 12,
+        memoryTotal: 1024,
+        memoryUsed: 512,
+        swapTotal: 0,
+        swapUsed: 0,
+        uptimeSeconds: 3600,
+        disks: [],
+        networks: [],
+        temperatures: [],
+      });
+    if (command === "management_request")
+      return Promise.resolve({
+        error: { message: "Host has not granted this operation" },
+      });
     if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
     if (command === "session_stop") return Promise.resolve();
     if (command === "devices_list") return Promise.resolve(fixtures.devices);
@@ -88,6 +106,78 @@ describe("Relay application shell", () => {
     fixtures.displayError = false;
     fixtures.pending.length = 0;
     window.history.replaceState(null, "", "#/overview");
+  });
+
+  it("shows real monitor responses and requires host permission for remote metrics", async () => {
+    fixtures.devices.push({
+      deviceId: "b".repeat(64),
+      name: "Trusted PC",
+      os: "linux",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: true,
+      state: "connected",
+    });
+    window.history.replaceState(null, "", "#/system-monitor");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("CPU · 12.0%")).toBeVisible();
+    await user.selectOptions(
+      screen.getByLabelText("Monitor device"),
+      "b".repeat(64),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Host has not granted this operation",
+    );
+    expect(invoke).toHaveBeenCalledWith("management_request", {
+      peer: "b".repeat(64),
+      endpoint: "127.0.0.1:51820",
+      request: "metrics",
+    });
+  });
+
+  it("saves a local wake profile and confirms remote sleep", async () => {
+    fixtures.devices.push({
+      deviceId: "c".repeat(64),
+      name: "Linux host",
+      os: "linux",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: true,
+      state: "connected",
+    });
+    window.history.replaceState(null, "", "#/devices");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Wake settings" }),
+    );
+    await user.type(
+      screen.getByLabelText("Device MAC address"),
+      "02:11:22:33:44:55",
+    );
+    await user.type(
+      screen.getByLabelText("Device wake destination"),
+      "192.168.1.255:9",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save wake settings" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Wake host" }));
+    expect(invoke).toHaveBeenCalledWith("wake_device", {
+      mac: "02:11:22:33:44:55",
+      endpoint: "192.168.1.255:9",
+    });
+    await user.click(screen.getByRole("button", { name: "Sleep host" }));
+    await user.click(screen.getByRole("button", { name: "Confirm sleep" }));
+    expect(invoke).toHaveBeenCalledWith("management_request", {
+      peer: "c".repeat(64),
+      endpoint: "127.0.0.1:51820",
+      request: { power: { action: "sleep" } },
+    });
+    localStorage.removeItem("relay.wake." + "c".repeat(64));
   });
 
   it("shows independent sessions and disconnects the selected view", async () => {
