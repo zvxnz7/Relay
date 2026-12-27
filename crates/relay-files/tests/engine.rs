@@ -333,6 +333,52 @@ fn manifest_limits_and_large_offsets() {
             .is_err()
     );
 }
+
+/// Exercises a real 64-bit seek without allocating several GiB of disk space.
+#[test]
+#[ignore = "hashes a sparse file larger than 4 GiB; run explicitly in release mode"]
+fn sparse_file_reads_beyond_four_gib() {
+    use std::io::{Seek, SeekFrom, Write};
+
+    let (temp, _, src, _) = setup();
+    let mut file = fs::File::create(temp.path().join("source/large.bin")).unwrap();
+    #[cfg(windows)]
+    {
+        use std::{os::windows::io::AsRawHandle, ptr};
+        use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::FSCTL_SET_SPARSE};
+        let mut returned = 0;
+        // Fail before extending the file if the filesystem cannot make it sparse.
+        let ok = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                0,
+                &mut returned,
+                ptr::null_mut(),
+            )
+        };
+        assert_ne!(
+            ok,
+            0,
+            "sparse files unavailable: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+    let offset = (1u64 << 32) + 4096;
+    file.seek(SeekFrom::Start(offset)).unwrap();
+    file.write_all(b"beyond-4GiB").unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    let offer = PreparedTransfer::prepare(src, "device".into(), &[path("large.bin")]).unwrap();
+    let chunk = offer
+        .read_chunk(0, offset, 11, &Accepted::confirm(offer.manifest.id))
+        .unwrap();
+    assert_eq!(chunk.offset, offset);
+    assert_eq!(chunk.data, b"beyond-4GiB");
+}
 #[test]
 fn scheduling_backpressure_and_limits() {
     let now = Instant::now();

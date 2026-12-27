@@ -12,7 +12,7 @@ use std::{
     io::{Read, Write},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -190,16 +190,31 @@ fn main() -> std::result::Result<(), Box<dyn Error>> {
     let accepted = Accepted::confirm(offer.manifest.id);
     let mut resume_time = Duration::ZERO;
     let mut cancel_time = Duration::ZERO;
+    let progress = AtomicU64::new(0);
     if resume {
         let index = indexes[0];
         let mut file = receiver.start_file(index, None)?;
         let chunk = offer.read_chunk(index, 0, 1024, &accepted)?;
         if !chunk.data.is_empty() {
+            if !bench {
+                let mut corrupted = chunk.clone();
+                corrupted.data[0] ^= 1;
+                if !matches!(
+                    file.write_chunk(&corrupted),
+                    Err(relay_files::Error::Integrity)
+                ) {
+                    return Err("corrupted chunk was not rejected".into());
+                }
+                println!("Corrupted chunk rejected by integrity verification.");
+            }
             file.write_chunk(&chunk)?;
         }
         let t = Instant::now();
         file.cancel()?;
         cancel_time = t.elapsed();
+        if !bench {
+            println!("Cancelled the test transfer and removed its partial file.");
+        }
     }
     let transfer_start = Instant::now();
     thread::scope(|scope| -> Result<()> {
@@ -208,9 +223,10 @@ fn main() -> std::result::Result<(), Box<dyn Error>> {
             let offer = &offer;
             let indexes = &indexes;
             let dst = dst.clone();
+            let progress = &progress;
             workers.push(scope.spawn(move || -> Result<Duration> {
                 let receiver = Receiver::new(
-                    dst,
+                    dst.clone(),
                     offer.manifest.clone(),
                     RelPath::root(),
                     CollisionPolicy::Ask,
@@ -232,10 +248,27 @@ fn main() -> std::result::Result<(), Box<dyn Error>> {
                         )?;
                         file.write_chunk(&chunk)?;
                         let cp = file.pause()?;
+                        // Simulate a restart using only the persisted local checkpoint.
+                        let cp = serde_json::from_slice::<relay_files::transfer::Checkpoint>(
+                            &serde_json::to_vec(&cp)
+                                .map_err(|e| relay_files::Error::Invalid(e.to_string()))?,
+                        )
+                        .map_err(|e| relay_files::Error::Invalid(e.to_string()))?;
                         let t = Instant::now();
-                        file = receiver.start_file(index, Some(&cp))?;
+                        let recovered = Receiver::new(
+                            dst.clone(),
+                            offer.manifest.clone(),
+                            RelPath::root(),
+                            CollisionPolicy::Ask,
+                            OverwriteConfirmation::Denied,
+                        )?;
+                        file = recovered.start_file(index, Some(&cp))?;
                         resume_elapsed = t.elapsed();
                         offset = cp.offset;
+                        if !bench {
+                            progress.fetch_add(offset, Ordering::Relaxed);
+                            println!("Resumed an interrupted file from its verified checkpoint.");
+                        }
                     }
                     while offset < size {
                         let chunk = if compress {
@@ -245,6 +278,12 @@ fn main() -> std::result::Result<(), Box<dyn Error>> {
                         };
                         file.write_chunk(&chunk)?;
                         offset += chunk.raw_len as u64;
+                        if !bench {
+                            let completed = progress
+                                .fetch_add(chunk.raw_len as u64, Ordering::Relaxed)
+                                + chunk.raw_len as u64;
+                            println!("Transfer progress: {completed} of {bytes} bytes received.");
+                        }
                     }
                     file.finish()?;
                 }
