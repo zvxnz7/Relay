@@ -4,11 +4,11 @@ Review date 2026-12-27. This inventory records package metadata for the locked d
 
 ## Scope
 
-The npm inventory includes the full lockfile, including development and optional platform packages. The Rust inventory uses Cargo metadata for the x86_64-pc-windows-msvc resolved graph. Linux-only dependencies and external runtime binaries need a separate release review. Workspace packages do not declare a license in their manifests, so distribution terms need a project-owner decision.
+The npm inventory includes the full lockfile, including development and optional platform packages. The tables below retain the original Windows-focused inventory, with the updater version corrected. The integrated target metadata and mobile requirements are recorded in the later review below. External runtime binaries require a separate release review. Workspace packages do not declare a license in their manifests, so distribution terms need a project-owner decision.
 
 ## Review findings
 
-Direct npm packages use MIT, Apache-2.0, ISC or OFL-1.1 metadata. The Geist font carries OFL-1.1. Preserve notices for dependencies and fonts shipped in the application. The lockfile contains 548 npm package entries and the filtered Windows Cargo graph contains 543 third-party packages.
+Direct npm packages use MIT, Apache-2.0, ISC or OFL-1.1 metadata. The Geist font carries OFL-1.1. Preserve notices for dependencies and fonts shipped in the application. The lockfile contains 548 npm package entries. The integrated Windows metadata counts are recorded below with their scope.
 
 The npm lockfile entries requiring additional license review are
 
@@ -129,7 +129,7 @@ Direct dependencies of workspace members in the filtered Windows graph, includin
 | tauri-plugin-global-shortcut | 2.3.2          | Apache-2.0 OR MIT                                       |
 | tauri-plugin-notification    | 2.4.0          | Apache-2.0 OR MIT                                       |
 | tauri-plugin-single-instance | 2.4.5          | Apache-2.0 OR MIT                                       |
-| tauri-plugin-updater         | 2.12.0         | Apache-2.0 OR MIT                                       |
+| tauri-plugin-updater         | 2.14.1         | Apache-2.0 OR MIT                                       |
 | tempfile                     | 3.27.0         | MIT OR Apache-2.0                                       |
 | thiserror                    | 2.0.24         | MIT OR Apache-2.0                                       |
 | tokio                        | 1.55.0         | MIT                                                     |
@@ -141,6 +141,56 @@ Direct dependencies of workspace members in the filtered Windows graph, includin
 | windows-sys                  | 0.61.2         | MIT OR Apache-2.0                                       |
 | x509-parser                  | 0.18.1         | MIT OR Apache-2.0                                       |
 
+## Integrated platform metadata and distribution obligations
+
+On 2026-12-27, locked Cargo metadata was generated offline with
+`cargo metadata --locked --offline --format-version 1 --filter-platform TARGET`.
+The counts below follow normal and build dependency edges from all workspace
+members or from `relay-mobile-core`, exclude development edges and count
+registry packages once per target. Metadata resolves workspace features and
+does not prove a native build or show exactly what a binary ships.
+
+| Target                   | Workspace packages | Mobile core packages |
+| ------------------------ | -----------------: | -------------------: |
+| x86_64-pc-windows-msvc   |                541 |                  349 |
+| x86_64-unknown-linux-gnu |                555 |                  342 |
+| aarch64-linux-android    |                480 |                  336 |
+| x86_64-linux-android     |                481 |                  337 |
+| aarch64-apple-ios        |                484 |                  338 |
+| aarch64-apple-ios-sim    |                484 |                  338 |
+
+The npm lock contains 548 package entries. The integrated lock resolves
+`tauri-plugin-updater` 2.14.1 and `zip` 9.7.3. The updater previously
+pulled the ZIP extraction advisories through version 2.12.0. The earlier
+Windows and Linux OSV checks after that update found no in-scope
+vulnerabilities. Those checks do not establish the advisory status of Android
+or iOS. Run fresh target-specific audits before distribution, including both
+mobile targets. Bincode 1.3.3 and Windows Chrono 0.4.46 were reported as
+unmaintained in the earlier audits.
+
+The mobile core directly uses Opus 0.4.0, Bincode 1.3.3 and the existing
+Relay identity, transport, file and clipboard crates. Opus resolves
+`opusic-sys` 0.7.9 (BSD-3-Clause), which bundles libopus by default and
+uses a C compiler and CMake. Preserve the native library's notices as well as
+the Rust crate notices. Android requires JDK 17, Gradle 8.9, Android SDK 35,
+NDK, CMake and the Rust Android targets. The native app targets arm64 and
+x86_64, with Android 10 as its minimum. iOS requires macOS, Xcode 16 or newer,
+XcodeGen and the appropriate Rust iOS target. Device signing and store
+distribution require separately provisioned credentials. Android JNI and
+iOS native linking, platform permission behavior and hardware decoders need
+native builds and device testing.
+
+The optional `native-ffmpeg` feature resolves `ffmpeg-sys-next` 9.1.1.
+It needs compatible FFmpeg development libraries and headers and the build
+toolchain required by its bindings. The foreground pipeline uses an external
+FFmpeg executable, with a working H.264 encoder and decoder. HEVC and AV1
+depend on the installed build and driver capabilities. Confirm the exact
+FFmpeg configuration, codec licenses, patent obligations, GPU driver terms,
+and required notices for every distributed artifact. The desktop packages do
+not bundle FFmpeg by default. Review the OS SDK and platform libraries under
+their own distribution terms. See [mobile build instructions](../../apps/mobile/README.md)
+and [platform support](../PLATFORMS.md).
+
 ## Repeating the review
 
-Run npm audit and npm run audit:rust for each release target. Generate Cargo metadata with cargo metadata --locked --format-version 1 --filter-platform <target> and inspect package license and license_file fields. Review the actual distribution notices, native runtime binaries and platform-specific graphs before publishing.
+Run npm audit and npm run audit:rust for each release target. Generate Cargo metadata with cargo metadata --locked --format-version 1 --filter-platform <target> and inspect package license and license_file fields. Follow the dependency edges for the intended application and enabled features, and inspect bundled native libraries and notices separately. Review the actual distribution notices, native runtime binaries and platform-specific graphs before publishing.

@@ -1,6 +1,6 @@
 # Task 010 security and reliability review
 
-The review covers the current Windows and Linux source. It is a targeted
+The original Task 010 review covered the Windows and Linux source at that milestone. It is a targeted
 engineering review, not an independent penetration test or a release
 certification.
 
@@ -12,8 +12,8 @@ certification.
 - The QUIC server accepts unknown certificates only to run the pairing flow.
   Desktop, management and file requests require a trusted identity and the
   corresponding host-local grant. Revocation is checked during active work.
-- Identity files use owner-only Unix permissions or a Windows owner and
-  SYSTEM DACL. Protect the user account and backups. OS keyring integration
+- Desktop identity files use owner-only Unix permissions or a Windows owner
+  and SYSTEM DACL. Protect the user account and backups. OS keyring integration
   remains a future improvement.
 - Shared libraries are explicitly configured, read-only and checked again
   after opening. Received files stay in the local inbox and are verified.
@@ -32,11 +32,11 @@ query current advisories. The latter queries OSV for the public versions in
 Cargo.lock and uses the selected Cargo dependency graph to determine scope.
 Without a target it checks the entire lockfile. Queries require network access.
 
-On 2026-12-27 the Windows graph had no vulnerability findings. Bincode 1.3.3
+On 2026-12-27 the then-reviewed Windows graph had no vulnerability findings. Bincode 1.3.3
 is unmaintained and remains a migration item. The lockfile also contains
 zbus 5.19.0 and associated unmaintained packages through platform-specific
 upstream dependencies. [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
-affects that inactive graph. The Linux Relay build uses zbus 6.9.0 instead.
+affects that inactive graph. The Linux graph reviewed at that time used zbus 6.9.0 instead.
 Review both the resolved graph and the lockfile after dependency changes.
 
 ## Validation and limits
@@ -51,6 +51,40 @@ Physical monitor handoff, GPU encoding, 1080p and 1440p frame rates, actual
 glass-to-glass latency, power transitions, live installation and startup remain
 unverified. Linux desktop GUI launch requires a working WebKitGTK sandbox.
 Standalone release artifacts have been deferred.
+
+## Scoped integration review, 2026-12-27
+
+This review covers the integrated desktop, mobile controller source and
+selected trust boundaries. It is an engineering source review, not a
+penetration test or a certification of a released binary.
+
+- Desktop file sends now compare the selected peer identity with the current
+  session under the session-pool lock and require an active viewer session
+  with file permission. A reused session ID cannot redirect a pending drop to
+  another peer. Multiple eligible sessions require a destination choice and
+  confirmation. Automated tests cover mismatches and stale selections.
+- The mobile Rust controller reuses the pinned identity and host authorization
+  paths. Android encrypts its private identity using an Android Keystore AES
+  key and disables backup. iOS stores the identity in the Keychain with
+  `WhenUnlockedThisDeviceOnly` accessibility. These native storage paths
+  still need device tests. The apps are foreground controllers and stop
+  sessions when backgrounded, subject to the Android picker grace period.
+- Settings import accepts a bounded, strict theme and locale schema and
+  requires review. It does not import trust, permissions or credentials.
+  Diagnostics use an explicit field allowlist and are copied only on request.
+  Signed updater configuration remains disabled in development or when a
+  repository and key are absent. Configured builds restrict update URLs to
+  the chosen GitHub repository and require signed versions. Installation is
+  blocked while sessions, terminals or the pairing host are active.
+- The updater fix resolves ZIP 9.7.3. Offline locked metadata was inspected for
+  Windows, Linux, Android and iOS, but it does not check vulnerabilities.
+  Earlier OSV results cover the Windows and Linux graphs only. Repeat audits
+  for the final lockfile and mobile targets before publishing.
+
+A real signed update, Android and iOS builds and secure-storage behavior,
+physical GPU and monitor input routing, and independent-network relay
+operation remain unverified. The review does not certify third-party native
+codecs, GPU drivers, external SDKs or release artifacts.
 
 ## Task 011 follow-up
 
