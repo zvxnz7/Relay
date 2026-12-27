@@ -104,6 +104,12 @@ enum ManagementCommand {
         processes: bool,
         #[arg(long)]
         terminate_processes: bool,
+        /// Read Docker, service and scheduled task inventories and logs.
+        #[arg(long)]
+        admin_read: bool,
+        /// Control services, containers and scheduled tasks.
+        #[arg(long)]
+        admin_control: bool,
     },
     Revoke {
         peer: String,
@@ -364,6 +370,8 @@ fn management_command(command: ManagementCommand, directory: &std::path::Path) -
                         services,
                         processes,
                         terminate_processes,
+                        admin_read,
+                        admin_control,
                     } => (
                         peer,
                         Grants {
@@ -373,6 +381,8 @@ fn management_command(command: ManagementCommand, directory: &std::path::Path) -
                             services,
                             processes,
                             terminate_processes,
+                            admin_read,
+                            admin_control,
                         },
                     ),
                     ManagementCommand::Revoke { peer } => (peer, Grants::default()),

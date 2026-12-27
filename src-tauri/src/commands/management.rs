@@ -126,12 +126,14 @@ fn dimensions(rows: u16, cols: u16) -> Result<()> {
 
 /// Open a host-authorized native terminal. Each tab has an independent session.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn terminal_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, TerminalState>,
     peer: String,
     endpoint: String,
     shell: relay_protocol::management::TerminalShell,
+    container: Option<String>,
     rows: u16,
     cols: u16,
 ) -> Result<u64> {
@@ -154,10 +156,16 @@ pub async fn terminal_start(
     .await
     .map_err(error)?
     .map_err(error)?;
+    let request = match container {
+        Some(container) => Request::ContainerTerminal {
+            container,
+            rows,
+            cols,
+        },
+        None => Request::InteractiveTerminal { shell, rows, cols },
+    };
     session
-        .send(&Message::ManagementRequest {
-            request: Request::InteractiveTerminal { shell, rows, cols },
-        })
+        .send(&Message::ManagementRequest { request })
         .await
         .map_err(error)?;
     match tokio::time::timeout(std::time::Duration::from_secs(10), session.recv())

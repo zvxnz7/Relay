@@ -40,6 +40,12 @@ management permission locally in **Devices**. A terminal runs as the host's
 agent account and can execute arbitrary commands. Power actions and process
 termination have separate grants and confirmation controls.
 
+Use **Administration** for device groups, optional resource history and
+alerts, and reviewed terminal shortcuts. Docker, Compose, Linux services,
+Windows services and scheduled tasks are available from the remote host's
+management panel with a separate advanced administration grant. See
+[server administration](ADMINISTRATION.md).
+
 Use **Files** during an authorized file session to browse explicitly shared
 libraries or send selected files. Received files go to Relay Inbox. Clipboard
 sync is opt-in and has no history. Copied files require an additional grant

@@ -1,4 +1,5 @@
 //! Explicitly authorized management over the existing authenticated agent endpoint.
+pub(crate) mod administration;
 use relay_identity::{DeviceIdentity, cert_der_from_pem};
 use relay_pairing::TrustStore;
 use relay_protocol::{
@@ -163,7 +164,16 @@ fn allowed(grants: &Grants, request: &Request) -> bool {
         | Request::SchedulePower { .. }
         | Request::ScheduledPower
         | Request::CancelPower { .. } => grants.power,
-        Request::Services { .. } => grants.services,
+        // Legacy listings remain readable. Mutations use the confirmed
+        // administration request introduced in protocol version 3.
+        Request::Services {
+            action: ServiceAction::List,
+            ..
+        } => grants.services,
+        Request::Services { .. } => false,
+        Request::Administration { request } if request.is_read_only() => grants.admin_read,
+        Request::Administration { .. } => grants.admin_control,
+        Request::ContainerTerminal { .. } => grants.admin_control && grants.terminal,
         Request::Processes => grants.processes,
         Request::TerminateProcess { .. } => grants.terminate_processes,
     }
@@ -235,7 +245,7 @@ pub async fn request(
 ) -> Result<Response> {
     if matches!(
         request,
-        Request::Terminal | Request::InteractiveTerminal { .. }
+        Request::Terminal | Request::InteractiveTerminal { .. } | Request::ContainerTerminal { .. }
     ) {
         return Err("Use a terminal session".into());
     }
@@ -341,6 +351,7 @@ pub(crate) async fn serve(
             interactive_terminal(
                 session,
                 shell,
+                None,
                 rows,
                 cols,
                 directory.to_owned(),
@@ -349,6 +360,42 @@ pub(crate) async fn serve(
                 shutdown,
             )
             .await
+        }
+        Request::ContainerTerminal {
+            container,
+            rows,
+            cols,
+        } => {
+            let Ok(_permit) = terminal_permits.try_acquire_owned() else {
+                return finish_response(
+                    &mut session,
+                    Response::Error {
+                        message: "Too many terminal sessions".into(),
+                    },
+                )
+                .await;
+            };
+            interactive_terminal(
+                session,
+                TerminalShell::Default,
+                Some(container),
+                rows,
+                cols,
+                directory.to_owned(),
+                peer.to_owned(),
+                trust,
+                shutdown,
+            )
+            .await
+        }
+        Request::Administration { request } => {
+            let response = match administration::execute(request, directory).await {
+                Ok(response) => Response::Administration { response },
+                Err(error) => Response::Error {
+                    message: error.to_string(),
+                },
+            };
+            finish_response(&mut session, response).await
         }
         Request::Power { action } => match power(action).await {
             Ok(()) => finish_response(&mut session, Response::Completed).await,
@@ -416,6 +463,7 @@ pub(crate) async fn serve(
 async fn interactive_terminal(
     mut session: AgentSession,
     shell: TerminalShell,
+    container: Option<String>,
     rows: u16,
     cols: u16,
     directory: PathBuf,
@@ -424,7 +472,12 @@ async fn interactive_terminal(
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
     use crate::terminal::{Output, Terminal};
-    let opened = tokio::task::spawn_blocking(move || Terminal::open(shell, rows, cols)).await?;
+    let container_terminal = container.is_some();
+    let opened = tokio::task::spawn_blocking(move || match container {
+        Some(container) => Terminal::open_container(&container, rows, cols),
+        None => Terminal::open(shell, rows, cols),
+    })
+    .await?;
     let (terminal, mut output) = match opened {
         Ok(opened) => opened,
         Err(error) => {
@@ -477,7 +530,8 @@ async fn interactive_terminal(
             tokio::select! {
                 _ = tick.tick() => {
                     trust.refresh()?;
-                    if !trust.contains(&peer) || !store.get(&peer)?.terminal {
+                    let grants = store.get(&peer)?;
+                    if !trust.contains(&peer) || !grants.terminal || (container_terminal && !grants.admin_control) {
                         return Err("Terminal authorization revoked".into());
                     }
                 }
@@ -607,8 +661,30 @@ async fn terminal(
 }
 
 async fn command_output(program: &str, args: &[&str]) -> Result<String> {
-    let mut child = Command::new(program)
-        .args(args)
+    let (stdout, _) = command_capture(program, args).await?;
+    Ok(stdout)
+}
+
+async fn command_log(program: &str, args: &[&str]) -> Result<String> {
+    let (stdout, stderr) = command_capture(program, args).await?;
+    Ok(format!("{stdout}{stderr}"))
+}
+
+async fn command_capture(program: &str, args: &[&str]) -> Result<(String, String)> {
+    command_capture_in(program, args, None).await
+}
+
+async fn command_capture_in(
+    program: &str,
+    args: &[&str],
+    directory: Option<&Path>,
+) -> Result<(String, String)> {
+    let mut command = Command::new(program);
+    command.args(args);
+    if let Some(directory) = directory {
+        command.current_dir(directory);
+    }
+    let mut child = command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -640,7 +716,10 @@ async fn command_output(program: &str, args: &[&str]) -> Result<String> {
         )
         .into());
     }
-    Ok(String::from_utf8_lossy(&stdout).into_owned())
+    Ok((
+        String::from_utf8_lossy(&stdout).into_owned(),
+        String::from_utf8_lossy(&stderr).into_owned(),
+    ))
 }
 
 pub(crate) async fn power(action: PowerAction) -> Result<()> {
@@ -917,6 +996,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn administration_and_container_terminals_require_separate_grants() {
+        let administration = Request::Administration {
+            request: relay_protocol::administration::AdminRequest::Containers,
+        };
+        let terminal = Request::ContainerTerminal {
+            container: "a".repeat(64),
+            rows: 24,
+            cols: 80,
+        };
+        let mut grants = Grants::default();
+        assert!(!allowed(&grants, &administration));
+        grants.services = true;
+        assert!(!allowed(&grants, &administration));
+        grants.admin_read = true;
+        assert!(allowed(&grants, &administration));
+        assert!(!allowed(&grants, &terminal));
+        grants.terminal = true;
+        assert!(!allowed(&grants, &terminal));
+        let control = Request::Administration {
+            request: relay_protocol::administration::AdminRequest::RunTask {
+                name: "example".into(),
+                confirmed: true,
+            },
+        };
+        assert!(!allowed(&grants, &control));
+        grants.admin_control = true;
+        assert!(allowed(&grants, &control));
+        assert!(allowed(&grants, &terminal));
+        assert!(!allowed(
+            &grants,
+            &Request::Services {
+                engine: ServiceEngine::Docker,
+                action: ServiceAction::Stop,
+                name: Some("test".into()),
+            }
+        ));
+    }
+
     #[tokio::test]
     async fn wake_packet_is_a_local_udp_datagram() -> Result<()> {
         let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
@@ -950,6 +1068,10 @@ mod tests {
                 metrics: true,
                 processes: true,
                 power: true,
+                services: true,
+                terminal: true,
+                admin_read: true,
+                admin_control: true,
                 ..Default::default()
             },
         )?;
@@ -968,14 +1090,31 @@ mod tests {
         )
         .await?;
         assert!(matches!(metrics, Response::Metrics { .. }));
-        for request_kind in [Request::Processes, Request::PowerCapabilities] {
-            let response = request(
-                client_dir.path(),
-                host_id.device_id(),
-                address,
-                request_kind,
-            )
-            .await?;
+        for request_kind in [
+            Request::Processes,
+            Request::PowerCapabilities,
+            Request::Administration {
+                request: relay_protocol::administration::AdminRequest::Containers,
+            },
+            Request::ContainerTerminal {
+                container: "a".repeat(64),
+                rows: 24,
+                cols: 80,
+            },
+        ] {
+            // Exercise the endpoint policy directly. The one-shot request helper
+            // deliberately refuses terminal requests before opening a connection.
+            let mut connection = connect(client_dir.path(), host_id.device_id(), address).await?;
+            connection
+                .session
+                .send(&Message::ManagementRequest {
+                    request: request_kind,
+                })
+                .await?;
+            let response = match connection.session.recv().await? {
+                Message::ManagementResponse { response } => response,
+                _ => return Err("Unexpected management response".into()),
+            };
             assert!(
                 matches!(response, Response::Error { message } if message.contains("non-interactive"))
             );
@@ -1017,6 +1156,9 @@ mod tests {
             Grants {
                 metrics: true,
                 terminal: true,
+                services: true,
+                admin_read: true,
+                admin_control: true,
                 ..Default::default()
             },
         )?;
@@ -1028,6 +1170,21 @@ mod tests {
         )
         .await?;
         assert!(matches!(metrics, Response::Metrics { sample } if sample.memory_total > 0));
+        let unconfirmed = request(
+            client_dir.path(),
+            host_id.device_id(),
+            addr,
+            Request::Administration {
+                request: relay_protocol::administration::AdminRequest::RunTask {
+                    name: r"\Example".into(),
+                    confirmed: false,
+                },
+            },
+        )
+        .await?;
+        assert!(
+            matches!(unconfirmed, Response::Error { message } if message.contains("confirmation"))
+        );
         let mut connection = connect(client_dir.path(), host_id.device_id(), addr).await?;
         connection
             .session

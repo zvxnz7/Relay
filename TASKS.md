@@ -181,3 +181,13 @@ in explicitly authorized desktop sessions.
   reconnection, with local revocation and no stored relay access tokens.
 - [ ] Validate physical audio devices, hot-plug behavior, perceived quality
       and end-to-end synchronization on Windows and Linux.
+
+## Task 013 — Advanced server administration
+
+- [done] Add typed Docker, Compose, systemd, Windows service and scheduled
+  task management with endpoint-side read and control grants.
+- [done] Add container terminals, host-configured command shortcuts, device
+  groups, dashboards, opt-in metric history and alerts. Headless agents use
+  the same local authorization policy.
+- [ ] Validate mutations on dedicated Docker, systemd and Windows test hosts.
+  See docs/ADMINISTRATION.md for permissions and limitations.

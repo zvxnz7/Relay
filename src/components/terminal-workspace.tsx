@@ -7,6 +7,8 @@ import "@xterm/xterm/css/xterm.css";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/tauri";
 import { terminalChunks } from "@/lib/terminal";
+import { useAdminStore } from "@/hooks/use-admin-workspace";
+import { validShortcut } from "@/lib/admin-workspace";
 
 type Shell = "default" | "powerShell" | "commandPrompt" | "bash";
 type Tab = { id: number; title: string; ended?: string };
@@ -121,15 +123,31 @@ function TerminalView({
   );
 }
 
-export function TerminalWorkspace({
-  peer,
-  endpoint,
-  os,
-}: {
+interface TerminalWorkspaceProps {
   peer: string;
   endpoint: string;
   os?: string;
-}) {
+  container?: string;
+}
+
+export function TerminalWorkspace(props: TerminalWorkspaceProps) {
+  return (
+    <TerminalWorkspaceSession
+      key={props.peer + "|" + props.endpoint + "|" + (props.container ?? "")}
+      {...props}
+    />
+  );
+}
+
+function TerminalWorkspaceSession({
+  peer,
+  endpoint,
+  os,
+  container,
+}: TerminalWorkspaceProps) {
+  const shortcuts = useAdminStore((state) => state.workspace.shortcuts);
+  const [shortcut, setShortcut] = useState("");
+  const [confirmShortcut, setConfirmShortcut] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number>();
   const [shell, setShell] = useState<Shell>("default");
@@ -221,6 +239,7 @@ export function TerminalWorkspace({
         peer,
         endpoint,
         shell,
+        ...(container ? { container } : {}),
         rows: 24,
         cols: 80,
       });
@@ -254,24 +273,47 @@ export function TerminalWorkspace({
     }
   }
 
+  async function runShortcut() {
+    const command = shortcuts.find((item) => item.id === shortcut);
+    if (
+      active === undefined ||
+      !live.current.has(active) ||
+      !command ||
+      !validShortcut(command.label, command.command)
+    )
+      return;
+    setMessage("");
+    try {
+      await invoke("terminal_send", {
+        id: active,
+        data: command.command + "\r",
+      });
+      setConfirmShortcut(false);
+    } catch (error) {
+      setMessage(errorMessage(error));
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Terminal shell"
-          value={shell}
-          onChange={(e) => setShell(e.target.value as Shell)}
-          className="rounded-md border bg-background p-2 text-sm"
-        >
-          <option value="default">Default shell</option>
-          {os === "windows" && (
-            <>
-              <option value="powerShell">PowerShell</option>
-              <option value="commandPrompt">Command Prompt</option>
-            </>
-          )}
-          {os === "linux" && <option value="bash">Bash</option>}
-        </select>
+        {!container && (
+          <select
+            aria-label="Terminal shell"
+            value={shell}
+            onChange={(e) => setShell(e.target.value as Shell)}
+            className="rounded-md border bg-background p-2 text-sm"
+          >
+            <option value="default">Default shell</option>
+            {os === "windows" && (
+              <>
+                <option value="powerShell">PowerShell</option>
+                <option value="commandPrompt">Command Prompt</option>
+              </>
+            )}
+            {os === "linux" && <option value="bash">Bash</option>}
+          </select>
+        )}
         <Button
           disabled={!ready || busy || tabs.length >= 8}
           onClick={() => void open()}
@@ -300,6 +342,58 @@ export function TerminalWorkspace({
           ))}
         </div>
       )}
+      {shortcuts.length > 0 &&
+        active !== undefined &&
+        tabs.some((tab) => tab.id === active && !tab.ended) && (
+          <div className="space-y-2 rounded-md border p-3 text-sm">
+            <label className="flex flex-wrap items-center gap-2">
+              <span>Terminal shortcut</span>
+              <select
+                className="rounded-md border bg-background p-2"
+                value={shortcut}
+                onChange={(e) => {
+                  setShortcut(e.target.value);
+                  setConfirmShortcut(false);
+                }}
+              >
+                <option value="">Select a command</option>
+                {shortcuts.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!shortcut}
+                onClick={() => setConfirmShortcut(true)}
+              >
+                Review command
+              </Button>
+            </label>
+            {confirmShortcut && (
+              <div className="space-y-2">
+                <p>Run this command on the selected remote computer?</p>
+                <code className="block break-all">
+                  {shortcuts.find((item) => item.id === shortcut)?.command}
+                </code>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => void runShortcut()}>
+                    Run command
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setConfirmShortcut(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       {tabs.map((tab) => (
         <div key={tab.id} hidden={active !== tab.id}>
           <TerminalView

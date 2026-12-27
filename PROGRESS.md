@@ -504,3 +504,19 @@ transport (see docs/ROADMAP.md M1).
   limit regression discovered by those tests was corrected.
 - Physical capture, playback, device changes, audio quality and end-to-end
   synchronization remain unverified. No standalone artifacts were built.
+
+### Task 013 — Advanced server administration
+
+- Added typed Docker, Compose, systemd, Windows service and scheduled task
+  management with separate host read and control permissions. Container
+  terminals require shell access as well.
+- Added headless permission commands, host-configured shortcuts and Compose
+  projects, device groups, dashboards, opt-in history and threshold alerts.
+- Preserved existing TLS-bound pairings across the protocol upgrade. Both
+  endpoints must run the same wire protocol version.
+- Windows read-only service and scheduled task inventory smoke tests passed.
+  Frontend checks and production build passed. An isolated desktop launch
+  detected the Relay window. Workspace Rust and Linux results are recorded in
+  docs/ADMINISTRATION.md.
+- Real Docker, Compose, systemd and Windows service or task mutations remain
+  unverified. No privileged operations or standalone builds were performed.

@@ -1,5 +1,6 @@
 import {
   Activity,
+  Server,
   Clipboard,
   Computer,
   FolderOpen,
@@ -54,6 +55,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "System",
     items: [
       { path: "/system-monitor", label: "System Monitor", icon: Activity },
+      { path: "/administration", label: "Administration", icon: Server },
       { path: "/shortcuts", label: "Shortcuts", icon: Keyboard },
       { path: "/settings", label: "Settings", icon: Settings },
     ],

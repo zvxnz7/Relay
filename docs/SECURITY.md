@@ -35,8 +35,9 @@ a cloud in the middle.
   fields and retains at most 256 devices. Invalid or unusable endpoints are
   discarded. A discovery claim never grants trust.
 - The code includes the TLS 1.3 exporter channel binding defined by
-  [RFC 9266](https://www.rfc-editor.org/rfc/rfc9266). Protocol version 2
-  requires fresh pairing for older trust records. Peer-supplied nonces do
+  [RFC 9266](https://www.rfc-editor.org/rfc/rfc9266). Protocol version 3
+  retains TLS-bound version 2 pairings. Version 1 records require fresh pairing.
+  Peer-supplied nonces do
   not influence the code. Each pairing uses a fresh TLS connection, which
   closes after approval.
 - Both endpoints require saved trust before a desktop session starts.
@@ -180,3 +181,14 @@ HTTPS GitHub release URLs and mandatory signed-version verification. The
 private signing key stays outside the repository. Development and unconfigured
 builds make no update requests. Installation is blocked during active desktop
 sessions, terminals and hosting. See [UPDATES.md](UPDATES.md).
+
+## Advanced administration
+
+Server inventory and control are separate, default-denied host grants.
+Container terminals also require shell permission and recheck both grants while open.
+Typed operations validate identifiers and require confirmation for changes.
+Docker access and scheduled task execution can carry substantial privileges.
+Relay uses the host account's existing permissions and never elevates.
+Host-configured shortcuts execute fixed programs and arguments directly.
+Protect the local configuration from untrusted writers.
+See [ADMINISTRATION.md](ADMINISTRATION.md) for limits and local data storage.

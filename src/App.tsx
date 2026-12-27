@@ -28,6 +28,11 @@ const SystemMonitorPage = lazy(() =>
     default: m.SystemMonitorPage,
   })),
 );
+const AdministrationPage = lazy(() =>
+  import("@/pages/administration").then((m) => ({
+    default: m.AdministrationPage,
+  })),
+);
 const ShortcutsPage = lazy(() =>
   import("@/pages/shortcuts").then((m) => ({ default: m.ShortcutsPage })),
 );
@@ -53,6 +58,7 @@ export default function App() {
             <Route path="files" element={<FilesPage />} />
             <Route path="clipboard" element={<ClipboardPage />} />
             <Route path="system-monitor" element={<SystemMonitorPage />} />
+            <Route path="administration" element={<AdministrationPage />} />
             <Route path="shortcuts" element={<ShortcutsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />

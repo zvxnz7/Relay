@@ -452,7 +452,7 @@ describe("Relay application shell", () => {
     const labels = NAV_SECTIONS.flatMap((section) =>
       section.items.map((item) => item.label),
     );
-    expect(labels).toHaveLength(9);
+    expect(labels).toHaveLength(10);
     for (const label of labels) {
       expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
     }

@@ -52,7 +52,7 @@ pub struct TrustedDevice {
 impl TrustedDevice {
     // Older pairings did not bind the comparison code to the TLS session.
     fn is_current(&self) -> bool {
-        self.protocol_version == relay_protocol::PROTOCOL_VERSION
+        (2..=relay_protocol::PROTOCOL_VERSION).contains(&self.protocol_version)
     }
 }
 
@@ -333,6 +333,25 @@ mod tests {
         assert!(reopened.fingerprints().is_empty());
         reopened.add(device("aaa")).expect("replace after pairing");
         assert!(reopened.contains("aaa"));
+        let _ = fs::remove_file(&path);
+        let mut lock = path.as_os_str().to_os_string();
+        lock.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock));
+    }
+
+    #[test]
+    fn tls_bound_v2_pairings_survive_protocol_upgrades() {
+        let path = temp_path("upgrade");
+        let store = TrustStore::open(&path).unwrap();
+        let mut previous = device("previous");
+        previous.protocol_version = 2;
+        store.add(previous).unwrap();
+        let reopened = TrustStore::open(&path).unwrap();
+        assert!(reopened.contains("previous"));
+        let mut future = device("future");
+        future.protocol_version = relay_protocol::PROTOCOL_VERSION + 1;
+        reopened.add(future).unwrap();
+        assert!(!reopened.contains("future"));
         let _ = fs::remove_file(&path);
         let mut lock = path.as_os_str().to_os_string();
         lock.push(".lock");

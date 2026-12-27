@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { SessionContext, useSessionManager } from "@/hooks/use-session";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/sidebar";
+import { AdminSampler } from "@/hooks/use-admin-workspace";
 
 /**
  * The persistent application frame: compact sidebar plus the routed page
@@ -14,6 +15,7 @@ export function AppShell() {
   const manager = useSessionManager();
   return (
     <SessionContext.Provider value={manager}>
+      <AdminSampler />
       <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
         <Sidebar />
         <main

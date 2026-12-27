@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
 import {
   Card,
@@ -363,11 +364,13 @@ function MetricsPanel({
 
 export function SystemMonitorPage() {
   const devices = useDevices();
+  const [params] = useSearchParams();
   const paired =
     devices.status === "ready" ? devices.data.filter((d) => d.trusted) : [];
-  const [selected, setSelected] = useState("");
-  const [endpoint, setEndpoint] = useState("");
+  const [selected, setSelected] = useState(() => params.get("device") ?? "");
+  const [endpointOverride, setEndpoint] = useState<string | null>(null);
   const peer = paired.find((d) => d.deviceId === selected);
+  const endpoint = endpointOverride ?? peer?.endpoint ?? "";
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -391,9 +394,7 @@ export function SystemMonitorPage() {
               onChange={(e) => {
                 const id = e.target.value;
                 setSelected(id);
-                setEndpoint(
-                  paired.find((d) => d.deviceId === id)?.endpoint ?? "",
-                );
+                setEndpoint(null);
               }}
             >
               <option value="">Select a host</option>

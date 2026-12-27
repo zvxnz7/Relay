@@ -12,6 +12,12 @@ pub struct Grants {
     pub processes: bool,
     #[serde(default)]
     pub terminate_processes: bool,
+    /// Read server inventories and logs.
+    #[serde(default)]
+    pub admin_read: bool,
+    /// Change server state and run container terminals.
+    #[serde(default)]
+    pub admin_control: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +93,14 @@ pub enum Request {
     ScheduledPower,
     CancelPower {
         id: u64,
+    },
+    Administration {
+        request: crate::administration::AdminRequest,
+    },
+    ContainerTerminal {
+        container: String,
+        rows: u16,
+        cols: u16,
     },
 }
 
@@ -232,6 +246,9 @@ pub enum Response {
     PowerScheduled {
         operation: ScheduledOperation,
     },
+    Administration {
+        response: crate::administration::AdminResponse,
+    },
 }
 
 #[cfg(test)]
@@ -283,5 +300,6 @@ mod tests {
         .unwrap();
         assert!(grants.metrics);
         assert!(!grants.processes && !grants.terminate_processes);
+        assert!(!grants.admin_read && !grants.admin_control);
     }
 }

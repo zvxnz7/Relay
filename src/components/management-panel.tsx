@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { useHost } from "@/hooks/use-host";
 import { PowerPanel } from "@/components/power-panel";
 import { errorMessage } from "@/lib/tauri";
+import { ServerAdministration } from "@/components/server-administration";
 
 const TerminalWorkspace = lazy(() =>
   import("@/components/terminal-workspace").then((m) => ({
@@ -28,6 +29,8 @@ interface Grants {
   services: boolean;
   processes: boolean;
   terminateProcesses: boolean;
+  adminRead: boolean;
+  adminControl: boolean;
 }
 const none: Grants = {
   metrics: false,
@@ -36,12 +39,16 @@ const none: Grants = {
   services: false,
   processes: false,
   terminateProcesses: false,
+  adminRead: false,
+  adminControl: false,
 };
 const grantLabels = [
   ["metrics", "System metrics"],
   ["terminal", "Shell access"],
   ["power", "Power actions"],
-  ["services", "Linux services and containers"],
+  ["services", "Legacy Linux service listings"],
+  ["adminRead", "Server inventories and logs"],
+  ["adminControl", "Server control and container terminals"],
   ["processes", "Process list"],
   ["terminateProcesses", "Process termination"],
 ] as const;
@@ -149,13 +156,6 @@ export function HostPermissions() {
   );
 }
 
-type Engine = "docker" | "systemd";
-type ServiceAction = "list" | "start" | "stop" | "restart";
-type Response =
-  | "completed"
-  | { services: { output: string } }
-  | { error: { message: string } };
-
 export function ManagementPanel({
   peer,
   endpoint,
@@ -165,34 +165,11 @@ export function ManagementPanel({
   endpoint: string;
   os?: string;
 }) {
-  const [output, setOutput] = useState("");
   const [message, setMessage] = useState("");
-  const [engine, setEngine] = useState<Engine>("systemd");
-  const [service, setService] = useState("");
-  const [pendingService, setPendingService] =
-    useState<Exclude<ServiceAction, "list">>();
   const [mac, setMac] = useState("");
   const [wakeAddress, setWakeAddress] = useState("");
   const ready = Boolean(peer && endpoint.trim());
 
-  async function request(request: unknown) {
-    if (!peer || !endpoint.trim()) return;
-    setMessage("");
-    try {
-      const response = await invoke<Response>("management_request", {
-        peer,
-        endpoint: endpoint.trim(),
-        request,
-      });
-      if (typeof response === "object" && "error" in response)
-        throw new Error(response.error.message);
-      if (typeof response === "object" && "services" in response)
-        setOutput(response.services.output);
-      else setMessage("Request accepted");
-    } catch (e) {
-      setMessage(errorMessage(e));
-    }
-  }
   return (
     <>
       <Card>
@@ -209,72 +186,13 @@ export function ManagementPanel({
               Select a remote host to enable management.
             </p>
           )}
-          <div className="space-y-2 border-t pt-4">
-            <p className="text-sm font-medium">Linux services and containers</p>
-            <select
-              aria-label="Service manager"
-              className="rounded-md border bg-background p-2 text-sm"
-              value={engine}
-              onChange={(e) => setEngine(e.target.value as Engine)}
-            >
-              <option value="systemd">systemd</option>
-              <option value="docker">Docker</option>
-            </select>
-            <Input
-              aria-label="Service or container name"
-              placeholder="Service or container name"
-              value={service}
-              onChange={(e) => setService(e.target.value)}
+          {ready && peer && (
+            <ServerAdministration
+              peer={peer}
+              endpoint={endpoint.trim()}
+              os={os}
             />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={!ready}
-                onClick={() =>
-                  void request({
-                    services: { engine, action: "list", name: null },
-                  })
-                }
-              >
-                List
-              </Button>
-              {(["start", "stop", "restart"] as const).map((action) => (
-                <Button
-                  key={action}
-                  variant="outline"
-                  disabled={!ready || !service.trim()}
-                  onClick={() => setPendingService(action)}
-                >
-                  {action[0]!.toUpperCase() + action.slice(1)}
-                </Button>
-              ))}
-            </div>
-            {pendingService && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                Confirm {pendingService} of {service}?
-                <Button
-                  onClick={() => {
-                    void request({
-                      services: {
-                        engine,
-                        action: pendingService,
-                        name: service.trim(),
-                      },
-                    });
-                    setPendingService(undefined);
-                  }}
-                >
-                  Confirm
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setPendingService(undefined)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            )}
-          </div>
+          )}
           {ready && peer && (
             <Suspense
               fallback={
@@ -289,11 +207,6 @@ export function ManagementPanel({
                 os={os}
               />
             </Suspense>
-          )}
-          {output && (
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted p-3 font-mono text-xs">
-              {output}
-            </pre>
           )}
           <p role="status" className="text-sm text-muted-foreground">
             {message}

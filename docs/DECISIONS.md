@@ -547,3 +547,29 @@ pause and revocation. Never persist relay access tokens.
 **Rationale** - Repeated connections should not require simultaneous approval.
 Remembering access is a deliberate host grant tied to one paired controller
 and selected permissions. It works only while Relay runs in the user session.
+
+## D043 - Separate advanced administration authorization
+
+**Status** - Accepted for Task 013 (2026-12-27)
+
+**Decision** - Use typed administration requests with bounded output and
+validated resource identifiers. Require separate, default-denied host read
+and control grants for Docker, Compose, services and scheduled tasks. Container terminals also
+require terminal permission. Confirm mutations and use the host's OS
+permissions without elevation.
+
+**Rationale** - Existing service grants must not silently authorize newly added
+operations. Docker and scheduled tasks can have broad effects. Resolve Compose
+configuration on the host and keep restricted boot services read-only.
+
+## D044 - Retain TLS-bound pairings across protocol upgrades
+
+**Status** - Accepted for Task 013 (2026-12-27)
+
+**Decision** - Require protocol version 3 for the new administration messages.
+Keep existing version 2 TLS-bound trust records and reject version 1 records.
+Both peers still negotiate the current wire version.
+
+**Rationale** - Updating both applications should preserve established
+certificate pins. Version 1 pairing did not bind the comparison code to the
+TLS session and remains ineligible.
