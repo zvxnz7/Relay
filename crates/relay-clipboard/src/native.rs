@@ -102,7 +102,7 @@ impl NativeClipboard {
         for item in contents {
             let rep = match item {
                 ClipboardContent::Text(s) => Representation::Text(s),
-                ClipboardContent::Html(s) => Representation::Html(s),
+                ClipboardContent::Html(s) => Representation::Html(native_html(s)),
                 ClipboardContent::Rtf(s) => Representation::Rtf(s),
                 ClipboardContent::Image(image) => {
                     let (width, height) = image.get_size();
@@ -205,6 +205,21 @@ impl NativeClipboard {
         self.context.set_files(files).map_err(|_| Error::Native)
     }
 }
+
+fn native_html(html: String) -> String {
+    #[cfg(windows)]
+    {
+        // clipboard-rs wraps fragments when writing CF_HTML and returns the
+        // entire wrapper when reading. Remove only its exact generated shell.
+        if let Some(fragment) = html
+            .strip_prefix("<html>\r\n<body>\r\n<!--StartFragment-->")
+            .and_then(|s| s.strip_suffix("<!--EndFragment-->\r\n</body>\r\n</html>"))
+        {
+            return fragment.to_owned();
+        }
+    }
+    html
+}
 fn native_format(format: Format) -> ContentFormat {
     match format {
         Format::Text => ContentFormat::Text,
@@ -285,11 +300,26 @@ impl ClipboardHandler for Signal {
 pub struct NativeMonitor {
     pub events: Receiver<()>,
     stop: Option<WatcherShutdown>,
+    #[cfg(target_os = "linux")]
+    wayland_stop: Option<std::os::unix::net::UnixStream>,
     worker: Option<JoinHandle<()>>,
 }
 impl NativeMonitor {
     pub fn start(_: NativeActivation) -> Result<Self> {
         let (send, events) = mpsc::sync_channel(1);
+        #[cfg(target_os = "linux")]
+        if matches!(
+            ClipboardContext::new().map_err(|_| Error::Native)?,
+            ClipboardContext::Wayland(_)
+        ) {
+            let (stop, worker) = crate::wayland_monitor::start(send)?;
+            return Ok(Self {
+                events,
+                stop: None,
+                wayland_stop: Some(stop),
+                worker: Some(worker),
+            });
+        }
         let (ready, wait) = mpsc::sync_channel(1);
         let worker = thread::spawn(move || {
             let Ok(mut watcher) = ClipboardWatcherContext::<Signal>::new() else {
@@ -311,6 +341,8 @@ impl NativeMonitor {
         Ok(Self {
             events,
             stop: Some(stop),
+            #[cfg(target_os = "linux")]
+            wayland_stop: None,
             worker: Some(worker),
         })
     }
@@ -319,6 +351,10 @@ impl Drop for NativeMonitor {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
             drop(stop);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(stop) = self.wayland_stop.take() {
+            let _ = stop.shutdown(std::net::Shutdown::Both);
         }
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -396,8 +432,10 @@ impl NativeSession {
     }
     fn poll_native(&mut self, timeout: std::time::Duration) -> Result<Option<NativeRead>> {
         let monitor = self.monitor.as_ref().ok_or(Error::Disabled)?;
-        if monitor.events.recv_timeout(timeout).is_err() {
-            return Ok(None);
+        match monitor.events.recv_timeout(timeout) {
+            Ok(()) => (),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Native),
         }
         let read =
             match self
@@ -466,6 +504,160 @@ impl NativeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run clipboard operations only inside a subprocess with a new, noninteractive
+    /// window station. Never switch the user's input desktop or use WinSta0.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates an isolated Windows window station"]
+    fn isolated_windows_native_clipboard() {
+        const CHILD: &str = "RELAY_PRIVATE_WINSTATION_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "native::tests::isolated_windows_native_clipboard",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while child.try_wait().unwrap().is_none() {
+                if std::time::Instant::now() >= deadline {
+                    child.kill().unwrap();
+                    let _ = child.wait();
+                    panic!("private clipboard subprocess timed out");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let result = child.wait_with_output().unwrap();
+            assert!(
+                result.status.success(),
+                "private clipboard subprocess failed: {}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+
+        use std::{os::windows::ffi::OsStrExt, ptr};
+        use windows_sys::Win32::{
+            Foundation::GENERIC_ALL,
+            System::StationsAndDesktops::{
+                CreateDesktopW, CreateWindowStationW, GetProcessWindowStation,
+                SetProcessWindowStation, SetThreadDesktop,
+            },
+        };
+        let wide = |name: &str| {
+            std::ffi::OsStr::new(name)
+                .encode_wide()
+                .chain(Some(0))
+                .collect::<Vec<_>>()
+        };
+        let station_name = wide(&format!("RelayTest-{}", uuid::Uuid::new_v4()));
+        let desktop_name = wide("Default");
+        // All handles belong to this short-lived subprocess and are closed at exit.
+        // Fail closed before any clipboard access if isolation cannot be established.
+        unsafe {
+            let station = CreateWindowStationW(station_name.as_ptr(), 0, GENERIC_ALL, ptr::null());
+            assert!(!station.is_null(), "{}", std::io::Error::last_os_error());
+            assert_ne!(
+                SetProcessWindowStation(station),
+                0,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+            assert_eq!(GetProcessWindowStation(), station);
+            let desktop = CreateDesktopW(
+                desktop_name.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                GENERIC_ALL,
+                ptr::null(),
+            );
+            assert!(!desktop.is_null(), "{}", std::io::Error::last_os_error());
+            assert_ne!(
+                SetThreadDesktop(desktop),
+                0,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+        }
+
+        let clipboard = NativeClipboard::open(NativeActivation::confirmed()).unwrap();
+        let monitor = NativeMonitor::start(NativeActivation::confirmed()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let snapshot = Snapshot {
+            representations: vec![
+                Representation::Text("Zażółć 日本語 🙂".into()),
+                Representation::Html("<b>Zażółć 日本語</b>".into()),
+                Representation::Rtf(r"{\rtf1\b test}".into()),
+            ],
+        };
+        clipboard.write(&snapshot, 4096).unwrap();
+        monitor
+            .events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let read = clipboard
+            .read(&[Format::Text, Format::Html, Format::Rtf], 4096)
+            .unwrap();
+        for expected in &snapshot.representations {
+            let matched =
+                read.snapshot
+                    .representations
+                    .iter()
+                    .any(|actual| match (expected, actual) {
+                        (Representation::Text(a), Representation::Text(b))
+                        | (Representation::Html(a), Representation::Html(b))
+                        | (Representation::Rtf(a), Representation::Rtf(b)) => a == b,
+                        _ => false,
+                    });
+            assert!(
+                matched,
+                "{:?} did not round-trip; available formats {:?}",
+                expected.format(),
+                read.snapshot
+                    .representations
+                    .iter()
+                    .map(Representation::format)
+                    .collect::<Vec<_>>()
+            );
+        }
+        let rgba = [17, 34, 51, 128].repeat(4);
+        clipboard
+            .write(
+                &Snapshot {
+                    representations: vec![Representation::Image {
+                        width: 2,
+                        height: 2,
+                        rgba: rgba.clone(),
+                    }],
+                },
+                4096,
+            )
+            .unwrap();
+        let read = clipboard.read(&[Format::Image], 4096).unwrap();
+        assert!(read.snapshot.representations.iter().any(|r| matches!(r, Representation::Image { width: 2, height: 2, rgba: data } if data == &rgba)));
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("zażółć #%.txt");
+        std::fs::write(&path, b"synthetic clipboard test").unwrap();
+        clipboard
+            .publish_downloaded_files(std::slice::from_ref(&path))
+            .unwrap();
+        assert_eq!(
+            clipboard.read(&[Format::Files], 4096).unwrap().local_files,
+            vec![path]
+        );
+        drop(monitor);
+        assert_native_session_suppresses_remote_echo();
+    }
+
     #[test]
     fn local_file_uri_decoding_is_bounded() {
         let path = local_file_reference(if cfg!(windows) {
@@ -485,10 +677,12 @@ mod tests {
     #[test]
     #[ignore = "requires an explicitly isolated X11 clipboard"]
     fn isolated_x11_roundtrip_and_notifications() {
-        assert_eq!(
-            std::env::var("RELAY_PRIVATE_CLIPBOARD_TEST").as_deref(),
-            Ok("1")
-        );
+        require_private_linux_clipboard(false);
+        assert_native_roundtrip_and_notifications();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn assert_native_roundtrip_and_notifications() {
         let activation = NativeActivation::confirmed();
         let clipboard = NativeClipboard::open(activation).unwrap();
         let monitor = NativeMonitor::start(activation).unwrap();
@@ -529,5 +723,173 @@ mod tests {
         let read = clipboard.read(&[Format::Image], 4096).unwrap();
         assert!(read.snapshot.representations.iter().any(|r| matches!(r, Representation::Image { width: 2, height: 2, rgba: data } if data == &rgba)));
         drop(monitor);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated X11 clipboard"]
+    fn isolated_x11_representations_and_files() {
+        require_private_linux_clipboard(false);
+        assert_native_representations_and_files();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn assert_native_representations_and_files() {
+        let clipboard = NativeClipboard::open(NativeActivation::confirmed()).unwrap();
+        let snapshot = Snapshot {
+            representations: vec![
+                Representation::Text("Zażółć 日本語".into()),
+                Representation::Html("<b>Zażółć 日本語</b>".into()),
+                Representation::Rtf(r"{\rtf1\b test}".into()),
+            ],
+        };
+        clipboard.write(&snapshot, 4096).unwrap();
+        let read = clipboard
+            .read(&[Format::Text, Format::Html, Format::Rtf], 4096)
+            .unwrap();
+        assert_eq!(
+            read.snapshot.hash(4096).unwrap(),
+            snapshot.hash(4096).unwrap()
+        );
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("zażółć #%.txt");
+        std::fs::write(&path, b"synthetic clipboard test").unwrap();
+        clipboard
+            .publish_downloaded_files(std::slice::from_ref(&path))
+            .unwrap();
+        let read = clipboard.read(&[Format::Files], 4096).unwrap();
+        assert_eq!(read.local_files, vec![path]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated X11 clipboard"]
+    fn isolated_x11_session_suppresses_remote_echo() {
+        require_private_linux_clipboard(false);
+        assert_native_session_suppresses_remote_echo();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn require_private_linux_clipboard(wayland: bool) {
+        assert_eq!(
+            std::env::var("RELAY_PRIVATE_CLIPBOARD_TEST").as_deref(),
+            Ok("1")
+        );
+        assert_eq!(std::env::var_os("WAYLAND_DISPLAY").is_some(), wayland);
+        assert_eq!(std::env::var_os("DISPLAY").is_some(), !wayland);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated Wayland compositor"]
+    fn isolated_wayland_roundtrip_and_notifications() {
+        require_private_linux_clipboard(true);
+        assert_native_roundtrip_and_notifications();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated Wayland compositor"]
+    fn isolated_wayland_representations_and_files() {
+        require_private_linux_clipboard(true);
+        assert_native_representations_and_files();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated Wayland compositor"]
+    fn isolated_wayland_session_suppresses_remote_echo() {
+        require_private_linux_clipboard(true);
+        assert_native_session_suppresses_remote_echo();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an explicitly isolated Wayland compositor"]
+    fn isolated_wayland_same_format_image_changes_are_notified() {
+        require_private_linux_clipboard(true);
+        let activation = NativeActivation::confirmed();
+        let clipboard = NativeClipboard::open(activation).unwrap();
+        let monitor = NativeMonitor::start(activation).unwrap();
+        // Consume any initial selection event before changing the clipboard.
+        while monitor.events.try_recv().is_ok() {}
+        for value in [17, 91] {
+            clipboard
+                .write(
+                    &Snapshot {
+                        representations: vec![Representation::Image {
+                            width: 2,
+                            height: 2,
+                            rgba: [value, 34, 51, 128].repeat(4),
+                        }],
+                    },
+                    4096,
+                )
+                .unwrap();
+            monitor
+                .events
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn assert_native_session_suppresses_remote_echo() {
+        use crate::{Config, Direction, Peer};
+        use std::time::{Duration, Instant};
+
+        let config = Config {
+            direction: Direction::Both,
+            formats: vec![Format::Text],
+            max_bytes: 4096,
+            compression: false,
+        };
+        let peer = Peer {
+            direction: Direction::Both,
+            formats: config.formats.clone(),
+            max_bytes: config.max_bytes,
+            compression: false,
+        };
+        let mut local = SyncEngine::new("local".into(), config.clone()).unwrap();
+        local.set_peer("remote".into(), peer.clone()).unwrap();
+        let mut remote = SyncEngine::new("remote".into(), config).unwrap();
+        remote.set_peer("local".into(), peer).unwrap();
+        remote.activate(Activation::RemoteSession).unwrap();
+        let mut session =
+            NativeSession::start(local, vec![], NativeActivation::confirmed()).unwrap();
+        let snapshot = Snapshot {
+            representations: vec![Representation::Text("remote text".into())],
+        };
+        let update = remote.local_change(&snapshot).unwrap().remove(0).1;
+        session.receive("remote", &update).unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            if let Some(change) = session.poll(left.min(Duration::from_millis(100))).unwrap() {
+                assert!(change.updates.is_empty());
+            }
+        }
+
+        let clipboard = NativeClipboard::open(NativeActivation::confirmed()).unwrap();
+        clipboard
+            .write(
+                &Snapshot {
+                    representations: vec![Representation::Text("new local text".into())],
+                },
+                4096,
+            )
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut sent = false;
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            if let Some(change) = session.poll(left.min(Duration::from_millis(100))).unwrap()
+                && !change.updates.is_empty()
+            {
+                sent = true;
+                break;
+            }
+        }
+        session.disable();
+        assert!(sent, "a subsequent local change must still be sent");
     }
 }

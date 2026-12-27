@@ -3,6 +3,8 @@
 compile_error!("relay-clipboard supports Windows and Linux");
 
 pub mod native;
+#[cfg(target_os = "linux")]
+mod wayland_monitor;
 use bincode::Options;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use relay_files::transfer::Manifest;
@@ -27,7 +29,7 @@ pub enum Error {
     FilePreparation,
 }
 pub type Result<T> = std::result::Result<T, Error>;
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Format {
     Text,
     Html,

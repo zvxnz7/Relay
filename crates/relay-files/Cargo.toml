@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.88"
 publish = false
 
+[features]
+native-drag-demo = ["dep:drag", "dep:tao", "dep:gtk"]
+
 [dependencies]
 blake3 = "1.8"
 cap-std = "4.0.3"
@@ -18,16 +21,25 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+drag = { version = "2.2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+gtk = { version = "0.19", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem"] }
+tao = { version = "0.38", optional = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 junction = "1"
+windows-sys = { version = "0.61", features = ["Win32_System_Ioctl"] }
 
 [[bin]]
 name = "relay-files-demo"
 path = "src/bin/demo.rs"
+
+[[example]]
+name = "native-drag"
+path = "examples/native_drag.rs"
+required-features = ["native-drag-demo"]
