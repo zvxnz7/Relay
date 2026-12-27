@@ -119,6 +119,7 @@ impl ClientTransport {
             peer_cert_der,
             sender,
             receiver,
+            reader: MessageReader::default(),
         })
     }
 }
@@ -133,6 +134,7 @@ pub struct RelayConnection {
     peer_cert_der: Vec<u8>,
     sender: SendStream,
     receiver: RecvStream,
+    reader: MessageReader,
 }
 
 impl RelayConnection {
@@ -191,7 +193,7 @@ impl RelayConnection {
     /// [`TransportError::Connection`] when the connection was lost,
     /// [`TransportError::Protocol`] on malformed or oversized frames.
     pub async fn recv(&mut self) -> TransportResult<Message> {
-        recv_message(&mut self.receiver).await
+        self.reader.recv(&mut self.receiver).await
     }
 
     /// Completes the controller side of the Relay handshake.
@@ -223,6 +225,7 @@ impl RelayConnection {
                     }
                     .into());
                 }
+                peer.validate()?;
                 Ok(peer)
             }
             Message::Error { code, message } => Err(TransportError::PeerError { code, message }),
@@ -325,6 +328,7 @@ impl AgentServer {
             peer_cert_der,
             sender,
             receiver,
+            reader: MessageReader::default(),
         })
     }
 
@@ -343,6 +347,7 @@ pub struct AgentSession {
     peer_cert_der: Vec<u8>,
     sender: SendStream,
     receiver: RecvStream,
+    reader: MessageReader,
 }
 
 impl AgentSession {
@@ -401,7 +406,7 @@ impl AgentSession {
     /// [`TransportError::Connection`] when the connection was lost,
     /// [`TransportError::Protocol`] on malformed or oversized frames.
     pub async fn recv(&mut self) -> TransportResult<Message> {
-        recv_message(&mut self.receiver).await
+        self.reader.recv(&mut self.receiver).await
     }
 
     /// Completes the agent side of the Relay handshake.
@@ -442,6 +447,10 @@ impl AgentSession {
             self.notify_error(&error).await;
             return Err(error.into());
         }
+        if let Err(error) = claimed.validate() {
+            self.notify_error(&error).await;
+            return Err(error.into());
+        }
 
         self.send(&Message::HelloAck { version, peer }).await?;
         Ok(claimed)
@@ -466,32 +475,56 @@ pub async fn send_message(sender: &mut SendStream, message: &Message) -> Transpo
     Ok(())
 }
 
-/// Reads one length-prefixed frame and decodes it.
-pub async fn recv_message(receiver: &mut RecvStream) -> TransportResult<Message> {
-    let mut prefix = [0u8; LENGTH_PREFIX_BYTES];
-    receiver
-        .read_exact(&mut prefix)
-        .await
-        .map_err(map_read_error)?;
-    let length = decode_length(&prefix)?;
-
-    let mut payload = vec![0u8; length];
-    receiver
-        .read_exact(&mut payload)
-        .await
-        .map_err(map_read_error)?;
-    Ok(decode_payload(&payload)?)
+/// Retains partial frames when a receive is interrupted by a select branch.
+#[derive(Debug, Default)]
+struct MessageReader {
+    prefix: [u8; LENGTH_PREFIX_BYTES],
+    prefix_read: usize,
+    payload: Option<Vec<u8>>,
+    payload_read: usize,
 }
 
-/// Maps a quinn read error, treating a cleanly finished stream as EOF and a
-/// lost connection as a connection error.
-fn map_read_error(error: quinn::ReadExactError) -> TransportError {
-    match error {
-        quinn::ReadExactError::FinishedEarly(_) => TransportError::Eof,
-        quinn::ReadExactError::ReadError(quinn::ReadError::ConnectionLost(error)) => {
-            TransportError::Connection(error)
+impl MessageReader {
+    async fn recv(&mut self, receiver: &mut RecvStream) -> TransportResult<Message> {
+        while self.prefix_read < LENGTH_PREFIX_BYTES {
+            let count = receiver
+                .read(&mut self.prefix[self.prefix_read..])
+                .await
+                .map_err(map_stream_error)?
+                .ok_or(TransportError::Eof)?;
+            self.prefix_read += count;
         }
-        quinn::ReadExactError::ReadError(other) => TransportError::Read(other),
+        if self.payload.is_none() {
+            self.payload = Some(vec![0; decode_length(&self.prefix)?]);
+        }
+        let payload = self.payload.as_mut().expect("payload initialized");
+        while self.payload_read < payload.len() {
+            let count = receiver
+                .read(&mut payload[self.payload_read..])
+                .await
+                .map_err(map_stream_error)?
+                .ok_or(TransportError::Eof)?;
+            self.payload_read += count;
+        }
+        let payload = self.payload.take().expect("payload initialized");
+        self.prefix_read = 0;
+        self.payload_read = 0;
+        Ok(decode_payload(&payload)?)
+    }
+}
+
+/// Reads one length-prefixed frame and decodes it.
+///
+/// The caller must complete this future or discard the stream. Session methods
+/// retain partial frames and are suitable for use in `select!` loops.
+pub async fn recv_message(receiver: &mut RecvStream) -> TransportResult<Message> {
+    MessageReader::default().recv(receiver).await
+}
+
+fn map_stream_error(error: quinn::ReadError) -> TransportError {
+    match error {
+        quinn::ReadError::ConnectionLost(error) => TransportError::Connection(error),
+        other => TransportError::Read(other),
     }
 }
 

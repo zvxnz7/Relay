@@ -1,11 +1,8 @@
 import { useSession } from "@/hooks/use-session";
 import { useDevices } from "@/hooks/use-devices";
-import {
-  CircleCheck,
-  CircleDashed,
-  MonitorSmartphone,
-  Radio,
-} from "lucide-react";
+import { Radio } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
 import {
@@ -19,46 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppInfo } from "@/hooks/use-app-info";
 import { osDisplayName } from "@/lib/format";
-
-interface Milestone {
-  name: string;
-  detail: string;
-  done: boolean;
-}
-
-/** Honest project status shown on the Overview page. */
-const MILESTONES: Milestone[] = [
-  {
-    name: "Foundation",
-    detail: "Application shell, navigation, design system, docs",
-    done: true,
-  },
-  {
-    name: "Device pairing",
-    detail: "Discovery, saved trust and encrypted QUIC transport",
-    done: true,
-  },
-  {
-    name: "Remote desktop",
-    detail: "Hardware-accelerated streaming, input redirection, monitors",
-    done: true,
-  },
-  {
-    name: "Files & clipboard",
-    detail: "Scoped libraries, file transfers and opt-in clipboard sync",
-    done: true,
-  },
-  {
-    name: "Monitoring & power",
-    detail: "System metrics, remote terminal, shutdown / restart / Wake-on-LAN",
-    done: true,
-  },
-  {
-    name: "Daily use",
-    detail: "Windows shortcuts, bounded recovery and desktop packages",
-    done: true,
-  },
-];
 
 function MachineInfo() {
   const state = useAppInfo();
@@ -104,9 +61,9 @@ function MachineInfo() {
  * not connected yet. Nothing is simulated.
  */
 export function OverviewPage() {
-  const { session } = useSession();
+  const { session, live } = useSession();
   const devices = useDevices();
-  const count = session?.phase === "connected" ? 1 : 0;
+  const count = live.filter((item) => item.phase === "connected").length;
   const paired =
     devices.status === "ready"
       ? devices.data.filter((device) => device.trusted).length
@@ -172,48 +129,52 @@ export function OverviewPage() {
 
         <Card className="lg:col-span-3">
           <CardHeader>
-            <CardTitle>Milestones</CardTitle>
+            <CardTitle>Getting connected</CardTitle>
             <CardDescription>
-              What has been built and what comes next.
+              Connect two computers you trust in three steps.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <ul className="divide-y divide-border/60">
-              {MILESTONES.map((milestone) => (
-                <li
-                  key={milestone.name}
-                  className="flex items-center gap-3 py-2.5"
-                >
-                  {milestone.done ? (
-                    <CircleCheck
-                      className="size-4 shrink-0 text-success"
-                      aria-hidden
-                    />
-                  ) : (
-                    <CircleDashed
-                      className="size-4 shrink-0 text-muted-foreground/60"
-                      aria-hidden
-                    />
-                  )}
+            <ol className="divide-y divide-border/60">
+              {[
+                {
+                  title: "Start the host",
+                  detail:
+                    "On the other computer, open Devices and start hosting.",
+                  to: "/devices",
+                  action: "Open Devices",
+                },
+                {
+                  title: "Pair both computers",
+                  detail:
+                    "Add the host address and compare the code on both screens before approving.",
+                  to: "/devices",
+                  action: "Review devices",
+                },
+                {
+                  title: "Share a desktop",
+                  detail:
+                    "Choose the display and permissions on each computer, then start the session.",
+                  to: "/remote-desktop",
+                  action: "Open Remote Desktop",
+                },
+              ].map((step, index) => (
+                <li key={step.title} className="flex items-center gap-3 py-2.5">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                    {index + 1}
+                  </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium">{milestone.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {milestone.detail}
+                    <p className="text-[13px] font-medium">{step.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {step.detail}
                     </p>
                   </div>
-                  <Badge
-                    variant={milestone.done ? "secondary" : "outline"}
-                    className="shrink-0 text-[10px]"
-                  >
-                    {milestone.done ? "Available" : "Planned"}
-                  </Badge>
+                  <Button asChild size="sm" variant="outline">
+                    <Link to={step.to}>{step.action}</Link>
+                  </Button>
                 </li>
               ))}
-            </ul>
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground/80">
-              <MonitorSmartphone className="size-3.5" aria-hidden />
-              See docs/ROADMAP.md for the full delivery plan.
-            </p>
+            </ol>
           </CardContent>
         </Card>
       </div>

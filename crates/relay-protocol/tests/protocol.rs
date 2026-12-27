@@ -110,6 +110,31 @@ fn malformed_payload_is_rejected() {
 
     let empty = decode_payload(&[]).expect_err("empty");
     assert!(matches!(empty, ProtocolError::Malformed(_)));
+
+    let frame = encode(&Message::DeviceInfoRequest).unwrap();
+    let mut payload = frame[LENGTH_PREFIX_BYTES..].to_vec();
+    payload.push(0);
+    assert!(matches!(
+        decode_payload(&payload),
+        Err(ProtocolError::Malformed(_))
+    ));
+    assert!(matches!(
+        decode_payload(&vec![0; MAX_FRAME_BYTES + 1]),
+        Err(ProtocolError::Oversized { .. })
+    ));
+}
+
+#[test]
+fn peer_metadata_is_bounded_and_rejects_control_characters() {
+    let mut peer = peer_info(&"a".repeat(64));
+    assert!(peer.validate().is_ok());
+    peer.name = "a".repeat(257);
+    assert!(peer.validate().is_err());
+    peer.name = "name\nforged log".into();
+    assert!(peer.validate().is_err());
+    peer.name = "name".into();
+    peer.device_id = "bad".into();
+    assert!(peer.validate().is_err());
 }
 
 #[test]

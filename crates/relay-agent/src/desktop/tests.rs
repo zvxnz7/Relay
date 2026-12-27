@@ -124,10 +124,25 @@ pub(super) async fn peers() -> Result<(wire::Channels, wire::Channels, String, S
     let a = DeviceIdentity::generate()?;
     let b = DeviceIdentity::generate()?;
     let (tx, rx) = oneshot::channel();
-    let host = wire::connect(&a, b.device_id(), "127.0.0.1:0".parse()?, true, |addr| {
-        tx.send(addr).unwrap()
-    });
-    let client = async { wire::connect(&b, a.device_id(), rx.await?, false, |_| {}).await };
+    let host = wire::connect(
+        &a,
+        b.device_id(),
+        "127.0.0.1:0".parse()?,
+        true,
+        Some(b.cert_der()),
+        |addr| tx.send(addr).unwrap(),
+    );
+    let client = async {
+        wire::connect(
+            &b,
+            a.device_id(),
+            rx.await?,
+            false,
+            Some(a.cert_der()),
+            |_| {},
+        )
+        .await
+    };
     let (h, c) = timeout(5 * SECOND, async { tokio::try_join!(host, client) }).await??;
     Ok((h, c, a.device_id().into(), b.device_id().into()))
 }
@@ -148,6 +163,7 @@ async fn interruption_reconnects_to_the_same_pinned_peer() -> Result<()> {
                     client_id.device_id(),
                     address,
                     true,
+                    Some(client_id.cert_der()),
                     move |addr| {
                         let _ = ready.try_send(addr);
                     },
@@ -170,7 +186,15 @@ async fn interruption_reconnects_to_the_same_pinned_peer() -> Result<()> {
             let addr = bound.recv().await.ok_or("Host did not bind")?;
             Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
                 addr,
-                wire::connect(&client_id, host_id.device_id(), addr, false, |_| {}).await?,
+                wire::connect(
+                    &client_id,
+                    host_id.device_id(),
+                    addr,
+                    false,
+                    Some(host_id.cert_der()),
+                    |_| {},
+                )
+                .await?,
             ))
         };
         let (host, (addr, client)) =
@@ -292,9 +316,20 @@ async fn rejects_unapproved_controller() -> Result<()> {
         wrong.device_id(),
         "127.0.0.1:0".parse()?,
         true,
+        Some(wrong.cert_der()),
         |addr| tx.send(addr).unwrap(),
     );
-    let client = async { wire::connect(&b, a.device_id(), rx.await?, false, |_| {}).await };
+    let client = async {
+        wire::connect(
+            &b,
+            a.device_id(),
+            rx.await?,
+            false,
+            Some(a.cert_der()),
+            |_| {},
+        )
+        .await
+    };
     timeout(5*SECOND,async{
         tokio::select!{_=host=>panic!("host accepted unauthorized key"),r=client=>assert!(r.is_err())}
     }).await?;

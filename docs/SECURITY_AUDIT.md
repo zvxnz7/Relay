@@ -1,0 +1,53 @@
+# Task 010 security and reliability review
+
+The review covers the current Windows and Linux source. It is a targeted
+engineering review, not an independent penetration test or a release
+certification.
+
+## Trust boundaries
+
+- Pairing binds the displayed comparison code to the TLS session and requires
+  approval on both endpoints. The certificate's public key determines the
+  device ID. Subsequent sessions compare the entire stored certificate.
+- The QUIC server accepts unknown certificates only to run the pairing flow.
+  Desktop, management and file requests require a trusted identity and the
+  corresponding host-local grant. Revocation is checked during active work.
+- Identity files use owner-only Unix permissions or a Windows owner and
+  SYSTEM DACL. Protect the user account and backups. OS keyring integration
+  remains a future improvement.
+- Shared libraries are explicitly configured, read-only and checked again
+  after opening. Received files stay in the local inbox and are verified.
+  Clipboard file contents require a separate grant and local paste approval.
+- Terminals run with the agent account's permissions. A terminal grant is
+  equivalent to command execution as that account. Input routing has a local
+  emergency release. Linux controller input suppression is unsupported.
+- Network frames have size limits and reject trailing data. Partial control
+  frames survive cancellation. Unauthenticated handshakes have a timeout,
+  bounded concurrency and per-address and global admission limits.
+
+## Dependency review
+
+Run `npm audit` and `npm run audit:rust -- --target <rust-target>` to
+query current advisories. The latter queries OSV for the public versions in
+Cargo.lock and uses the selected Cargo dependency graph to determine scope.
+Without a target it checks the entire lockfile. Queries require network access.
+
+On 2026-12-27 the Windows graph had no vulnerability findings. Bincode 1.3.3
+is unmaintained and remains a migration item. The lockfile also contains
+zbus 5.19.0 and associated unmaintained packages through platform-specific
+upstream dependencies. [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
+affects that inactive graph. The Linux Relay build uses zbus 6.9.0 instead.
+Review both the resolved graph and the lockfile after dependency changes.
+
+## Validation and limits
+
+Windows workspace tests, Clippy, frontend checks and a private desktop launch
+passed. Linux agent and instance tests, full desktop compilation and Clippy
+passed using an isolated SDK on the authorized test server. Loopback QUIC
+tests cover partial frames, pairing, revocation and concurrent control and bulk
+traffic. The short concurrent test is not a long-duration leak test.
+
+Physical monitor handoff, GPU encoding, 1080p and 1440p frame rates, actual
+glass-to-glass latency, power transitions, live installation and startup remain
+unverified. Linux desktop GUI launch requires a working WebKitGTK sandbox.
+Standalone release artifacts have been deferred.

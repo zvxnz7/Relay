@@ -63,6 +63,7 @@ pub async fn connect(
     peer: &str,
     addr: SocketAddr,
     host: bool,
+    pinned_cert: Option<&[u8]>,
     ready: impl FnOnce(SocketAddr),
 ) -> Result<Channels> {
     let mut server = None;
@@ -86,7 +87,9 @@ pub async fn connect(
                     }
                     Err(_) => continue,
                 };
-            if session.peer_device_id() != peer {
+            if session.peer_device_id() != peer
+                || pinned_cert.is_some_and(|cert| cert != session.peer_cert_der())
+            {
                 session.close("Not authorized");
                 continue;
             }
@@ -103,7 +106,10 @@ pub async fn connect(
             }
             .parse()?,
         )?;
-        let mut session = endpoint.connect(id, addr, ConnectMode::Pairing).await?;
+        let mode = pinned_cert.map_or(ConnectMode::Pairing, |cert_der| ConnectMode::Pinned {
+            cert_der,
+        });
+        let mut session = endpoint.connect(id, addr, mode).await?;
         // Both full public-key fingerprints were exchanged out of band.
         // Never send even Hello until TLS proof of the expected key is checked.
         if session.peer_device_id() != peer {

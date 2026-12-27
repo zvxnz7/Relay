@@ -68,6 +68,16 @@ pub fn decode_payload(payload: &[u8]) -> ProtocolResult<Message> {
     if payload.is_empty() {
         return Err(ProtocolError::Malformed("empty payload".into()));
     }
-    postcard::from_bytes(payload)
-        .map_err(|error| ProtocolError::Malformed(format!("invalid message payload: {error}")))
+    if payload.len() > MAX_FRAME_BYTES {
+        return Err(ProtocolError::Oversized {
+            len: payload.len(),
+            max: MAX_FRAME_BYTES,
+        });
+    }
+    let (message, remaining) = postcard::take_from_bytes(payload)
+        .map_err(|error| ProtocolError::Malformed(format!("invalid message payload: {error}")))?;
+    if !remaining.is_empty() {
+        return Err(ProtocolError::Malformed("trailing message bytes".into()));
+    }
+    Ok(message)
 }

@@ -143,6 +143,18 @@ describe("Relay application shell", () => {
     window.history.replaceState(null, "", "#/overview");
   });
 
+  it("guides pairing and links to the relevant pages", async () => {
+    render(<App />);
+    expect(await screen.findByText("Getting connected")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Devices" })).toHaveAttribute(
+      "href",
+      "#/devices",
+    );
+    expect(
+      screen.getByRole("link", { name: "Open Remote Desktop" }),
+    ).toHaveAttribute("href", "#/remote-desktop");
+  });
+
   it("shows real monitor responses and requires host permission for remote metrics", async () => {
     fixtures.devices.push({
       deviceId: "b".repeat(64),

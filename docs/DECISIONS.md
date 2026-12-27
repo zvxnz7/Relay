@@ -458,3 +458,27 @@ are available. Preserve identity and trust data across uninstall.
 
 **Rationale** - An unsigned automatic updater would introduce a privileged
 code delivery path. Package scripts do not install or enable services.
+
+## D036 - Pin complete certificates and retain partial frames
+
+**Status** - Accepted for Task 010 (2026-12-27)
+
+**Decision** - Compare the saved certificate on trusted sessions. Keep
+partially read control frames in the connection and limit unauthenticated
+connection admission by source and globally.
+
+**Rationale** - A public key alone does not establish an unchanged pinned
+certificate. Cancellation of a partial stream read must not shift the next
+frame boundary.
+
+## D037 - Use the supported Linux D-Bus dependency graph
+
+**Status** - Accepted for Task 010 (2026-12-27)
+
+**Decision** - Use the current portal and notification libraries on Linux.
+Coordinate Linux desktop instances through an owner-only Unix socket and
+file lock. Retain the Windows native plugins.
+
+**Rationale** - The older Linux D-Bus graph has a known advisory. Platform
+dependency graphs are audited separately because Cargo.lock includes inactive
+target dependencies.

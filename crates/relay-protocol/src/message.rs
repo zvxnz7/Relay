@@ -48,6 +48,35 @@ pub struct PeerInfo {
     pub uptime_ms: u64,
 }
 
+impl PeerInfo {
+    /// Validate untrusted identity metadata before displaying or persisting it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid fingerprint or oversized or
+    /// control-character-containing display fields.
+    pub fn validate(&self) -> ProtocolResult<()> {
+        if self.device_id.len() != 64
+            || !self.device_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(ProtocolError::Malformed(
+                "invalid device fingerprint".into(),
+            ));
+        }
+        for (field, value, limit) in [
+            ("name", self.name.as_str(), 256),
+            ("os", self.os.as_str(), 64),
+            ("architecture", self.arch.as_str(), 64),
+            ("version", self.agent_version.as_str(), 64),
+        ] {
+            if value.is_empty() || value.len() > limit || value.chars().any(char::is_control) {
+                return Err(ProtocolError::Malformed(format!("invalid peer {field}")));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// All protocol messages. Encoded with postcard as a length-prefixed frame.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Message {

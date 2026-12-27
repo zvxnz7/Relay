@@ -435,3 +435,19 @@ transport (see docs/ROADMAP.md M1).
   pairing and graceful service termination were checked without installation.
   Actual login startup, boot, Windows SCM registration, installer upgrades and
   Linux desktop GUI launch remain unverified. No standalone artifacts were built.
+
+### Task 010 — Security and reliability review
+
+- Reviewed trust boundaries and fixed certificate pinning, partial-frame
+  cancellation, malformed messages and unauthenticated connection admission.
+- Updated the Linux portal and notification dependencies to avoid the affected
+  D-Bus graph. Added a public OSV audit script with target graph filtering.
+- Added real onboarding, a user guide and troubleshooting. Documented the
+  security review and its limits.
+- Windows workspace tests, Clippy, frontend checks and a private desktop
+  launch passed. Linux agent and instance tests, full desktop compilation and
+  Clippy passed in an isolated SDK environment. The concurrent loopback test
+  passed with four clients and 2 MiB of bulk traffic per client.
+- Physical GPU and display performance, extended leak profiling, live
+  installation and power transitions remain unverified. No standalone
+  artifacts were built.

@@ -40,6 +40,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { ...globals.node, fetch: "readonly", AbortSignal: "readonly" },
+    },
+  },
+  {
     files: ["**/*.config.{js,ts}", "vite.config.ts"],
     languageOptions: {
       globals: {

@@ -300,9 +300,19 @@ pub fn public_key_raw_from_cert_der(cert_der: &[u8]) -> Result<Vec<u8>, Identity
     use x509_parser::asn1_rs::FromDer;
     use x509_parser::certificate::X509Certificate;
 
-    let (_, certificate) = X509Certificate::from_der(cert_der)
+    let (remaining, certificate) = X509Certificate::from_der(cert_der)
         .map_err(|error| IdentityError::Crypto(format!("certificate parse: {error}")))?;
     let subject_public_key_info = &certificate.tbs_certificate.subject_pki;
+    if !remaining.is_empty()
+        || subject_public_key_info.raw.len() != ED25519_SPKI_PREFIX.len() + 32
+        || !subject_public_key_info
+            .raw
+            .starts_with(&ED25519_SPKI_PREFIX)
+    {
+        return Err(IdentityError::Invalid(
+            "expected a canonical Ed25519 certificate".into(),
+        ));
+    }
     let raw_key = subject_public_key_info.subject_public_key.data.as_ref();
     if raw_key.len() != 32 {
         return Err(IdentityError::Invalid(format!(
@@ -623,6 +633,21 @@ mod tests {
         assert!(device_id_from_cert_der(&[0x30, 0x00, 0xff]).is_err());
         assert!(device_id_from_cert_der(&[]).is_err());
         assert!(public_key_raw_from_cert_der(b"not a certificate").is_err());
+    }
+
+    #[test]
+    fn certificate_requires_canonical_ed25519_spki_and_no_trailing_data() {
+        let identity = DeviceIdentity::generate().unwrap();
+        let mut der = identity.cert_der().to_vec();
+        der.push(0);
+        assert!(device_id_from_cert_der(&der).is_err());
+        der.pop();
+        let offset = der
+            .windows(ED25519_SPKI_PREFIX.len())
+            .position(|window| window == ED25519_SPKI_PREFIX)
+            .unwrap();
+        der[offset + 8] ^= 1;
+        assert!(device_id_from_cert_der(&der).is_err());
     }
 
     #[test]

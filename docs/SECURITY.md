@@ -35,6 +35,7 @@ a cloud in the middle.
   not influence the code. Each pairing uses a fresh TLS connection, which
   closes after approval.
 - Both endpoints require saved trust before a desktop session starts.
+  Trusted sessions compare the complete saved certificate.
   Revocation ends an active session when the next trust check runs, normally
   within two seconds. Re-pairing requires a new comparison and approval.
 - Input, clipboard, file and system-audio permissions are granted only when enabled at
@@ -44,6 +45,8 @@ a cloud in the middle.
   endpoints.
 - QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard, files
   and audio over separate streams. No custom cryptography is used.
+- Unauthenticated connections have bounded concurrency, handshake timeouts
+  and global and per-source admission limits.
 - Windows input routing includes Ctrl+Alt+Shift+F12 for emergency release.
   Linux can host X11 input but cannot safely suppress input as a viewer.
 

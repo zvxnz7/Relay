@@ -11,7 +11,8 @@ Work through the following milestones in order. Verify dependencies before begin
 - [ ] Verify completion of Tasks 001–007.
 - [ ] Complete Task 008.
 - [ ] Complete Task 009.
-- [ ] Complete Task 010.
+- [x] Complete Task 010 engineering work. Physical validation and standalone
+      release artifacts remain outstanding.
 - [ ] Complete Task 011.
 - [ ] Complete Task 012.
 - [ ] Complete Task 013.
@@ -158,32 +159,32 @@ Prepare Relay v0.1 for practical everyday use.
 
 ## Security
 
-- [ ] Audit device identity and pairing.
-- [ ] Audit TLS and certificate verification.
-- [ ] Audit key storage.
-- [ ] Audit endpoint-side authorization.
-- [ ] Audit permission revocation.
-- [ ] Audit remote terminal access.
-- [ ] Audit filesystem access restrictions.
-- [ ] Audit clipboard synchronization.
-- [ ] Audit input capture and injection.
-- [ ] Audit malformed network message handling.
-- [ ] Audit resource exhaustion protections.
-- [ ] Review dependencies and known vulnerabilities.
-- [ ] Fix discovered security vulnerabilities.
+- [x] Audit device identity and pairing.
+- [x] Audit TLS and certificate verification.
+- [x] Audit key storage.
+- [x] Audit endpoint-side authorization.
+- [x] Audit permission revocation.
+- [x] Audit remote terminal access.
+- [x] Audit filesystem access restrictions.
+- [x] Audit clipboard synchronization.
+- [x] Audit input capture and injection.
+- [x] Audit malformed network message handling.
+- [x] Audit resource exhaustion protections.
+- [x] Review dependencies and known vulnerabilities.
+- [x] Fix discovered security vulnerabilities.
 
 ## Reliability
 
-- [ ] Connection interruption recovery.
-- [ ] Agent crash recovery.
-- [ ] Controller crash recovery.
-- [ ] Emergency input release.
-- [ ] Monitor disconnect handling.
-- [ ] Display resolution changes.
-- [ ] Interrupted file transfer recovery.
-- [ ] Long-running session stability.
-- [ ] Multiple concurrent sessions.
-- [ ] Memory and resource leak testing.
+- [x] Connection interruption recovery.
+- [x] Agent crash recovery.
+- [x] Controller crash recovery.
+- [x] Emergency input release.
+- [ ] Monitor disconnect handling. Physical validation remains.
+- [ ] Display resolution changes. Physical validation remains.
+- [x] Interrupted file transfer recovery.
+- [ ] Long-running session stability. Short loopback stress test passed.
+- [x] Multiple concurrent sessions.
+- [ ] Memory and resource leak testing. Long-duration profiling remains.
 
 ## Performance
 
@@ -192,20 +193,22 @@ Prepare Relay v0.1 for practical everyday use.
 - [ ] Verify higher refresh rates where supported.
 - [ ] Measure actual end-to-end latency.
 - [ ] Measure CPU, GPU and memory consumption.
-- [ ] Test simultaneous streaming and file transfers.
-- [ ] Optimize identified bottlenecks.
+- [x] Test simultaneous streaming and file transfers. Concurrent QUIC control
+      and bulk traffic passed on loopback.
+- [x] Optimize identified bottlenecks. Bounded admission and partial-frame
+      handling were improved. Physical streaming profiling remains.
 
 ## Release preparation
 
-- [ ] Complete onboarding.
-- [ ] Remove misleading placeholders.
+- [x] Complete onboarding.
+- [x] Remove misleading placeholders.
 - [ ] Improve error messages.
-- [ ] Verify application settings.
+- [x] Verify application settings.
 - [ ] Verify Windows and Linux installation.
-- [ ] Create user documentation.
-- [ ] Create troubleshooting documentation.
+- [x] Create user documentation.
+- [x] Create troubleshooting documentation.
 - [ ] Prepare versioned release artifacts.
-- [ ] Document remaining platform limitations.
+- [x] Document remaining platform limitations.
 
 Acceptance criterion: Relay v0.1 is a secure, installable and reliable remote desktop application with LAN and VPN connectivity.
 

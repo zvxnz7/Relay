@@ -18,8 +18,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
-tauri-plugin-notification = "2"
-tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -43,3 +41,11 @@ relay-media = { path = "../crates/relay-media" }
 relay-render = { path = "../crates/relay-render" }
 relay-files = { path = "../crates/relay-files" }
 relay-clipboard = { path = "../crates/relay-clipboard" }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4.19"
+relay-instance = { path = "../crates/relay-instance" }

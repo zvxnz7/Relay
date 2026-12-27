@@ -82,8 +82,8 @@ async fn portal_worker(
         .select_sources(
             &session,
             SelectSourcesOptions::default()
-                .set_sources(Some(SourceType::Monitor.into()))
-                .set_cursor_mode(CursorMode::Embedded)
+                .set_sources(Some(SourceType::MONITOR))
+                .set_cursor_mode(CursorMode::EMBEDDED)
                 .set_multiple(false),
         )
         .await

@@ -38,7 +38,8 @@ async fn isolated_reconnect() -> Result<()> {
     })?;
 
     let connect_and_read = || async {
-        let mut channels = wire::connect(&controller, &host_id, address, false, |_| {}).await?;
+        let mut channels =
+            wire::connect(&controller, &host_id, address, false, None, |_| {}).await?;
         send(
             &mut channels.control.0,
             &Offer {
@@ -172,7 +173,11 @@ async fn isolated_host() -> Result<()> {
     if peer.len() != 64 {
         return Err("Missing trusted host key".into());
     }
-    let mut c = timeout(12 * SECOND, wire::connect(&id, peer, addr, false, |_| {})).await??;
+    let mut c = timeout(
+        12 * SECOND,
+        wire::connect(&id, peer, addr, false, None, |_| {}),
+    )
+    .await??;
     let offer = Offer {
         version: DESKTOP_PROTOCOL_VERSION,
         host: false,

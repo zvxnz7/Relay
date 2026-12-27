@@ -13,6 +13,7 @@
 //! edits the pending-pairing JSON file and the running agent polls for the
 //! change, so a headless machine can be paired from its own console.
 
+mod admission;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod info;
@@ -31,7 +32,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use relay_discovery::{AdvertisedInfo, DiscoveryService};
-use relay_identity::{DataRole, DeviceIdentity, cert_pem_from_der, default_data_dir};
+use relay_identity::{
+    DataRole, DeviceIdentity, cert_der_from_pem, cert_pem_from_der, default_data_dir,
+};
 use relay_pairing::{
     PairingRegistry, PairingRegistryConfig, PairingStatus, PendingPairingRequest, TrustStore,
     TrustedDevice, current_time_ms, derive_sas,
@@ -314,11 +317,16 @@ impl AgentRuntime {
 async fn accept_loop(server: AgentServer, context: SessionContext) {
     let mut shutdown = context.shutdown.clone();
     let permits = Arc::new(tokio::sync::Semaphore::new(64));
+    let mut admission = admission::Admission::new(Instant::now());
     loop {
         tokio::select! {
             _ = shutdown.changed() => break,
             result = server.incoming() => match result {
                 Ok(incoming) => {
+                    if !admission.allow(incoming.remote_address().ip(), Instant::now()) {
+                        tracing::debug!("agent connection rate limited");
+                        continue;
+                    }
                     let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
                         tracing::warn!("too many concurrent agent connections");
                         continue;
@@ -395,8 +403,16 @@ async fn handle_session(
     );
 
     context.trust.refresh()?;
-    if context.trust.contains(&controller.device_id) {
+    if trusted_certificate(
+        &context.trust,
+        &controller.device_id,
+        session.peer_cert_der(),
+    )? {
         return trusted_session(session, &controller, context).await;
+    }
+    if context.trust.contains(&controller.device_id) {
+        session.close("controller certificate changed; pair again");
+        return Ok(());
     }
     match pairing_session(&mut session, &controller, None, context).await? {
         PairingOutcome::Approved => {
@@ -413,6 +429,17 @@ enum PairingOutcome {
     Approved,
     /// The pairing was denied, expired or the peer left.
     Rejected,
+}
+
+fn trusted_certificate(
+    trust: &TrustStore,
+    device_id: &str,
+    certificate: &[u8],
+) -> Result<bool, AgentError> {
+    match trust.get(device_id) {
+        Some(device) => Ok(cert_der_from_pem(&device.tls_cert_pem)? == certificate),
+        None => Ok(false),
+    }
 }
 
 /// End the TLS connection after one pairing exchange. Give the controller time
@@ -435,7 +462,7 @@ async fn trusted_session(
         tokio::select! {
             _ = trust_check.tick() => {
                 context.trust.refresh()?;
-                if !context.trust.contains(&controller.device_id) {
+                if !trusted_certificate(&context.trust, &controller.device_id, session.peer_cert_der())? {
                     session.close("trust revoked");
                     return Ok(());
                 }
@@ -556,6 +583,15 @@ async fn pairing_session(
             None => return Ok(PairingOutcome::Rejected),
         },
     };
+    if request_id.is_empty()
+        || request_id.len() > 64
+        || !request_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        session.close("invalid pairing request identifier");
+        return Ok(PairingOutcome::Rejected);
+    }
 
     // Generate the agent nonce and derive the SAS both sides must see.
     let mut agent_nonce = [0u8; 32];
@@ -729,7 +765,8 @@ async fn pairing_session(
 async fn wait_for_pairing_request(
     session: &mut AgentSession,
 ) -> Result<Option<(String, [u8; 32])>, AgentError> {
-    let timeout = tokio::time::sleep(Duration::from_secs(120));
+    // The approval window starts only after a valid pairing request arrives.
+    let timeout = tokio::time::sleep(Duration::from_secs(10));
     tokio::pin!(timeout);
     loop {
         tokio::select! {
@@ -766,6 +803,29 @@ async fn wait_for_pairing_request(
 mod service_policy_tests {
     use super::*;
     use relay_protocol::management::{PowerAction, Request, TerminalShell};
+
+    #[test]
+    fn trusted_identity_requires_the_exact_paired_certificate() {
+        let directory = tempfile::tempdir().unwrap();
+        let trust = TrustStore::open(TrustStore::in_directory(directory.path())).unwrap();
+        let peer = DeviceIdentity::generate().unwrap();
+        let other = DeviceIdentity::generate().unwrap();
+        trust
+            .add(TrustedDevice {
+                device_id: peer.device_id().into(),
+                name: "test".into(),
+                os: "linux".into(),
+                tls_cert_pem: peer.cert_pem().into(),
+                endpoint_hint: None,
+                manual_endpoint: false,
+                paired_at_ms: 0,
+                protocol_version: PROTOCOL_VERSION,
+            })
+            .unwrap();
+        assert!(trusted_certificate(&trust, peer.device_id(), peer.cert_der()).unwrap());
+        assert!(!trusted_certificate(&trust, peer.device_id(), other.cert_der()).unwrap());
+        assert!(!trusted_certificate(&trust, other.device_id(), other.cert_der()).unwrap());
+    }
 
     #[test]
     fn service_never_allows_interactive_or_disruptive_operations() {

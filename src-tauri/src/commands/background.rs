@@ -19,6 +19,7 @@ use tauri::{
     tray::TrayIconBuilder,
 };
 use tauri_plugin_autostart::ManagerExt;
+#[cfg(windows)]
 use tauri_plugin_notification::NotificationExt;
 
 use super::{devices::DevicesState, session::Session};
@@ -42,6 +43,26 @@ pub struct Background {
 
 fn error(message: impl ToString) -> AppError {
     AppError::Controller(message.to_string())
+}
+
+#[cfg(windows)]
+fn notify(app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn notify(_app: &AppHandle, title: &str, body: &str) -> std::result::Result<(), String> {
+    notify_rust::Notification::new()
+        .summary(title)
+        .body(body)
+        .show()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 fn load(path: &Path) -> Result<Preferences> {
@@ -322,13 +343,11 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
             }
             let current: HashSet<_> = requests.into_iter().collect();
             for _ in current.difference(&seen) {
-                if let Err(error) = handle
-                    .notification()
-                    .builder()
-                    .title("Relay pairing request")
-                    .body("Open Relay to review the incoming pairing request.")
-                    .show()
-                {
+                if let Err(error) = notify(
+                    &handle,
+                    "Relay pairing request",
+                    "Open Relay to review the incoming pairing request.",
+                ) {
                     tracing::warn!(%error, "could not show pairing notification");
                 }
             }
@@ -337,13 +356,11 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                 Ok(sessions) => {
                     let next: HashSet<_> = sessions.into_iter().collect();
                     for _ in next.difference(&connected) {
-                        if let Err(error) = handle
-                            .notification()
-                            .builder()
-                            .title("Relay desktop session")
-                            .body("A controller connected to a shared desktop.")
-                            .show()
-                        {
+                        if let Err(error) = notify(
+                            &handle,
+                            "Relay desktop session",
+                            "A controller connected to a shared desktop.",
+                        ) {
                             tracing::warn!(%error, "could not show session notification");
                         }
                     }

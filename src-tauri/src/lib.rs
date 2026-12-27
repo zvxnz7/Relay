@@ -6,23 +6,46 @@ mod commands;
 mod error;
 
 pub use error::{AppError, Result};
+#[cfg(target_os = "linux")]
+use tauri::Manager;
 
 /// Builds and runs the Relay desktop application.
 pub fn run() {
-    let builder = tauri::Builder::default()
+    #[cfg(target_os = "linux")]
+    let instance = {
+        let directory =
+            relay_identity::default_data_dir(relay_identity::DataRole::Controller).join("instance");
+        match relay_instance::Instance::acquire(&directory) {
+            Ok(relay_instance::Acquired::Primary(instance)) => instance,
+            Ok(relay_instance::Acquired::Activated) => return,
+            Err(error) => {
+                eprintln!("Could not acquire the Relay desktop instance: {error}");
+                return;
+            }
+        }
+    };
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             commands::background::show_window(app);
         }))
+        .plugin(tauri_plugin_notification::init());
+    let builder = builder
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .arg("--relay-login")
                 .build(),
         )
-        .plugin(tauri_plugin_notification::init())
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
         .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                app.manage(instance.listen(move || commands::background::show_window(&handle))?);
+            }
             commands::devices::setup(app)?;
             commands::background::setup(app)?;
             commands::shortcuts::setup(app);

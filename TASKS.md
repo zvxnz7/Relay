@@ -81,6 +81,15 @@ it being `ready` or explicitly approved.
 - [blocked] Verify reboot recovery on dedicated hardware. Interactive desktop
   sharing requires explicit selection after login.
 
+## Task 010 — Security and reliability review
+
+- [done] Review trust boundaries and dependencies, pin full certificates, bound
+  unauthenticated admission and retain partial frames across cancellation.
+- [done] Add dependency auditing, onboarding and user and troubleshooting guides.
+- [blocked] Validate physical displays, sustained performance, installation and
+  long-duration resource use. Standalone artifacts are deferred. See
+  [SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
 ## M1 — Discovery & pairing
 
 - [done] mDNS discovery with direct IP fallback and a QUIC/TLS control channel.

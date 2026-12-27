@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use relay_identity::DeviceIdentity;
-use relay_protocol::{Message, PeerInfo, ProtocolError};
+use relay_protocol::{Message, PeerInfo, ProtocolError, encode};
 use relay_transport::{
     AgentServer, AgentSession, ClientTransport, ConnectMode, RelayConnection, TransportError,
     TransportResult,
@@ -155,6 +155,69 @@ async fn pinned_connection_succeeds_and_exchanges_messages() {
 
     connection.close("test done");
     session.close("test done");
+}
+
+#[tokio::test]
+async fn partial_frames_survive_cancelled_receives_on_both_sides() {
+    let agent = DeviceIdentity::generate().unwrap();
+    let controller = DeviceIdentity::generate().unwrap();
+    let server = AgentServer::bind(&agent, loopback()).unwrap();
+    let client = ClientTransport::new(loopback()).unwrap();
+    let (client_side, server_side) = paired(
+        &client,
+        &server,
+        &controller,
+        &agent,
+        server.local_addr().unwrap(),
+        ConnectMode::Pinned {
+            cert_der: agent.cert_der(),
+        },
+    )
+    .await;
+    let (connection, _) = client_side.unwrap();
+    let (mut session, _) = server_side.unwrap();
+    let (_connection, mut sender, _receiver) = connection.into_streams();
+    let message = Message::Goodbye {
+        reason: "a fragmented frame".repeat(4),
+    };
+    let frame = encode(&message).unwrap();
+    sender.write_all(&frame[..2]).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), session.recv())
+            .await
+            .is_err()
+    );
+    sender.write_all(&frame[2..6]).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), session.recv())
+            .await
+            .is_err()
+    );
+    sender.write_all(&frame[6..]).await.unwrap();
+    assert_eq!(bounded(session.recv()).await.unwrap(), message);
+
+    let (client_side, server_side) = paired(
+        &client,
+        &server,
+        &controller,
+        &agent,
+        server.local_addr().unwrap(),
+        ConnectMode::Pinned {
+            cert_der: agent.cert_der(),
+        },
+    )
+    .await;
+    let (mut connection, _) = client_side.unwrap();
+    let (session, _) = server_side.unwrap();
+    let (_connection, mut sender, _receiver) = session.into_streams();
+    sender.write_all(&frame[..6]).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), connection.recv())
+            .await
+            .is_err()
+    );
+    sender.write_all(&frame[6..]).await.unwrap();
+    assert_eq!(bounded(connection.recv()).await.unwrap(), message);
 }
 
 #[tokio::test]

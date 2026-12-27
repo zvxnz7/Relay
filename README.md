@@ -211,6 +211,9 @@ TASKS.md        backlog
 
 ## Documentation
 
+Start with the [user guide](docs/USER_GUIDE.md) and
+[troubleshooting](docs/TROUBLESHOOTING.md).
+
 - [docs/PRODUCT.md](docs/PRODUCT.md) — vision, features, UX principles
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — stack and system design
 - [docs/SECURITY.md](docs/SECURITY.md) — pairing, encryption, permissions

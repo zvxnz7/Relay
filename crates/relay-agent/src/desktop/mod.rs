@@ -470,13 +470,29 @@ async fn run_once(
             .min(left)
             .min(if host { 15 * SECOND } else { 5 * SECOND })
     });
+    // Persistent sessions require the exact certificate approved during pairing.
+    // One-use CLI sessions rely on the fingerprint explicitly exchanged locally.
+    let pinned_cert = if let Some(directory) = &workers.directory {
+        let trust = TrustStore::open(TrustStore::in_directory(directory))?;
+        let device = trust.get(&req.peer).ok_or("Device trust was revoked")?;
+        Some(relay_identity::cert_der_from_pem(&device.tls_cert_pem)?)
+    } else {
+        None
+    };
     let connection = tokio::time::timeout(
         connect_timeout,
-        wire::connect(id, &req.peer, req.address, host, |addr| {
-            update(state, |s| {
-                s.detail = format!("Waiting for the approved controller on {addr}")
-            })
-        }),
+        wire::connect(
+            id,
+            &req.peer,
+            req.address,
+            host,
+            pinned_cert.as_deref(),
+            |addr| {
+                update(state, |s| {
+                    s.detail = format!("Waiting for the approved controller on {addr}")
+                })
+            },
+        ),
     )
     .await;
     let mut channels = match connection {
