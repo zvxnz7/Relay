@@ -80,6 +80,11 @@ permission or user approval from a peer message.
 
 On Linux, `sh scripts/test-native-panels-x11.sh` exercises a native drag on a
 private Xvfb display. It requires Xvfb, xauth, xdotool, OpenSSL and Python 3.
+Run `sh scripts/test-native-panels-wayland.sh` to exercise GTK dragging on a
+private headless Sway compositor. It requires Sway, swaymsg, D-Bus, Python 3,
+and the GTK development libraries used by the native example. The script
+creates its own compositor and uses an opt-in virtual pointer restricted to
+its private runtime directory. It never uses the physical desktop.
 On Windows, the following test exercises shell HDROP parsing with synthetic
 data. It does not simulate an interactive OLE drag.
 

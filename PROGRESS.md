@@ -334,3 +334,9 @@ transport (see docs/ROADMAP.md M1).
   shell test covers HDROP parsing without physical input. A second private
   window-station test verified the native subclass routes a synthetic drop to
   the correct panel and delivers the event.
+
+### Task 007 private Wayland drag validation
+
+- Added a private headless Sway test with a virtual pointer restricted to its
+  test runtime. A native GTK drag, confirmation and verified copy passed on
+  the isolated Wayland compositor. Xvfb covers the X11 path separately.

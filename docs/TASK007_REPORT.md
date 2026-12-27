@@ -135,3 +135,7 @@ permission, the authenticated controller's share grant and local approval.
 The source identity in a forwarded offer is asserted by the controller, which
 must authenticate the source and verify the manifest. Windows and Linux tests
 exercise the authorized path and denied permissions and approvals.
+
+The private headless Sway test also passed a native GTK Wayland drag, local
+confirmation and verified copy. Its virtual pointer is restricted to the test
+runtime directory and is never enabled in the application.

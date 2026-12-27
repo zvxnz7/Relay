@@ -7,6 +7,7 @@ publish = false
 
 [features]
 native-drag-demo = ["dep:drag", "dep:tao", "dep:gtk"]
+wayland-pointer-test = ["dep:wayland-client", "dep:wayland-protocols-wlr"]
 
 [dependencies]
 blake3 = "1.8"
@@ -26,6 +27,8 @@ drag = { version = "2.2", optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 gtk = { version = "0.19", optional = true }
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
@@ -43,6 +46,11 @@ path = "src/bin/demo.rs"
 name = "native-drag"
 path = "examples/native_drag.rs"
 required-features = ["native-drag-demo"]
+
+[[example]]
+name = "wayland-test-pointer"
+path = "examples/wayland_test_pointer.rs"
+required-features = ["wayland-pointer-test"]
 
 [[example]]
 name = "native-panels"

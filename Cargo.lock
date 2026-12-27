@@ -3755,6 +3755,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "uuid",
+ "wayland-client",
+ "wayland-protocols-wlr",
  "windows-sys 0.61.2",
 ]
 
