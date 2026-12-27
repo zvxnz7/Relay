@@ -33,6 +33,14 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: vi.fn((command: string) => {
+    if (command === "background_get")
+      return Promise.resolve({
+        launchAtLogin: false,
+        keepRunning: false,
+        startInTray: false,
+        trayAvailable: true,
+        settingsError: null,
+      });
     if (command === "libraries_list") return Promise.resolve([]);
     if (command === "management_grants") return Promise.resolve({});
     if (command === "wake_device") return Promise.resolve();
@@ -337,6 +345,7 @@ describe("Relay application shell", () => {
     vi.mocked(invoke).mockClear();
     render(<App />);
     await screen.findByText("TEST-PC");
+    await screen.findByRole("switch", { name: "Launch at login" });
     expect(invoke).not.toHaveBeenCalledWith("native_report");
     const button = screen.getByRole("button", { name: "Check this computer" });
     vi.mocked(invoke).mockRejectedValueOnce({ message: "Layout unavailable" });

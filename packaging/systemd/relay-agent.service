@@ -1,0 +1,27 @@
+[Unit]
+Description=Relay restricted non-interactive agent
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=relay-agent
+StateDirectory=relay-agent
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/relay-agent
+ExecStart=/usr/bin/relay-agent --data-dir /var/lib/relay-agent service
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

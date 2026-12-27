@@ -418,3 +418,20 @@ transport (see docs/ROADMAP.md M1).
 - Ubuntu agent tests and Clippy passed in an isolated source snapshot. Physical
   GPU counters, real power transitions and two-computer interaction remain
   unverified. No physical input or power controls were exercised.
+
+### Task 009 — Background operation and installation
+
+- Added opt-in login startup, tray controls, incoming notifications, persisted
+  pairing-host preferences and bounded recovery. Desktop sharing still requires
+  explicit selection after login.
+- Added a restricted Windows service host and Linux user and system unit
+  definitions. Boot services support locally granted read-only metrics only.
+  Added agent packaging scripts and installation instructions without enabling
+  services or changing firewall settings.
+- Windows workspace compilation, Clippy and tests passed in a private build
+  directory. The desktop launched on a private window station. Frontend checks
+  and production frontend build passed.
+- Ubuntu isolated agent tests and Clippy passed. Systemd unit syntax, loopback
+  pairing and graceful service termination were checked without installation.
+  Actual login startup, boot, Windows SCM registration, installer upgrades and
+  Linux desktop GUI launch remain unverified. No standalone artifacts were built.

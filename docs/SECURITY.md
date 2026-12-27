@@ -145,3 +145,18 @@ Interrupted desktop sessions release input before bounded reconnection.
 Each new connection checks the pinned identity and negotiates permissions
 again. Emergency release and explicit stops end the session. Queued file
 requests are discarded on interruption.
+
+## Background services
+
+Startup and background operation are opt-in. The desktop restores only an
+explicitly saved pairing listener. It never silently resumes screen sharing
+or input control after a login or process restart. The tray can stop hosting
+and clear the saved listener.
+
+The Windows service and Linux system unit run with a dedicated low-privilege
+account and permit only locally granted read-only metrics. They cannot access
+an interactive desktop, terminal, power controls or process management.
+Provision the data directory with restrictive OS permissions before starting
+the service. Pair and grant permissions using the service account and its
+data directory. The Linux user unit runs with the user's existing permissions.
+See [INSTALLATION.md](INSTALLATION.md) for deployment details.

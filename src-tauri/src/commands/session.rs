@@ -32,6 +32,19 @@ struct HostBinding {
 }
 
 impl Session {
+    /// Identify active incoming desktop sessions for local notifications.
+    pub(crate) fn connected_hosts(&self) -> Result<Vec<String>> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(error)?
+            .list()?
+            .into_iter()
+            .filter(|session| session.status.host && session.status.phase == "connected")
+            .map(|session| session.id)
+            .collect())
+    }
+
     /// Apply registered shortcuts to the shared input hook.
     pub fn set_shortcuts(&self, shortcuts: Option<(SwitchShortcut, SwitchShortcut)>) -> Result<()> {
         let mut pool = self.0.lock().map_err(error)?;

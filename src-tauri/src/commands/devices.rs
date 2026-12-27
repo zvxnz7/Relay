@@ -10,7 +10,10 @@
 //! (`Lagged`), a `device-resync` event tells the UI to re-fetch the whole
 //! device list so it can never drift out of sync.
 
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use relay_agent::{AgentConfig, AgentRuntime};
 use relay_controller::{ControllerConfig, ControllerRuntime, DeviceCommand, DeviceView};
@@ -33,7 +36,115 @@ pub const DEVICE_RESYNC_EVENT: &str = "device-resync";
 pub struct DevicesState {
     runtime: Option<Arc<ControllerRuntime>>,
     startup_error: Option<String>,
-    host: Mutex<Option<AgentRuntime>>,
+    pub(crate) host: Mutex<HostState>,
+}
+
+/// Tracks an explicitly requested host and retries failed core tasks with a cap.
+#[derive(Default)]
+pub(crate) struct HostState {
+    runtime: Option<AgentRuntime>,
+    desired: Option<AgentConfig>,
+    error: Option<String>,
+    failures: u32,
+    retry_at: Option<Instant>,
+}
+
+impl HostState {
+    pub(crate) fn address(&self) -> Option<String> {
+        self.desired
+            .as_ref()
+            .map(|config| config.bind_addr.to_string())
+    }
+
+    pub(crate) fn running_address(&self) -> Option<String> {
+        self.runtime
+            .as_ref()
+            .filter(|runtime| runtime.is_running())
+            .map(|runtime| runtime.local_addr().to_string())
+    }
+
+    pub(crate) fn pending_ids(&self) -> Vec<String> {
+        self.runtime
+            .as_ref()
+            .filter(|runtime| runtime.is_running())
+            .map(|runtime| {
+                runtime
+                    .pairing_registry()
+                    .list()
+                    .into_iter()
+                    .filter(|request| {
+                        request.status == PairingStatus::AwaitingApproval
+                            && request.expires_at_ms >= relay_pairing::current_time_ms()
+                    })
+                    .map(|request| request.request_id)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn restore(&mut self, address: &str) -> Result<()> {
+        let config = match host_config(Some(address.to_owned())) {
+            Ok(config) => config,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return Err(error);
+            }
+        };
+        if self.desired.is_none() {
+            self.desired = Some(config);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn maintain(&mut self) {
+        let Some(config) = self.desired.clone() else {
+            return;
+        };
+        if self.runtime.as_ref().is_some_and(AgentRuntime::is_running)
+            || self.retry_at.is_some_and(|time| Instant::now() < time)
+        {
+            return;
+        }
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown().await;
+        }
+        match AgentRuntime::start(config).await {
+            Ok(runtime) => {
+                self.runtime = Some(runtime);
+                self.error = None;
+                self.failures = 0;
+                self.retry_at = None;
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                self.failures = self.failures.saturating_add(1);
+                let delay = 1u64 << self.failures.saturating_sub(1).min(6);
+                self.retry_at = Some(Instant::now() + Duration::from_secs(delay.min(60)));
+                tracing::warn!(%error, "host recovery failed");
+            }
+        }
+    }
+
+    pub(crate) async fn stop(&mut self) {
+        self.desired = None;
+        self.error = None;
+        self.failures = 0;
+        self.retry_at = None;
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown().await;
+        }
+    }
+}
+
+fn host_config(address: Option<String>) -> Result<AgentConfig> {
+    let mut config = AgentConfig::default();
+    if let Some(address) = address {
+        config.bind_addr = address.parse().map_err(controller_error)?;
+        if config.bind_addr.port() == 0 {
+            return Err(controller_error("The host port must be nonzero"));
+        }
+    }
+    Ok(config)
 }
 
 impl DevicesState {
@@ -64,7 +175,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                 DevicesState {
                     runtime: Some(runtime),
                     startup_error: None,
-                    host: Mutex::new(None),
+                    host: Mutex::new(HostState::default()),
                 }
             }
             Err(error) => {
@@ -72,7 +183,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                 DevicesState {
                     runtime: None,
                     startup_error: Some(error.to_string()),
-                    host: Mutex::new(None),
+                    host: Mutex::new(HostState::default()),
                 }
             }
         };
@@ -192,6 +303,7 @@ pub struct HostStatus {
     discovery_error: Option<String>,
     controller_id: Option<String>,
     controller_discovery_error: Option<String>,
+    host_error: Option<String>,
     pending: Vec<PendingView>,
     trusted: Vec<TrustedView>,
 }
@@ -221,9 +333,12 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
     let directory = default_data_dir(DataRole::Agent);
     let identity = DeviceIdentity::load_or_create(&directory).map_err(controller_error)?;
     let store = TrustStore::open(TrustStore::in_directory(&directory)).map_err(controller_error)?;
-    let (active, address, discovery_error, pending) = if let Some(host) = host.as_ref() {
-        host.pairing_registry().poll().map_err(controller_error)?;
-        let pending = host
+    let (active, address, discovery_error, pending) = if let Some(runtime) = host.runtime.as_ref() {
+        runtime
+            .pairing_registry()
+            .poll()
+            .map_err(controller_error)?;
+        let pending = runtime
             .pairing_registry()
             .list()
             .into_iter()
@@ -240,9 +355,9 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
             })
             .collect();
         (
-            true,
-            Some(host.local_addr().to_string()),
-            host.discovery_error().map(str::to_owned),
+            runtime.is_running(),
+            Some(runtime.local_addr().to_string()),
+            runtime.discovery_error().map(str::to_owned),
             pending,
         )
     } else {
@@ -261,6 +376,7 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
             .runtime
             .as_ref()
             .and_then(|runtime| runtime.discovery_error().map(str::to_owned)),
+        host_error: host.error.clone(),
         pending,
         trusted: store
             .list()
@@ -278,34 +394,35 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
 #[tauri::command]
 pub async fn host_start(
     state: tauri::State<'_, DevicesState>,
+    background: tauri::State<'_, super::background::Background>,
     address: Option<String>,
 ) -> Result<()> {
     let mut host = state.host.lock().await;
-    if host.is_some() {
+    if host.runtime.as_ref().is_some_and(AgentRuntime::is_running) {
         return Err(controller_error("The host is already running"));
     }
-    let mut config = AgentConfig::default();
-    if let Some(address) = address {
-        config.bind_addr = address.parse().map_err(controller_error)?;
-        if config.bind_addr.port() == 0 {
-            return Err(controller_error("The host port must be nonzero"));
-        }
+    let config = host_config(address)?;
+    host.stop().await;
+    let runtime = AgentRuntime::start(config.clone())
+        .await
+        .map_err(controller_error)?;
+    host.runtime = Some(runtime);
+    host.desired = Some(config);
+    if let Err(error) = background.remember_host(host.address()) {
+        host.stop().await;
+        return Err(error);
     }
-    *host = Some(
-        AgentRuntime::start(config)
-            .await
-            .map_err(controller_error)?,
-    );
     Ok(())
 }
 
 #[tauri::command]
-pub async fn host_stop(state: tauri::State<'_, DevicesState>) -> Result<()> {
+pub async fn host_stop(
+    state: tauri::State<'_, DevicesState>,
+    background: tauri::State<'_, super::background::Background>,
+) -> Result<()> {
     let mut host = state.host.lock().await;
-    if let Some(runtime) = host.take() {
-        runtime.shutdown().await;
-    }
-    Ok(())
+    host.stop().await;
+    background.remember_host(None)
 }
 
 /// The user must compare the displayed code on both machines before approval.
@@ -317,6 +434,7 @@ pub async fn host_pair_respond(
 ) -> Result<()> {
     let host = state.host.lock().await;
     let runtime = host
+        .runtime
         .as_ref()
         .ok_or_else(|| controller_error("Start the host first"))?;
     let status = if approve {
@@ -334,7 +452,7 @@ pub async fn host_pair_respond(
 #[tauri::command]
 pub async fn host_revoke(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
     let host = state.host.lock().await;
-    if let Some(runtime) = host.as_ref() {
+    if let Some(runtime) = host.runtime.as_ref() {
         runtime
             .trust_store()
             .remove(&device_id)
@@ -358,11 +476,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn host_addresses_require_a_nonzero_port() {
+        assert!(host_config(Some("127.0.0.1:0".into())).is_err());
+        assert!(host_config(Some("not-an-address".into())).is_err());
+        assert_eq!(
+            host_config(Some("127.0.0.1:51820".into()))
+                .unwrap()
+                .bind_addr
+                .port(),
+            51820
+        );
+        let mut host = HostState::default();
+        assert!(host.restore("invalid").is_err());
+        assert!(host.error.is_some());
+        assert!(host.address().is_none());
+    }
+
+    #[tokio::test]
+    async fn failed_host_recovery_is_bounded_and_can_be_cancelled() {
+        let directory = tempfile::tempdir().unwrap();
+        let occupied = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut host = HostState {
+            desired: Some(AgentConfig {
+                data_dir: directory.path().to_owned(),
+                bind_addr: occupied.local_addr().unwrap(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        host.maintain().await;
+        assert!(host.error.is_some());
+        assert_eq!(host.failures, 1);
+        assert!(host.retry_at.is_some());
+        host.maintain().await;
+        assert_eq!(host.failures, 1);
+        host.stop().await;
+        assert!(host.address().is_none());
+        assert!(host.error.is_none());
+    }
+
+    #[test]
     fn commands_without_a_runtime_report_the_startup_error() {
         let state = DevicesState {
             runtime: None,
             startup_error: Some("identity: boom".into()),
-            host: Mutex::new(None),
+            host: Mutex::new(HostState::default()),
         };
 
         let error = send(&state, "abc123", DeviceCommand::Pair).expect_err("no runtime");
@@ -380,7 +538,7 @@ mod tests {
         let state = DevicesState {
             runtime: None,
             startup_error: None,
-            host: Mutex::new(None),
+            host: Mutex::new(HostState::default()),
         };
 
         let Err(error) = state.runtime() else {

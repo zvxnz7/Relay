@@ -1,7 +1,6 @@
 //! Relay application entry point.
 //!
-//! The binary target (`main.rs`) delegates to [`run`] so the same
-//! application can also be embedded on mobile platforms (Tauri convention).
+//! The desktop binary delegates to [`run`].
 
 mod commands;
 mod error;
@@ -9,17 +8,27 @@ mod error;
 pub use error::{AppError, Result};
 
 /// Builds and runs the Relay desktop application.
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            commands::background::show_window(app);
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--relay-login")
+                .build(),
+        )
+        .plugin(tauri_plugin_notification::init())
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
         .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
             commands::devices::setup(app)?;
+            commands::background::setup(app)?;
             commands::shortcuts::setup(app);
             Ok(())
         })
+        .on_window_event(commands::background::window_event)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::session::sessions_list,
@@ -59,10 +68,17 @@ pub fn run() {
             commands::devices::host_stop,
             commands::devices::host_pair_respond,
             commands::devices::host_revoke,
+            commands::background::background_get,
+            commands::background::background_set,
         ]);
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running Relay");
+        .build(tauri::generate_context!())
+        .expect("error building Relay")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                commands::background::shutdown(app);
+            }
+        });
 }

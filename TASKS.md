@@ -68,6 +68,19 @@ it being `ready` or explicitly approved.
 - [blocked] Validate GPU counters on physical supported hardware and actual
   power transitions. No physical power actions have been authorized.
 
+## Task 009 — Background operation and installation
+
+- [done] Opt-in login startup, tray controls, notifications and bounded host
+  recovery. Restore only the pairing listener after application restart.
+- [done] Restricted Windows service host and Linux user and system unit sources.
+  Boot services permit only explicitly granted read-only metrics.
+- [done] Agent package scripts, versioned packaging and installation guide.
+- [blocked] Validate actual login startup, Windows service registration and
+  clean installer upgrades on dedicated machines. No services were installed
+  or standalone packages built in this milestone.
+- [blocked] Verify reboot recovery on dedicated hardware. Interactive desktop
+  sharing requires explicit selection after login.
+
 ## M1 — Discovery & pairing
 
 - [done] mDNS discovery with direct IP fallback and a QUIC/TLS control channel.

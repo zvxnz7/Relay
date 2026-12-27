@@ -5,6 +5,7 @@
 //! paths; they return `AppError` instead.
 
 pub mod app;
+pub mod background;
 pub mod devices;
 pub mod management;
 pub mod native;

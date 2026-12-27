@@ -283,6 +283,19 @@ export function DevicesPage() {
                     {host.data.discoveryError}
                   </p>
                 )}
+                {host.data.hostError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Host recovery failed and will retry. {host.data.hostError}
+                  </p>
+                )}
+                {host.data.hostError && (
+                  <Button
+                    variant="outline"
+                    onClick={() => void host.run(stopHost)}
+                  >
+                    Cancel host recovery
+                  </Button>
+                )}
                 {host.data.active ? (
                   <Button
                     variant="outline"

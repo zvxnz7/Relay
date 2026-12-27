@@ -71,6 +71,10 @@ The provided Linux packages target Ubuntu 24.04 amd64. On Ubuntu, build the desk
 from `target/release/bundle/deb/` with `sudo apt install ./PACKAGE.deb`.
 Packages do not start a service or change firewall settings.
 
+Optional login startup, tray operation, and separately installed headless
+services are described in [Installation and background operation](docs/INSTALLATION.md).
+Background operation is disabled by default.
+
 To package the foreground Linux agent, run
 `cargo build --locked --release -p relay-agent --features desktop`, followed
 by `sh scripts/package-agent-deb.sh target/release/relay-agent target/release/bundle/deb`.

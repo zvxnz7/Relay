@@ -3,6 +3,8 @@
 
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod headless;
+#[cfg(windows)]
+mod windows_service_host;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -42,6 +44,8 @@ struct Cli {
 enum Command {
     /// Run the agent (the default when no subcommand is given).
     Run,
+    /// Run the restricted, non-interactive service host.
+    Service,
     /// Share a selected monitor with a single explicitly authorized peer.
     #[cfg(feature = "desktop")]
     Share(ShareOptions),
@@ -160,6 +164,22 @@ enum TrustCommand {
 
 fn main() {
     let mut cli = Cli::parse();
+    if matches!(&cli.command, Some(Command::Service))
+        && cli.data_dir.as_ref().is_none_or(|path| !path.is_absolute())
+    {
+        eprintln!("Service mode requires an absolute --data-dir");
+        std::process::exit(2);
+    }
+    #[cfg(windows)]
+    if matches!(&cli.command, Some(Command::Service)) {
+        let result =
+            windows_service_host::dispatch(cli.bind, cli.data_dir.clone(), cli.name.clone());
+        if let Err(error) = result {
+            eprintln!("Windows service failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     if let Some(Command::Headless(options)) = &cli.command {
         if let Err(e) = headless::launch(
@@ -213,16 +233,27 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
             match AgentRuntime::start(config).await {
                 Ok(agent) => {
                     println!("Listening on {}. Press Ctrl+C to stop.", agent.local_addr());
-                    let stop = tokio::signal::ctrl_c().await;
-                    agent.shutdown().await;
-                    if let Err(error) = stop {
-                        eprintln!("signal error: {error}");
-                        return 1;
-                    }
-                    0
+                    supervise(agent).await
                 }
                 Err(error) => {
                     eprintln!("relay agent failed to start: {error}");
+                    1
+                }
+            }
+        }
+        Some(Command::Service) => {
+            let config = AgentConfig {
+                data_dir,
+                bind_addr: cli
+                    .bind
+                    .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT))),
+                display_name: cli.name,
+                pairing: PairingRegistryConfig::default(),
+            };
+            match AgentRuntime::start_restricted(config).await {
+                Ok(agent) => supervise(agent).await,
+                Err(error) => {
+                    eprintln!("Restricted service failed to start: {error}");
                     1
                 }
             }
@@ -233,6 +264,35 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         #[cfg(feature = "desktop")]
         Some(Command::Libraries { command }) => library_command(command, data_dir),
     }
+}
+
+async fn supervise(agent: AgentRuntime) -> i32 {
+    let result = tokio::select! {
+        signal = shutdown_signal() => signal.map_err(|error| error.to_string()),
+        _ = agent.wait_for_failure() => Err("A core agent task stopped unexpectedly".into()),
+    };
+    agent.shutdown().await;
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Agent stopped with an error: {error}");
+            1
+        }
+    }
+}
+
+async fn shutdown_signal() -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await
 }
 
 fn management_command(command: ManagementCommand, directory: &std::path::Path) -> i32 {

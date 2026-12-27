@@ -10,6 +10,7 @@ import { Info } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
 import { ThemePicker } from "@/components/theme-picker";
+import { BackgroundPanel } from "@/components/background-panel";
 import {
   Card,
   CardContent,
@@ -154,6 +155,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
+        <BackgroundPanel />
         <NativeCheck />
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
           <Info className="size-3.5" aria-hidden />

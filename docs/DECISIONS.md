@@ -434,3 +434,27 @@ respective milestones.
 
 **Rationale** - The project does not include a macOS desktop port. An iOS
 controller still needs Apple's supported build toolchain.
+
+## D034 - Separate interactive hosting from boot services
+
+**Status** - Accepted for Task 009 (2026-12-27)
+
+**Decision** - Make login startup and tray operation opt-in. Restore only the
+pairing listener. Run boot services under dedicated low-privilege accounts
+with read-only metrics grants. Keep desktop capture and input in the
+interactive user session.
+
+**Rationale** - A boot service cannot safely control the logged-in Windows
+desktop from Session 0. Explicit sharing avoids silently exposing a new
+graphical session after restart.
+
+## D035 - Keep package updates explicit
+
+**Status** - Accepted for Task 009 (2026-12-27)
+
+**Decision** - Use the workspace version for desktop and agent packages.
+Keep upgrades manual until an authenticated update channel and signing keys
+are available. Preserve identity and trust data across uninstall.
+
+**Rationale** - An unsigned automatic updater would introduce a privileged
+code delivery path. Package scripts do not install or enable services.

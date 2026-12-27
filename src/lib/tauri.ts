@@ -103,6 +103,7 @@ export interface HostStatus {
   discoveryError: string | null;
   controllerId: string | null;
   controllerDiscoveryError: string | null;
+  hostError?: string | null;
   pending: {
     requestId: string;
     controllerId: string;

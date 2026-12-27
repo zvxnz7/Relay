@@ -106,47 +106,47 @@ Make Relay suitable for everyday use without manually launching development proc
 
 ## Startup and background operation
 
-- [ ] Optional automatic application launch at user login.
-- [ ] Optional launch minimized to the system tray.
-- [ ] Optional remote agent startup at system boot.
-- [ ] Keep remote agent running when the application closes.
-- [ ] Automatic agent recovery after crashes.
-- [ ] Automatic reconnection after network interruptions.
-- [ ] Reconnection after remote computer restart.
-- [ ] Graceful shutdown and resource cleanup.
-- [ ] Persistent device preferences and permissions.
+- [ ] Optional automatic application launch at user login. Registration is implemented, login testing remains.
+- [x] Optional launch minimized to the system tray.
+- [ ] Optional remote agent startup at system boot. Service definitions exist, live boot testing remains.
+- [x] Keep the pairing host running when the application window closes.
+- [x] Automatic recovery of failed host tasks with bounded backoff.
+- [x] Automatic reconnection after network interruptions.
+- [ ] Reconnection after remote computer restart. Pairing listeners can restore, desktop sharing requires a new explicit selection.
+- [x] Graceful shutdown and resource cleanup.
+- [x] Persistent device preferences and permissions.
 
 ## Platform integration
 
-- [ ] Windows startup registration.
-- [ ] Windows background service architecture.
-- [ ] Correct handling of Windows Session 0 isolation.
-- [ ] Linux systemd integration.
-- [ ] Linux desktop autostart.
-- [ ] Separation of privileged services from interactive desktop processes.
+- [ ] Windows startup registration. Login registration is implemented, live login testing remains.
+- [x] Windows background service architecture.
+- [x] Correct handling of Windows Session 0 isolation.
+- [x] Linux systemd integration. Unit syntax and isolated service operation were tested.
+- [ ] Linux desktop autostart. Registration is implemented, live login testing remains.
+- [x] Separation of privileged services from interactive desktop processes.
 - [ ] Pre-login agent availability where supported.
-- [ ] Secure handling of graphical login sessions.
+- [x] Secure handling of graphical login sessions.
 
 ## Installers
 
 - [ ] Windows desktop application installer.
-- [ ] Windows agent-only installation option.
+- [ ] Windows agent-only installation option. Installer source exists, installation remains untested.
 - [ ] Linux application packages.
-- [ ] Linux headless agent installation option.
+- [x] Linux headless agent installation option.
 - [ ] Clean installation and uninstallation.
 - [ ] Dependency packaging.
-- [ ] Version management.
-- [ ] Update architecture.
-- [ ] Clear installation documentation.
+- [x] Version management.
+- [x] Update architecture. Upgrades remain manual until a signed update channel exists.
+- [x] Clear installation documentation.
 
 ## User experience
 
-- [ ] System tray menu.
-- [ ] Connection status indicators.
-- [ ] Background operation settings.
-- [ ] Startup configuration settings.
-- [ ] Agent status and troubleshooting.
-- [ ] Notifications for incoming sessions.
+- [x] System tray menu.
+- [x] Connection status indicators.
+- [x] Background operation settings.
+- [x] Startup configuration settings.
+- [x] Agent status and troubleshooting.
+- [x] Notifications for incoming sessions.
 
 Acceptance criterion: Relay can be installed normally, configured to start automatically and remain remotely available without requiring development tools or manually started terminals.
 

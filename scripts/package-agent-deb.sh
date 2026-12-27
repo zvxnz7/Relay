@@ -37,7 +37,15 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 pkg="$stage/debian/relay-agent"
-mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin" "$pkg/usr/share/doc/relay-agent"
+mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin" "$pkg/usr/share/doc/relay-agent" \
+    "$pkg/usr/lib/systemd/user" "$pkg/usr/lib/systemd/system"
+script_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+install -m 0644 "$script_root/packaging/systemd/relay-agent-user.service" \
+    "$pkg/usr/lib/systemd/user/relay-agent.service"
+install -m 0644 "$script_root/packaging/systemd/relay-agent.service" \
+    "$pkg/usr/lib/systemd/system/relay-agent.service"
+install -m 0644 "$script_root/packaging/systemd/relay-agent.sysusers" \
+    "$pkg/usr/share/doc/relay-agent/relay-agent.sysusers"
 cat > "$stage/debian/control" <<'EOF'
 Source: relay-agent
 Section: net
@@ -61,7 +69,9 @@ Relay agent
 Run relay-agent --help for foreground pairing and management commands.
 For a private terminal on a screenless host, run relay-agent headless --help.
 Pair and approve the controller on the host before enabling remote access.
-The package installs no background service and changes no firewall rules.
+The package provides disabled systemd user and restricted system units.
+See the Relay installation documentation before enabling either unit.
+The package does not enable services or change firewall rules.
 EOF
 cat > "$pkg/DEBIAN/control" <<EOF
 Package: relay-agent

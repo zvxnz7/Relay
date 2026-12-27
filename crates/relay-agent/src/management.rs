@@ -934,6 +934,57 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn restricted_service_denies_operations_even_with_local_grants() -> Result<()> {
+        let host_dir = tempfile::tempdir()?;
+        let client_dir = tempfile::tempdir()?;
+        let host_id = DeviceIdentity::load_or_create(host_dir.path())?;
+        let client_id = DeviceIdentity::load_or_create(client_dir.path())?;
+        let host_trust = TrustStore::open(TrustStore::in_directory(host_dir.path()))?;
+        let client_trust = TrustStore::open(TrustStore::in_directory(client_dir.path()))?;
+        pair(&host_trust, &client_id)?;
+        pair(&client_trust, &host_id)?;
+        GrantStore::new(host_dir.path()).set(
+            &host_trust,
+            client_id.device_id(),
+            Grants {
+                metrics: true,
+                processes: true,
+                power: true,
+                ..Default::default()
+            },
+        )?;
+        let host = AgentRuntime::start_restricted(AgentConfig {
+            data_dir: host_dir.path().to_owned(),
+            bind_addr: "127.0.0.1:0".parse()?,
+            ..Default::default()
+        })
+        .await?;
+        let address = host.local_addr();
+        let metrics = request(
+            client_dir.path(),
+            host_id.device_id(),
+            address,
+            Request::Metrics,
+        )
+        .await?;
+        assert!(matches!(metrics, Response::Metrics { .. }));
+        for request_kind in [Request::Processes, Request::PowerCapabilities] {
+            let response = request(
+                client_dir.path(),
+                host_id.device_id(),
+                address,
+                request_kind,
+            )
+            .await?;
+            assert!(
+                matches!(response, Response::Error { message } if message.contains("non-interactive"))
+            );
+        }
+        host.shutdown().await;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn paired_host_enforces_grants_for_metrics_and_shell() -> Result<()> {
         let host_dir = tempfile::tempdir()?;
         let client_dir = tempfile::tempdir()?;

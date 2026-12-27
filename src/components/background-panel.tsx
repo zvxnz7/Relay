@@ -1,0 +1,152 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Switch } from "@/components/ui/switch";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { errorMessage } from "@/lib/tauri";
+
+interface BackgroundOptions {
+  launchAtLogin: boolean;
+  keepRunning: boolean;
+  startInTray: boolean;
+}
+
+interface BackgroundStatus extends BackgroundOptions {
+  trayAvailable: boolean;
+  settingsError: string | null;
+}
+
+export function BackgroundPanel() {
+  const [status, setStatus] = useState<BackgroundStatus>();
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    invoke<BackgroundStatus>("background_get").then(
+      (value) => {
+        if (active) setStatus(value);
+      },
+      (error: unknown) => {
+        if (active) setFailure(errorMessage(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function update(changes: Partial<BackgroundOptions>) {
+    if (!status || busy) return;
+    const options: BackgroundOptions = {
+      launchAtLogin: status.launchAtLogin,
+      keepRunning: status.keepRunning,
+      startInTray: status.startInTray,
+      ...changes,
+    };
+    if (!options.launchAtLogin || !options.keepRunning)
+      options.startInTray = false;
+    setBusy(true);
+    setFailure("");
+    try {
+      setStatus(await invoke<BackgroundStatus>("background_set", { options }));
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Startup and background</CardTitle>
+        <CardDescription>
+          Choose when Relay starts and whether hosting continues after closing
+          the window.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!status && !failure && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading startup settings…
+          </p>
+        )}
+        {status && (
+          <>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Launch at login</p>
+                <p className="text-xs text-muted-foreground">
+                  Register Relay for this user’s desktop session.
+                </p>
+              </div>
+              <Switch
+                aria-label="Launch at login"
+                checked={status.launchAtLogin}
+                disabled={busy}
+                onCheckedChange={(launchAtLogin) =>
+                  void update({ launchAtLogin })
+                }
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Keep running in the tray</p>
+                <p className="text-xs text-muted-foreground">
+                  Closing the window keeps the host available. Quit from the
+                  tray to stop hosting.
+                </p>
+              </div>
+              <Switch
+                aria-label="Keep running in the tray"
+                checked={status.keepRunning}
+                disabled={busy || !status.trayAvailable}
+                onCheckedChange={(keepRunning) => void update({ keepRunning })}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Start in the tray</p>
+                <p className="text-xs text-muted-foreground">
+                  Hide the window when Relay launches at login.
+                </p>
+              </div>
+              <Switch
+                aria-label="Start in the tray"
+                checked={status.startInTray}
+                disabled={
+                  busy ||
+                  !status.trayAvailable ||
+                  !status.launchAtLogin ||
+                  !status.keepRunning
+                }
+                onCheckedChange={(startInTray) => void update({ startInTray })}
+              />
+            </div>
+            {!status.trayAvailable && (
+              <p className="text-xs text-muted-foreground">
+                The system tray is unavailable on this desktop.
+              </p>
+            )}
+            {status.settingsError && (
+              <p role="alert" className="text-sm text-destructive">
+                {status.settingsError}
+              </p>
+            )}
+          </>
+        )}
+        {failure && (
+          <p role="alert" className="text-sm text-destructive">
+            {failure}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

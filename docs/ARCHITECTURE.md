@@ -105,11 +105,14 @@ user-configured address. Relay does not elevate privileges.
 
 ## Distribution
 
-The Windows NSIS installer and Ubuntu desktop Debian package are built
-with Tauri. A separate script packages the foreground Linux agent with
-its runtime dependencies. Neither package installs a background service
-or changes firewall rules. Platform limitations and scope
-are recorded in [PLATFORMS.md](PLATFORMS.md).
+Tauri provides desktop packaging. Separate scripts package the Windows and
+Linux agents. The Linux package includes disabled user and system systemd
+units. Windows provides a restricted Service Control Manager host, with
+registration left to an administrator. The desktop supports opt-in login
+startup and tray operation. Only the pairing host is restored automatically.
+Interactive screen sharing requires explicit selection in the logged-in
+session. No package changes firewall rules. See [INSTALLATION.md](INSTALLATION.md)
+and [PLATFORMS.md](PLATFORMS.md) for deployment and platform limitations.
 
 ## Quality checks
 

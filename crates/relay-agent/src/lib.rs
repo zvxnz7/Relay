@@ -111,6 +111,7 @@ struct SessionContext {
     terminal_permits: Arc<tokio::sync::Semaphore>,
     monitor: monitoring::Monitor,
     power_schedule: power_schedule::PowerScheduler,
+    restricted_service: bool,
 }
 
 impl SessionContext {
@@ -148,6 +149,20 @@ impl AgentRuntime {
     /// Propagates identity, trust store, registry, transport and discovery
     /// failures.
     pub async fn start(config: AgentConfig) -> Result<Self, AgentError> {
+        Self::start_with_policy(config, false).await
+    }
+
+    /// Start a non-interactive service that exposes read-only system monitoring.
+    /// Desktop input, shells, power actions and service control remain disabled
+    /// even if a local grant would otherwise allow them.
+    pub async fn start_restricted(config: AgentConfig) -> Result<Self, AgentError> {
+        Self::start_with_policy(config, true).await
+    }
+
+    async fn start_with_policy(
+        config: AgentConfig,
+        restricted_service: bool,
+    ) -> Result<Self, AgentError> {
         let identity = Arc::new(DeviceIdentity::load_or_create(&config.data_dir)?);
         let trust = Arc::new(TrustStore::open(TrustStore::in_directory(
             &config.data_dir,
@@ -200,6 +215,7 @@ impl AgentRuntime {
             terminal_permits: Arc::new(tokio::sync::Semaphore::new(8)),
             monitor: monitoring::Monitor::default(),
             power_schedule: power_schedule::PowerScheduler::default(),
+            restricted_service,
         };
 
         let tasks = vec![
@@ -242,6 +258,23 @@ impl AgentRuntime {
     #[must_use]
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// Whether the agent's core tasks are still running.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.tasks.iter().all(|task| !task.is_finished())
+    }
+
+    /// Wait until a core task exits unexpectedly.
+    pub async fn wait_for_failure(&self) {
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            if !self.is_running() {
+                return;
+            }
+        }
     }
 
     /// Direct connections remain available if mDNS advertising fails.
@@ -440,6 +473,15 @@ async fn trusted_session(
                         session.close("management requires a new connection");
                         break;
                     }
+                    if context.restricted_service && !service_allows(&request) {
+                        let _ = session.send(&Message::ManagementResponse {
+                            response: relay_protocol::management::Response::Error {
+                                message: "This operation is unavailable in the non-interactive service".into(),
+                            },
+                        }).await;
+                        let _ = tokio::time::timeout(Duration::from_secs(5), session.connection().closed()).await;
+                        break;
+                    }
                     if let Err(error) = management::serve(
                         session, request, &context.data_dir, &controller.device_id,
                         Arc::clone(&context.trust), context.shutdown.clone(),
@@ -489,6 +531,11 @@ async fn trusted_session(
         }
     }
     Ok(())
+}
+
+fn service_allows(request: &relay_protocol::management::Request) -> bool {
+    use relay_protocol::management::Request;
+    matches!(request, Request::Metrics | Request::Monitor)
 }
 
 /// Drives the pairing flow for an untrusted (or re-pairing) controller.
@@ -711,6 +758,37 @@ async fn wait_for_pairing_request(
                     .await;
                 return Ok(None);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod service_policy_tests {
+    use super::*;
+    use relay_protocol::management::{PowerAction, Request, TerminalShell};
+
+    #[test]
+    fn service_never_allows_interactive_or_disruptive_operations() {
+        assert!(service_allows(&Request::Metrics));
+        assert!(service_allows(&Request::Monitor));
+        for request in [
+            Request::Terminal,
+            Request::InteractiveTerminal {
+                shell: TerminalShell::Default,
+                rows: 24,
+                cols: 80,
+            },
+            Request::Power {
+                action: PowerAction::Shutdown,
+            },
+            Request::Processes,
+            Request::TerminateProcess {
+                pid: 42,
+                started: "1".into(),
+            },
+            Request::PowerCapabilities,
+        ] {
+            assert!(!service_allows(&request));
         }
     }
 }

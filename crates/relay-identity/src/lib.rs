@@ -481,12 +481,15 @@ impl DataRole {
 
 /// Returns the default Relay data directory for `role`.
 ///
-/// Uses the platform configuration directory (`%APPDATA%\Relay\<role>` on
-/// Windows, `~/.config/Relay/<role>` on Linux) and falls back to a temporary
-/// directory when the configuration directory is unknown.
+/// An absolute `RELAY_DATA_DIR` overrides the base directory for isolated
+/// deployments and tests. Otherwise use the platform configuration directory.
+/// Each role has a separate subdirectory.
 #[must_use]
 pub fn default_data_dir(role: DataRole) -> PathBuf {
-    dirs::config_dir()
+    std::env::var_os("RELAY_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(dirs::config_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("Relay")
         .join(role.segment())

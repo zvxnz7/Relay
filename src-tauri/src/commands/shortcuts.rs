@@ -38,6 +38,10 @@ fn error(message: impl ToString) -> AppError {
     AppError::Controller(message.to_string())
 }
 
+fn disabled_by_environment() -> bool {
+    std::env::var_os("RELAY_DISABLE_GLOBAL_SHORTCUTS").is_some()
+}
+
 fn path() -> PathBuf {
     default_data_dir(DataRole::Controller).join("shortcuts.json")
 }
@@ -121,7 +125,9 @@ pub fn setup(app: &mut tauri::App) {
         Ok(bindings) => (bindings, None),
         Err(e) => (Bindings::default(), Some(e.to_string())),
     };
-    let result = if let Some(message) = load_error {
+    let result = if disabled_by_environment() {
+        Err(error("Global shortcuts are disabled by the environment"))
+    } else if let Some(message) = load_error {
         Err(error(message))
     } else if !cfg!(windows) {
         Ok(())
@@ -133,8 +139,8 @@ pub fn setup(app: &mut tauri::App) {
     };
     let status = ShortcutStatus {
         bindings,
-        supported: cfg!(windows),
-        registered: cfg!(windows) && result.is_ok(),
+        supported: cfg!(windows) && !disabled_by_environment(),
+        registered: cfg!(windows) && !disabled_by_environment() && result.is_ok(),
         error: result.err().map(|e| e.to_string()),
     };
     app.manage(Shortcuts(Mutex::new(status)));
@@ -152,6 +158,9 @@ pub async fn shortcuts_set(
     state: State<'_, Shortcuts>,
     bindings: Bindings,
 ) -> Result<ShortcutStatus> {
+    if disabled_by_environment() {
+        return Err(error("Global shortcuts are disabled by the environment"));
+    }
     if !cfg!(windows) {
         return Err(error(
             "Monitor input switching requires a Windows controller",
