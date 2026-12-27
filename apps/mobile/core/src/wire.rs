@@ -165,6 +165,47 @@ pub async fn frame(stream: &mut quinn::RecvStream) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Bytes captured from the Task 015 desktop host's v8 Offer and Control types.
+    /// Keeping host-generated fixtures here catches accidental bincode layout changes.
+    #[test]
+    fn host_v8_wire_fixtures_remain_compatible() {
+        const HOST_OFFER: &[u8] = &[
+            8, 1, 1, 0, 0, 0, 0, 0, 0, 251, 0, 5, 251, 208, 2, 4, 116, 101, 115, 116, 1,
+        ];
+        const HOST_KEY_DOWN: &[u8] = &[1, 1, 2, 0, 4, 0];
+        let offer: Offer = bincode::options()
+            .reject_trailing_bytes()
+            .deserialize(HOST_OFFER)
+            .unwrap();
+        assert_eq!(offer.version, VERSION);
+        assert!(offer.host && offer.control);
+        assert_eq!(
+            (offer.width, offer.height, offer.decode_codecs),
+            (1280, 720, H264_CAP)
+        );
+        assert_eq!(offer.display, "test");
+        assert_eq!(bincode::options().serialize(&offer).unwrap(), HOST_OFFER);
+        let event = Control::Event(InputEvent {
+            sequence: 1,
+            timestamp_us: 2,
+            kind: InputKind::Key {
+                key: 4,
+                state: State::Down,
+            },
+        });
+        assert_eq!(bincode::options().serialize(&event).unwrap(), HOST_KEY_DOWN);
+        // A v9 gamepad extension must never be accepted as a v8 offer.
+        let mut extended = HOST_OFFER.to_vec();
+        extended[0] = 9;
+        extended.push(1);
+        assert!(
+            bincode::options()
+                .reject_trailing_bytes()
+                .deserialize::<Offer>(&extended)
+                .is_err()
+        );
+    }
+
     #[test]
     fn input_limits_and_wire_discriminants() {
         assert!(
