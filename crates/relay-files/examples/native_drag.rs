@@ -32,21 +32,19 @@ fn run(file: PathBuf) -> Result<(), Box<dyn Error>> {
         let button = gtk::Button::with_label("Drag the synthetic sample file");
         let file = file.clone();
         button.connect_button_press_event(move |button, event| {
-            if event.button() == Some(1) {
-                if let Some(window) = button
+            if event.button() == 1
+                && let Some(window) = button
                     .toplevel()
                     .and_then(|widget| widget.downcast::<gtk::ApplicationWindow>().ok())
-                {
-                    if let Err(error) = drag::start_drag(
-                        &window,
-                        drag::DragItem::Files(vec![file.clone()]),
-                        preview(),
-                        |result, _| eprintln!("Drag ended with {result:?}"),
-                        Default::default(),
-                    ) {
-                        eprintln!("Could not start drag: {error}");
-                    }
-                }
+                && let Err(error) = drag::start_drag(
+                    &window,
+                    drag::DragItem::Files(vec![file.clone()]),
+                    preview(),
+                    |result, _| eprintln!("Drag ended with {result:?}"),
+                    Default::default(),
+                )
+            {
+                eprintln!("Could not start drag: {error}");
             }
             gtk::glib::Propagation::Proceed
         });
