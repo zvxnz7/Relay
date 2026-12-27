@@ -1,29 +1,37 @@
 use super::*;
 use relay_media::{
-    CodecConfig, Decoder, DecoderBackend, EncodedFrame, Encoder, EncoderChoice, EncoderConfig,
-    MediaTime, Size,
+    AdvancedEncoder, CodecConfig, Decoder, DecoderBackend, EncodedFrame, Encoder, EncoderChoice,
+    EncoderConfig, MediaTime, Size, VideoCodec,
 };
 use relay_render::{NativeRenderer, RenderConfig, WindowMode};
 use tokio::time::{MissedTickBehavior, interval};
 const MAX_PACKET: usize = 16 * 1024 * 1024;
-const FRAME: Duration = Duration::from_micros(16667);
 const ZERO: Duration = Duration::ZERO;
 
 pub(super) fn coded(size: Size) -> Result<Size> {
     Ok(Size::new(size.width & !1, size.height & !1)?)
 }
 
-pub(super) async fn write_frame(tx: &mut quinn::SendStream, frame: &EncodedFrame) -> Result<()> {
+pub(super) async fn write_frame(
+    tx: &mut quinn::SendStream,
+    codec: VideoCodec,
+    frame: &EncodedFrame,
+) -> Result<()> {
     let params = frame
         .config
         .as_ref()
         .map_or(&[][..], |c| c.parameter_sets.as_ref());
-    if frame.data.len() > MAX_PACKET || params.len() > 65536 {
-        return Err("Encoded frame too large".into());
+    if frame.data.is_empty()
+        || frame.data.len() > MAX_PACKET
+        || params.len() > 65536
+        || frame.keyframe == params.is_empty()
+    {
+        return Err("Invalid encoded frame".into());
     }
     send(
         tx,
         &(
+            codec.wire_id(),
             frame.sequence,
             frame.timestamp.0,
             frame.keyframe,
@@ -37,8 +45,13 @@ pub(super) async fn write_frame(tx: &mut quinn::SendStream, frame: &EncodedFrame
     tx.write_all(&frame.data).await?;
     Ok(())
 }
-pub(super) async fn read_frame(rx: &mut quinn::RecvStream, size: Size) -> Result<EncodedFrame> {
-    let (sequence, t, keyframe, plen, len): (u64, u64, bool, u32, u32) = recv(rx, 64).await?;
+pub(super) async fn read_frame(
+    rx: &mut quinn::RecvStream,
+    size: Size,
+) -> Result<(VideoCodec, EncodedFrame)> {
+    let (codec, sequence, t, keyframe, plen, len): (u8, u64, u64, bool, u32, u32) =
+        recv(rx, 64).await?;
+    let codec = VideoCodec::from_wire(codec).ok_or("Unknown video codec")?;
     if len == 0 || len as usize > MAX_PACKET || plen > 65536 || keyframe != (plen > 0) {
         return Err("Invalid video header".into());
     }
@@ -46,75 +59,161 @@ pub(super) async fn read_frame(rx: &mut quinn::RecvStream, size: Size) -> Result
     let mut data = vec![0; len as usize];
     rx.read_exact(&mut params).await?;
     rx.read_exact(&mut data).await?;
-    Ok(EncodedFrame {
-        sequence,
-        timestamp: MediaTime(t),
-        decode_timestamp: MediaTime(t),
-        keyframe,
-        data: data.into(),
-        config: keyframe.then(|| CodecConfig {
-            size,
-            parameter_sets: params.into(),
-        }),
-        encode_latency: ZERO,
-    })
+    Ok((
+        codec,
+        EncodedFrame {
+            sequence,
+            timestamp: MediaTime(t),
+            decode_timestamp: MediaTime(t),
+            keyframe,
+            data: data.into(),
+            config: keyframe.then(|| CodecConfig {
+                size,
+                parameter_sets: params.into(),
+            }),
+            encode_latency: ZERO,
+        },
+    ))
 }
-pub async fn publish(
-    mut tx: quinn::SendStream,
-    display: &Display,
-    state: &Shared,
-    network: Option<&super::wire::Network>,
-    start: Instant,
-) -> Result<()> {
+
+enum VideoEncoder {
+    H264(Encoder),
+    Advanced(VideoCodec, AdvancedEncoder),
+}
+impl VideoEncoder {
+    fn select(config: EncoderConfig, supported: u8) -> Result<Self> {
+        for codec in [VideoCodec::Av1, VideoCodec::Hevc] {
+            if supported & codec.bit() != 0
+                && let Ok(encoder) = AdvancedEncoder::hardware(config.clone(), codec)
+            {
+                return Ok(Self::Advanced(codec, encoder));
+            }
+        }
+        Ok(Self::H264(Encoder::new(config)?))
+    }
+    fn codec(&self) -> VideoCodec {
+        match self {
+            Self::H264(_) => VideoCodec::H264,
+            Self::Advanced(codec, _) => *codec,
+        }
+    }
+    fn name(&self) -> &'static str {
+        match self {
+            Self::H264(e) => e.kind().name(),
+            Self::Advanced(_, e) => e.name(),
+        }
+    }
+    fn submit(&mut self, frame: relay_media::RawFrame) -> Result<()> {
+        match self {
+            Self::H264(e) => e.submit(frame)?,
+            Self::Advanced(_, e) => e.submit(frame)?,
+        };
+        Ok(())
+    }
+    fn receive(&mut self) -> Result<Option<EncodedFrame>> {
+        Ok(match self {
+            Self::H264(e) => e.receive(ZERO)?,
+            Self::Advanced(_, e) => e.receive(ZERO)?,
+        })
+    }
+    fn set_bitrate(&mut self, rate: u32) -> Result<()> {
+        match self {
+            Self::H264(e) => e.set_bitrate(rate)?,
+            Self::Advanced(_, e) => e.set_bitrate(rate)?,
+        };
+        Ok(())
+    }
+}
+
+pub(super) struct Publish<'a> {
+    pub display: &'a Display,
+    pub state: &'a Shared,
+    pub network: Option<&'a super::wire::Network>,
+    pub start: Instant,
+    pub supported: u8,
+    pub profile: super::VideoProfile,
+    pub budget: &'a super::BandwidthBudget,
+    pub connection: &'a quinn::Connection,
+}
+
+pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<()> {
+    let Publish {
+        display,
+        state,
+        network,
+        start,
+        supported,
+        profile,
+        budget,
+        connection,
+    } = context;
+    let (fps, target, weight) = profile.settings(display.size);
+    let lease = budget.reserve(target, weight)?;
+    let mut bitrate = lease.limit()?;
     let config = EncoderConfig {
         input_size: display.size,
         output_size: coded(display.size)?,
-        fps: 60,
-        bitrate: 12_000_000,
+        fps,
+        bitrate,
         choice: EncoderChoice::Auto,
     };
-    let mut encoder = tokio::task::spawn_blocking(move || Encoder::new(config)).await??;
+    let mut encoder =
+        tokio::task::spawn_blocking(move || VideoEncoder::select(config, supported)).await??;
     let mut capture = relay_media::open_capture(&display.id)?;
-    capture.set_frame_rate_limit(60)?;
-    let mut tick = interval(FRAME);
+    capture.set_frame_rate_limit(fps)?;
+    let mut tick = interval(Duration::from_secs_f64(1.0 / f64::from(fps)));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut latest = None;
     let mut seq = 0;
     let mut last_packet = Instant::now();
-    let mut adaptive = super::adaptive::AdaptiveRate::default();
+    let mut adaptive = super::adaptive::AdaptiveRate::new(target);
+    let mut last_submit: Option<Instant> = None;
     let mut last_sample = Instant::now();
-    update(state, |s| s.video_bitrate = Some(12_000_000));
+    update(state, |s| s.video_bitrate = Some(bitrate));
     loop {
         tick.tick().await;
         if last_sample.elapsed() >= 2 * SECOND {
             last_sample = Instant::now();
-            if let Some(network) = network {
-                let path = network.stats();
-                if let Some(bitrate) = adaptive.observe(&path.kind, path.rtt_ms) {
-                    encoder.set_bitrate(bitrate)?;
-                    update(state, |s| s.video_bitrate = Some(bitrate));
-                }
+            let (path, rtt) = network
+                .map(|network| {
+                    let path = network.stats();
+                    (path.kind, path.rtt_ms)
+                })
+                .unwrap_or_else(|| ("direct".into(), Some(connection.rtt().as_millis() as u64)));
+            adaptive.observe(&path, rtt);
+            let next_rate = adaptive.target().min(lease.limit()?);
+            if next_rate != bitrate {
+                encoder.set_bitrate(next_rate)?;
+                bitrate = next_rate;
+                update(state, |s| s.video_bitrate = Some(bitrate));
             }
         }
-        if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
+        let changed = if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
             latest = Some(frame.with_cursor_composited());
-        }
-        // Repeat static frames to flush the H.264 parser and preserve liveness.
-        if let Some(frame) = &mut latest {
+            true
+        } else {
+            false
+        };
+        // Repeat static frames occasionally to flush parsers and preserve liveness.
+        let heartbeat = last_submit.is_none_or(|last| last.elapsed() >= Duration::from_millis(125));
+        if (changed || heartbeat)
+            && let Some(frame) = &mut latest
+        {
             seq += 1;
             frame.sequence = seq;
             frame.timestamp = MediaTime::from_duration(start.elapsed());
             encoder.submit(frame.clone())?;
+            last_submit = Some(Instant::now());
         }
-        while let Some(frame) = encoder.receive(ZERO)? {
-            tokio::time::timeout(2 * SECOND, write_frame(&mut tx, &frame))
+        while let Some(frame) = encoder.receive()? {
+            tokio::time::timeout(2 * SECOND, write_frame(&mut tx, encoder.codec(), &frame))
                 .await
                 .map_err(|_| super::Interrupted)??;
             last_packet = Instant::now();
             update(state, |s| {
                 s.frames += 1;
                 if s.frames == 1 {
-                    s.detail = format!("Sharing · H.264 · {}", encoder.kind().name());
+                    s.detail = format!("Sharing · {} · {}", encoder.codec().name(), encoder.name());
                 }
             });
         }
@@ -130,6 +229,7 @@ pub async fn view(
     active: tokio::sync::watch::Sender<bool>,
     state: &Shared,
     clock: Option<tokio::sync::watch::Sender<Option<(MediaTime, Instant)>>>,
+    supported: u8,
 ) -> Result<()> {
     let size = coded(size)?;
     let mut config = RenderConfig::new(display.clone());
@@ -137,6 +237,7 @@ pub async fn view(
     config.vsync = false;
     let mut renderer = NativeRenderer::open(config)?;
     let mut decoder = None;
+    let mut selected = None;
     let mut tick = interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = Instant::now();
@@ -146,7 +247,11 @@ pub async fn view(
         tokio::pin!(next);
         loop {
             tokio::select! {
-                packet=&mut next, if pending.is_none()=>{pending=Some(packet?);break}
+                packet=&mut next, if pending.is_none()=>{
+                    let (codec, frame) = packet?;
+                    accept_codec(&mut selected, supported, codec)?;
+                    pending=Some(frame);break
+                }
                 _=tick.tick()=>{
                     if !renderer.poll()? {return Ok(())}
                     if renderer.client_bounds()?!=display.bounds{return Err("Display layout changed".into())}
@@ -162,7 +267,7 @@ pub async fn view(
                             }
                             last=Instant::now();
                             if !*active.borrow(){active.send(true)?;}
-                            update(state,|s|{s.frames+=1;if s.frames==1{s.detail="Viewing · H.264".into();}});
+                            update(state,|s|{s.frames+=1;if s.frames==1{s.detail=format!("Viewing · {}",selected.map_or("video", |c| c.name()));}});
                         }
                         if let Some(frame)=pending.as_ref(){
                             match decoder.submit(frame){
@@ -180,7 +285,33 @@ pub async fn view(
                 .as_ref()
                 .and_then(|f| f.config.clone())
                 .ok_or("Missing video configuration")?;
-            decoder = Some(Decoder::new(config, DecoderBackend::Auto)?);
+            decoder = Some(Decoder::new_for_codec(
+                config,
+                DecoderBackend::Auto,
+                selected.ok_or("Missing video codec")?,
+            )?);
         }
+    }
+}
+
+fn accept_codec(selected: &mut Option<VideoCodec>, supported: u8, codec: VideoCodec) -> Result<()> {
+    if supported & codec.bit() == 0 || selected.is_some_and(|previous| previous != codec) {
+        return Err("Host selected an unsupported or changing video codec".into());
+    }
+    *selected = Some(codec);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_unadvertised_and_changing_codecs() {
+        let mut selected = None;
+        assert!(accept_codec(&mut selected, 1, VideoCodec::Hevc).is_err());
+        assert_eq!(selected, None);
+        accept_codec(&mut selected, 3, VideoCodec::Hevc).unwrap();
+        accept_codec(&mut selected, 3, VideoCodec::Hevc).unwrap();
+        assert!(accept_codec(&mut selected, 3, VideoCodec::H264).is_err());
     }
 }
