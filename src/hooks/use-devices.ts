@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useLocale } from "@/hooks/use-locale";
 import {
   errorMessage,
   deviceCancel,
@@ -41,13 +42,13 @@ export type UseDevicesResult = DevicesState & {
   refresh: () => void;
 };
 
-const ACTION_LABELS: Record<keyof DeviceActions, string> = {
-  pair: "Pair",
-  confirmPairing: "Confirm pairing",
-  cancelPairing: "Cancel pairing",
-  retry: "Retry",
-  disconnect: "Disconnect",
-  forget: "Forget",
+const ACTION_ERRORS: Record<keyof DeviceActions, string> = {
+  pair: "Could not pair computer",
+  confirmPairing: "Could not confirm pairing",
+  cancelPairing: "Could not cancel pairing",
+  retry: "Could not retry connection",
+  disconnect: "Could not disconnect",
+  forget: "Could not forget computer",
 };
 
 /**
@@ -56,6 +57,7 @@ const ACTION_LABELS: Record<keyof DeviceActions, string> = {
  * re-fetch (simple and robust — the backend is the single source of truth).
  */
 export function useDevices(): UseDevicesResult {
+  const { t } = useLocale();
   const [state, setState] = useState<DevicesState>({ status: "loading" });
   // Generation counter: only the newest in-flight fetch may set state, so
   // rapid consecutive refreshes can never land out of order.
@@ -95,7 +97,7 @@ export function useDevices(): UseDevicesResult {
           if (disposed) result.value();
           else cleanups.push(result.value);
         } else if (!disposed) {
-          toast.error("Device updates unavailable", {
+          toast.error(t("Device updates unavailable"), {
             description: errorMessage(result.reason),
           });
         }
@@ -109,7 +111,7 @@ export function useDevices(): UseDevicesResult {
       invalidateRequests();
       for (const cleanup of cleanups) cleanup();
     };
-  }, [refresh, invalidateRequests]);
+  }, [refresh, invalidateRequests, t]);
 
   const run = useCallback(
     async (name: keyof DeviceActions, deviceId: string) => {
@@ -129,10 +131,10 @@ export function useDevices(): UseDevicesResult {
         refresh();
       } catch (error: unknown) {
         const message = errorMessage(error);
-        toast.error(`${ACTION_LABELS[name]} failed`, { description: message });
+        toast.error(t(ACTION_ERRORS[name]), { description: message });
       }
     },
-    [refresh],
+    [refresh, t],
   );
 
   const actions = useMemo<DeviceActions>(

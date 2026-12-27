@@ -1,9 +1,10 @@
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { SessionContext, useSessionManager } from "@/hooks/use-session";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/sidebar";
 import { AdminSampler } from "@/hooks/use-admin-workspace";
 import { useLocale } from "@/hooks/use-locale";
+import { NAV_SECTIONS } from "@/lib/nav";
 
 /**
  * The persistent application frame: compact sidebar plus the routed page
@@ -13,6 +14,18 @@ import { useLocale } from "@/hooks/use-locale";
 export function AppShell() {
   const location = useLocation();
   const { t } = useLocale();
+  const mainRef = useRef<HTMLElement>(null);
+  const previousPath = useRef(location.pathname);
+  const pageLabel = NAV_SECTIONS.flatMap((section) => section.items).find(
+    (item) => item.path === location.pathname,
+  )?.label;
+
+  useEffect(() => {
+    if (previousPath.current !== location.pathname) {
+      previousPath.current = location.pathname;
+      mainRef.current?.focus({ preventScroll: true });
+    }
+  }, [location.pathname]);
 
   const manager = useSessionManager();
   return (
@@ -23,7 +36,7 @@ export function AppShell() {
           href="#main-content"
           onClick={(event) => {
             event.preventDefault();
-            document.getElementById("main-content")?.focus();
+            mainRef.current?.focus();
           }}
           className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2 focus:ring-ring"
         >
@@ -31,7 +44,9 @@ export function AppShell() {
         </a>
         <Sidebar />
         <main
+          ref={mainRef}
           id="main-content"
+          aria-label={pageLabel ? t(pageLabel) : t("Page content")}
           tabIndex={-1}
           key={location.pathname}
           className="animate-page-enter min-w-0 flex-1 overflow-y-auto"

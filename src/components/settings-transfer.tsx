@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,12 +18,20 @@ import { errorMessage } from "@/lib/tauri";
 
 export function SettingsTransfer() {
   const { theme, setTheme } = useTheme();
+  const id = useId();
+  const previewRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const { locale, setLocale, t } = useLocale();
   const [exported, setExported] = useState("");
   const [input, setInput] = useState("");
   const [preview, setPreview] = useState<PortableSettings>();
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
+
+  useEffect(() => {
+    if (preview) previewRef.current?.focus();
+  }, [preview]);
 
   function review() {
     setPreview(undefined);
@@ -44,6 +52,7 @@ export function SettingsTransfer() {
       setInput("");
       setFailure("");
       setMessage(t("Settings imported."));
+      inputRef.current?.focus();
     } catch (error) {
       setFailure(errorMessage(error));
     }
@@ -66,7 +75,9 @@ export function SettingsTransfer() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t("Import and export")}</CardTitle>
+        <CardTitle role="heading" aria-level={2}>
+          {t("Import and export")}
+        </CardTitle>
         <CardDescription>
           {t(
             "Transfer appearance and language preferences between installations.",
@@ -104,6 +115,7 @@ export function SettingsTransfer() {
           <span>{t("Paste settings JSON")}</span>
           <textarea
             className="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs"
+            ref={inputRef}
             value={input}
             maxLength={4096}
             onChange={(event) => {
@@ -125,19 +137,43 @@ export function SettingsTransfer() {
             }}
           />
         </label>
-        <Button variant="outline" disabled={!input.trim()} onClick={review}>
+        <Button
+          ref={reviewRef}
+          variant="outline"
+          disabled={!input.trim()}
+          onClick={review}
+        >
           {t("Review import")}
         </Button>
         {preview && (
-          <div className="space-y-2 rounded-md border p-3 text-sm">
+          <div
+            ref={previewRef}
+            role="region"
+            tabIndex={-1}
+            aria-labelledby={id + "-preview-title"}
+            className="space-y-2 rounded-md border p-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <p id={id + "-preview-title"} className="font-medium">
+              {t("Preview import")}
+            </p>
             <p>
               {t("Theme")} ·{" "}
-              {t(preview.theme[0]!.toUpperCase() + preview.theme.slice(1))} /
-              {t("Language")} ·{" "}
+              {t(
+                preview.theme === "system"
+                  ? "System default"
+                  : preview.theme[0]!.toUpperCase() + preview.theme.slice(1),
+              )}{" "}
+              /{t("Language")} ·{" "}
               {t(preview.locale === "en" ? "English" : "Polish")}
             </p>
             <Button onClick={apply}>{t("Apply imported settings")}</Button>{" "}
-            <Button variant="ghost" onClick={() => setPreview(undefined)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPreview(undefined);
+                reviewRef.current?.focus();
+              }}
+            >
               {t("Cancel")}
             </Button>
           </div>

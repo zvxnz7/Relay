@@ -47,7 +47,7 @@ function NativeCheck() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>
+        <CardTitle role="heading" aria-level={2}>
           <Localized text={"Local compatibility"} />
         </CardTitle>
         <CardDescription>
@@ -97,11 +97,16 @@ function NativeCheck() {
 }
 
 function AboutSection() {
+  const { t } = useLocale();
   const state = useAppInfo();
 
   if (state.status === "loading") {
     return (
-      <div className="space-y-2.5" aria-label="Loading application information">
+      <div
+        role="status"
+        className="space-y-2.5"
+        aria-label={t("Loading application information")}
+      >
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-3/5" />
       </div>
@@ -147,7 +152,7 @@ export function SettingsPage() {
       <div className="max-w-2xl space-y-4 p-6">
         <Card>
           <CardHeader>
-            <CardTitle>
+            <CardTitle role="heading" aria-level={2}>
               <Localized text={"Appearance"} />
             </CardTitle>
             <CardDescription>
@@ -168,7 +173,9 @@ export function SettingsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>{t("Language")}</CardTitle>
+            <CardTitle role="heading" aria-level={2}>
+              {t("Language")}
+            </CardTitle>
             <CardDescription>
               {t("Choose the language used by Relay.")}
             </CardDescription>
@@ -180,7 +187,7 @@ export function SettingsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>
+            <CardTitle role="heading" aria-level={2}>
               <Localized text={"About"} />
             </CardTitle>
             <CardDescription>

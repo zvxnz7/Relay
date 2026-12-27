@@ -49,7 +49,9 @@ export function DiagnosticsPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t("Diagnostics")}</CardTitle>
+        <CardTitle role="heading" aria-level={2}>
+          {t("Diagnostics")}
+        </CardTitle>
         <CardDescription>
           {t(
             "Create a local report without device identities, addresses, file names or clipboard contents.",

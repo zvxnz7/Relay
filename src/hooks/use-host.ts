@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useLocale } from "@/hooks/use-locale";
 import { errorMessage, fetchHostStatus, type HostStatus } from "@/lib/tauri";
 
 type HostState =
@@ -9,6 +10,7 @@ type HostState =
 
 /** Poll the host's approval queue while its settings are visible. */
 export function useHost() {
+  const { t } = useLocale();
   const [state, setState] = useState<HostState>({ status: "loading" });
   const generation = useRef(0);
   const refresh = useCallback(async () => {
@@ -43,11 +45,13 @@ export function useHost() {
         await refresh();
         return true;
       } catch (error) {
-        toast.error("Host action failed", { description: errorMessage(error) });
+        toast.error(t("Host action failed"), {
+          description: errorMessage(error),
+        });
         return false;
       }
     },
-    [refresh],
+    [refresh, t],
   );
 
   return { ...state, refresh, run };

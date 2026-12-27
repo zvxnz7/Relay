@@ -1,4 +1,6 @@
 import { Localized } from "@/components/localized";
+import { ConfirmAction } from "@/components/confirm-action";
+import { useLocale } from "@/hooks/use-locale";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Computer, Link2, Radio, ShieldCheck, Unplug } from "lucide-react";
@@ -33,6 +35,7 @@ import {
 
 /** Pairing and hosting are always initiated by the local user. */
 export function DevicesPage() {
+  const { t, locale } = useLocale();
   const devices = useDevices();
   const host = useHost();
   const [address, setAddress] = useState("");
@@ -46,7 +49,6 @@ export function DevicesPage() {
   const [invitationAddress, setInvitationAddress] = useState("");
   const [issued, setIssued] = useState<[string, number] | null>(null);
   const [adding, setAdding] = useState(false);
-  const [revoke, setRevoke] = useState<string | null>(null);
 
   async function add() {
     if (!address.trim() || adding) return;
@@ -55,9 +57,9 @@ export function DevicesPage() {
       await addDevice(address.trim());
       setAddress("");
       devices.refresh();
-      toast.success("Address added");
+      toast.success(t("Address added"));
     } catch (error) {
-      toast.error("Could not reach device", {
+      toast.error(t("Could not reach device"), {
         description: errorMessage(error),
       });
     } finally {
@@ -76,9 +78,9 @@ export function DevicesPage() {
       );
       setTicket("");
       devices.refresh();
-      toast.success("Internet device added");
+      toast.success(t("Internet device added"));
     } catch (error) {
-      toast.error("Could not reach device", {
+      toast.error(t("Could not reach device"), {
         description: errorMessage(error),
       });
     } finally {
@@ -97,9 +99,9 @@ export function DevicesPage() {
       setInvitation("");
       setInvitationAddress("");
       devices.refresh();
-      toast.success("Computer paired");
+      toast.success(t("Computer paired"));
     } catch (error) {
-      toast.error("Could not pair", { description: errorMessage(error) });
+      toast.error(t("Could not pair"), { description: errorMessage(error) });
     } finally {
       setAdding(false);
     }
@@ -110,7 +112,7 @@ export function DevicesPage() {
       if (host.status !== "ready") return;
       if (!host.data.active) {
         if (hostRelay.trim() && !hostRelay.trim().startsWith("https://")) {
-          toast.error("Enter a valid HTTPS relay URL first");
+          toast.error(t("Enter a valid HTTPS relay URL first"));
           return;
         }
         const started = await host.run(() =>
@@ -124,7 +126,7 @@ export function DevicesPage() {
       }
       setIssued(await createPairingInvitation());
     } catch (error) {
-      toast.error("Could not create invitation", {
+      toast.error(t("Could not create invitation"), {
         description: errorMessage(error),
       });
     }
@@ -134,9 +136,9 @@ export function DevicesPage() {
     try {
       await revokePairingInvitation();
       setIssued(null);
-      toast.success("Invitation revoked");
+      toast.success(t("Invitation revoked"));
     } catch (error) {
-      toast.error("Could not revoke invitation", {
+      toast.error(t("Could not revoke invitation"), {
         description: errorMessage(error),
       });
     }
@@ -152,7 +154,11 @@ export function DevicesPage() {
         <SavedConnections />
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle
+              role="heading"
+              aria-level={2}
+              className="flex items-center gap-2"
+            >
               <Computer className="size-4" /> <Localized text={"Computers"} />
             </CardTitle>
             <CardDescription>
@@ -165,6 +171,7 @@ export function DevicesPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <form
+              aria-label={t("Pair with an invitation")}
               className="space-y-2 rounded-lg border p-3"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -181,20 +188,24 @@ export function DevicesPage() {
                   }
                 />
               </p>
-              <Input
-                aria-label="Pairing invitation"
-                placeholder="relay-invite1.…"
-                type="password"
-                autoComplete="off"
-                value={invitation}
-                onChange={(event) => setInvitation(event.target.value)}
-              />
-              <Input
-                aria-label="Optional host IP and port"
-                placeholder="Host IP:port if not discovered"
-                value={invitationAddress}
-                onChange={(event) => setInvitationAddress(event.target.value)}
-              />
+              <label className="block space-y-1 text-sm">
+                <span>{t("Pairing invitation")}</span>
+                <Input
+                  placeholder="relay-invite1.…"
+                  type="password"
+                  autoComplete="off"
+                  value={invitation}
+                  onChange={(event) => setInvitation(event.target.value)}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span>{t("Optional host IP and port")}</span>
+                <Input
+                  placeholder={t("Host IP:port if not discovered")}
+                  value={invitationAddress}
+                  onChange={(event) => setInvitationAddress(event.target.value)}
+                />
+              </label>
               <Button type="submit" disabled={adding || !invitation.trim()}>
                 <ShieldCheck /> <Localized text={"Pair computer"} />
               </Button>
@@ -209,18 +220,21 @@ export function DevicesPage() {
               </p>
             )}
             <form
-              className="flex gap-2"
+              aria-label={t("Add by IP address")}
+              className="flex items-end gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 void add();
               }}
             >
-              <Input
-                aria-label="Device IP and port"
-                placeholder="192.168.1.20:51820"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-              />
+              <label className="min-w-0 flex-1 space-y-1 text-sm">
+                <span>{t("Device IP and port")}</span>
+                <Input
+                  placeholder="192.168.1.20:51820"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              </label>
               <Button
                 type="submit"
                 variant="outline"
@@ -282,7 +296,7 @@ export function DevicesPage() {
               </Button>
             </details>
             {devices.status === "loading" && (
-              <p className="text-sm text-muted-foreground">
+              <p role="status" className="text-sm text-muted-foreground">
                 <Localized text={"Looking for devices…"} />
               </p>
             )}
@@ -298,8 +312,9 @@ export function DevicesPage() {
                   <Localized text={"No computers found"} />
                 </p>
                 <p className="mt-1">
-                  Start the host on another computer, or enter its IP and
-                  pairing port above.
+                  {t(
+                    "Start the host on another computer, or enter its IP and pairing port above.",
+                  )}
                 </p>
               </div>
             )}
@@ -307,6 +322,8 @@ export function DevicesPage() {
               devices.data.map((device) => (
                 <div
                   key={device.deviceId}
+                  role="group"
+                  aria-label={device.name}
                   className="space-y-3 rounded-lg border p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -315,17 +332,17 @@ export function DevicesPage() {
                       <p className="break-all text-xs text-muted-foreground">
                         {device.os} ·{" "}
                         {device.internet
-                          ? "Self-hosted tunnel"
+                          ? t("Self-hosted tunnel")
                           : device.endpoint}
                       </p>
                     </div>
                     <Badge variant={device.trusted ? "secondary" : "outline"}>
-                      {device.trusted ? "Trusted" : "Unpaired"}
+                      {t(device.trusted ? "Trusted" : "Unpaired")}
                     </Badge>
                   </div>
                   {device.trusted && (
                     <p className="text-xs text-muted-foreground">
-                      Control channel · {device.state}
+                      {t("Control channel")} · {t(device.state)}
                     </p>
                   )}
                   <p className="break-all font-mono text-xs text-muted-foreground">
@@ -385,35 +402,16 @@ export function DevicesPage() {
                             <Localized text={"Open desktop"} />
                           </Link>
                         </Button>
-                        {revoke === device.deviceId ? (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => {
-                                void devices.actions.forget(device.deviceId);
-                                setRevoke(null);
-                              }}
-                            >
-                              <Localized text={"Confirm forget"} />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setRevoke(null)}
-                            >
-                              <Localized text={"Cancel"} />
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setRevoke(device.deviceId)}
-                          >
-                            <Localized text={"Forget"} />
-                          </Button>
-                        )}
+                        <ConfirmAction
+                          trigger="Forget"
+                          title="Forget this computer?"
+                          description="This removes the saved pairing for this computer."
+                          confirm="Confirm forget"
+                          subject={device.name}
+                          onConfirm={() =>
+                            void devices.actions.forget(device.deviceId)
+                          }
+                        />
                       </>
                     ) : (
                       <Button
@@ -430,6 +428,7 @@ export function DevicesPage() {
                   {device.trusted && (
                     <DeviceActions
                       id={device.deviceId}
+                      name={device.name}
                       endpoint={device.endpoint}
                     />
                   )}
@@ -439,7 +438,11 @@ export function DevicesPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle
+              role="heading"
+              aria-level={2}
+              className="flex items-center gap-2"
+            >
               <Radio className="size-4" />{" "}
               <Localized text={"Host this computer"} />
             </CardTitle>
@@ -453,7 +456,7 @@ export function DevicesPage() {
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             {host.status === "loading" && (
-              <p>
+              <p role="status">
                 <Localized text={"Loading host status…"} />
               </p>
             )}
@@ -469,21 +472,21 @@ export function DevicesPage() {
                     <Localized text={"Pairing invitation"} />
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Create a one-use invitation valid for 24 hours. This starts
-                    the pairing service if needed. Share it privately with the
-                    controller. Creating another revokes the previous one.
+                    {t(
+                      "Create a one-use invitation valid for 24 hours. This starts the pairing service if needed. Share it privately with the controller. Creating another revokes the previous one.",
+                    )}
                   </p>
                   {issued && (
                     <>
                       <Input
-                        aria-label="Generated pairing invitation"
+                        aria-label={t("Generated pairing invitation")}
                         readOnly
                         value={issued[0]}
                         onFocus={(event) => event.target.select()}
                       />
                       <p className="text-xs text-muted-foreground">
                         <Localized text={"Expires"} />{" "}
-                        {new Date(issued[1]).toLocaleString()}
+                        {new Date(issued[1]).toLocaleString(locale)}
                       </p>
                     </>
                   )}
@@ -493,7 +496,7 @@ export function DevicesPage() {
                       variant="outline"
                       onClick={() => void issue()}
                     >
-                      {issued ? "Replace invitation" : "Create invitation"}
+                      {t(issued ? "Replace invitation" : "Create invitation")}
                     </Button>
                     <Button
                       type="button"
@@ -506,7 +509,7 @@ export function DevicesPage() {
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={host.data.active ? "secondary" : "outline"}>
-                    {host.data.active ? "Pairing active" : "Stopped"}
+                    {t(host.data.active ? "Pairing active" : "Stopped")}
                   </Badge>
                   {host.data.address && (
                     <span className="font-mono text-xs text-muted-foreground">
@@ -531,7 +534,7 @@ export function DevicesPage() {
                 )}
                 {host.data.internetTicket && (
                   <label className="block space-y-1">
-                    <span>Pairing ticket · select to copy</span>
+                    <span>{t("Pairing ticket · select to copy")}</span>
                     <Input
                       readOnly
                       value={host.data.internetTicket}
@@ -557,12 +560,14 @@ export function DevicesPage() {
                   </Button>
                 ) : (
                   <>
-                    <Input
-                      aria-label="Host listen address"
-                      placeholder="0.0.0.0:51820 (default)"
-                      value={bind}
-                      onChange={(event) => setBind(event.target.value)}
-                    />
+                    <label className="block space-y-1 text-sm">
+                      <span>{t("Host listen address")}</span>
+                      <Input
+                        placeholder={t("0.0.0.0:51820 (default)")}
+                        value={bind}
+                        onChange={(event) => setBind(event.target.value)}
+                      />
+                    </label>
                     <label className="block space-y-1">
                       <span>
                         <Localized text={"Self-hosted relay URL (optional)"} />
@@ -614,7 +619,7 @@ export function DevicesPage() {
                     className="space-y-2 rounded-lg border p-3"
                   >
                     <p className="font-medium">
-                      Pairing request from {request.controllerName}
+                      {t("Pairing request from")} {request.controllerName}
                     </p>
                     <p className="break-all font-mono text-xs text-muted-foreground">
                       {request.controllerId}
@@ -660,6 +665,8 @@ export function DevicesPage() {
                 {host.data.trusted.map((device) => (
                   <div
                     key={device.deviceId}
+                    role="group"
+                    aria-label={device.name}
                     className="space-y-2 rounded-md border p-3"
                   >
                     <p>
@@ -668,37 +675,16 @@ export function DevicesPage() {
                     <p className="break-all font-mono text-xs text-muted-foreground">
                       {device.deviceId}
                     </p>
-                    {revoke === device.deviceId ? (
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => {
-                            void host.run(() =>
-                              revokeController(device.deviceId),
-                            );
-                            setRevoke(null);
-                          }}
-                        >
-                          <Localized text={"Confirm revoke"} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setRevoke(null)}
-                        >
-                          <Localized text={"Cancel"} />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setRevoke(device.deviceId)}
-                      >
-                        <Localized text={"Revoke"} />
-                      </Button>
-                    )}
+                    <ConfirmAction
+                      trigger="Revoke"
+                      title="Revoke this controller?"
+                      description="This controller will lose access to this computer."
+                      confirm="Confirm revoke"
+                      subject={device.name}
+                      onConfirm={() =>
+                        void host.run(() => revokeController(device.deviceId))
+                      }
+                    />
                   </div>
                 ))}
               </>
