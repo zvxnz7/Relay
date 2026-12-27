@@ -51,3 +51,21 @@ Physical monitor handoff, GPU encoding, 1080p and 1440p frame rates, actual
 glass-to-glass latency, power transitions, live installation and startup remain
 unverified. Linux desktop GUI launch requires a working WebKitGTK sandbox.
 Standalone release artifacts have been deferred.
+
+## Task 011 follow-up
+
+The self-hosted tunnel carries the existing end-to-end TLS session. The
+configured relay observes endpoint and traffic metadata. Tickets and relay
+tokens must be shared privately. The application never selects a public
+relay automatically.
+
+Invitation pairing verifies the expected host fingerprint before sending a
+random one-use token. The host stores a hash, checks expiry and consumes the
+token under a file lock. A stolen invitation can pair one controller, so
+revoke it if it may have been exposed. Repeat desktop access requires an
+explicitly selected paired controller and ends when sharing stops.
+
+The Windows OSV graph had no vulnerability findings on 2026-12-27. Bincode
+1.3.3 and chrono 0.4.46 are unmaintained and remain migration items.
+Independent WAN traversal, relay deployment and physical performance remain
+unverified.

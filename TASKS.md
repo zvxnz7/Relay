@@ -154,3 +154,12 @@ in explicitly authorized desktop sessions.
 - [ ] Multi-monitor remote desktop (span) experiments.
 - [ ] Internationalisation.
 - [ ] Telemetry-free update mechanism (local-first constraint).
+
+## Task 011 — Internet connectivity and asynchronous pairing
+
+- [done] Opt-in self-hosted iroh tunnel with inner pinned TLS, direct-first
+  routing, path statistics and RTT-based bitrate adjustment.
+- [done] Provide one-use host invitations and optional repeat desktop access
+  for one paired controller while Relay remains open.
+- [ ] Validate NAT traversal, fallback and migration across independent
+      networks, and deploy the documented relay container.

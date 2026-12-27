@@ -1,5 +1,6 @@
 use super::*;
 use bincode::Options;
+use relay_connectivity::{Hosted, InternetConfig, PathStats, Tunnel};
 use relay_transport::{AgentServer, ClientTransport, ConnectMode};
 use serde::de::DeserializeOwned;
 
@@ -8,6 +9,18 @@ use serde::de::DeserializeOwned;
 pub(super) struct PeerMismatch;
 
 pub type Pair = (quinn::SendStream, quinn::RecvStream);
+pub enum Network {
+    Hosted(Arc<Hosted>),
+    Tunnel(Tunnel),
+}
+impl Network {
+    pub fn stats(&self) -> PathStats {
+        match self {
+            Self::Hosted(hosted) => hosted.stats(),
+            Self::Tunnel(tunnel) => tunnel.stats(),
+        }
+    }
+}
 pub struct Channels {
     pub connection: quinn::Connection,
     pub control: Pair,
@@ -17,8 +30,9 @@ pub struct Channels {
     pub audio: Pair,
     pub library: Pair,
     pub receipts: Pair,
+    pub network: Option<Network>,
     // Retain the socket for the entire authenticated session.
-    _server: Option<AgentServer>,
+    pub server: Option<Arc<AgentServer>>,
     _client: Option<ClientTransport>,
 }
 pub async fn send<T: Serialize>(s: &mut quinn::SendStream, v: &T, limit: u64) -> Result<()> {
@@ -58,6 +72,7 @@ async fn channel(c: &quinn::Connection, host: bool, tag: u8) -> Result<Pair> {
     })?;
     Ok((tx, rx))
 }
+#[cfg(test)]
 pub async fn connect(
     id: &DeviceIdentity,
     peer: &str,
@@ -66,8 +81,35 @@ pub async fn connect(
     pinned_cert: Option<&[u8]>,
     ready: impl FnOnce(SocketAddr),
 ) -> Result<Channels> {
+    connect_with_internet(
+        id,
+        peer,
+        addr,
+        host,
+        pinned_cert,
+        None,
+        None,
+        None,
+        |addr, _| ready(addr),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn connect_with_internet(
+    id: &DeviceIdentity,
+    peer: &str,
+    addr: SocketAddr,
+    host: bool,
+    pinned_cert: Option<&[u8]>,
+    internet: Option<&InternetConfig>,
+    previous_host: Option<Arc<Hosted>>,
+    previous_server: Option<Arc<AgentServer>>,
+    ready: impl FnOnce(SocketAddr, Option<String>),
+) -> Result<Channels> {
     let mut server = None;
     let mut client = None;
+    let mut network = None;
     let hello = crate::info::peer_info(
         id,
         &crate::info::SystemInfo::collect(),
@@ -75,8 +117,31 @@ pub async fn connect(
         Instant::now(),
     );
     let (connection, tx, rx) = if host {
-        let endpoint = AgentServer::bind(id, addr)?;
-        ready(endpoint.local_addr()?);
+        let endpoint = match previous_server {
+            Some(endpoint) => endpoint,
+            None => Arc::new(AgentServer::bind(id, addr)?),
+        };
+        let bound = endpoint.local_addr()?;
+        let ticket = if let Some(config) = internet {
+            if !bound.is_ipv4() || !(bound.ip().is_unspecified() || bound.ip().is_loopback()) {
+                return Err(
+                    "Internet hosting requires a wildcard or loopback IPv4 listen address".into(),
+                );
+            }
+            let local = SocketAddr::from(([127, 0, 0, 1], bound.port()));
+            let hosted = match previous_host {
+                Some(hosted) => hosted,
+                None => Arc::new(
+                    Hosted::start(&config.relay_url, config.relay_token.as_deref(), local).await?,
+                ),
+            };
+            let ticket = hosted.ticket().to_owned();
+            network = Some(Network::Hosted(hosted));
+            Some(ticket)
+        } else {
+            None
+        };
+        ready(bound, ticket);
         loop {
             let mut session =
                 match tokio::time::timeout(Duration::from_secs(5), endpoint.accept()).await {
@@ -93,23 +158,50 @@ pub async fn connect(
                 session.close("Not authorized");
                 continue;
             }
-            session.handshake(hello).await?;
+            if let Err(error) = session.handshake(hello.clone()).await {
+                tracing::warn!(%error, "Rejected desktop handshake");
+                continue;
+            }
             server = Some(endpoint);
             break session.into_streams();
         }
     } else {
-        let endpoint = ClientTransport::new(
-            if addr.is_ipv4() {
-                "0.0.0.0:0"
-            } else {
-                "[::]:0"
-            }
-            .parse()?,
-        )?;
         let mode = pinned_cert.map_or(ConnectMode::Pairing, |cert_der| ConnectMode::Pinned {
             cert_der,
         });
-        let mut session = endpoint.connect(id, addr, mode).await?;
+        let direct = if !addr.ip().is_unspecified() {
+            let endpoint = ClientTransport::new(
+                if addr.is_ipv4() {
+                    "0.0.0.0:0"
+                } else {
+                    "[::]:0"
+                }
+                .parse()?,
+            )?;
+            let attempt = endpoint.connect(id, addr, mode);
+            let result = if internet.is_some() {
+                tokio::time::timeout(Duration::from_secs(2), attempt)
+                    .await
+                    .ok()
+                    .and_then(|result| result.ok())
+            } else {
+                Some(attempt.await?)
+            };
+            result.map(|session| (endpoint, session))
+        } else {
+            None
+        };
+        let (endpoint, mut session) = match direct {
+            Some(direct) => direct,
+            None => {
+                let config = internet.ok_or("A reachable host address is required")?;
+                let endpoint = ClientTransport::new("127.0.0.1:0".parse()?)?;
+                let tunnel = Tunnel::connect(config, endpoint.local_addr()?).await?;
+                let session = endpoint.connect(id, tunnel.address(), mode).await?;
+                network = Some(Network::Tunnel(tunnel));
+                (endpoint, session)
+            }
+        };
         // Both full public-key fingerprints were exchanged out of band.
         // Never send even Hello until TLS proof of the expected key is checked.
         if session.peer_device_id() != peer {
@@ -136,7 +228,8 @@ pub async fn connect(
         audio,
         library,
         receipts,
-        _server: server,
+        network,
+        server,
         _client: client,
     })
 }

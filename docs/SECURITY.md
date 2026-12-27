@@ -6,11 +6,12 @@ a cloud in the middle.
 
 ## Principles
 
-1. **Local-first.** No cloud services, no accounts, no telemetry. Sessions
-   connect directly to the IP address supplied by the user.
+1. **Local-first.** LAN sessions connect directly. Internet sessions may use
+   an explicitly configured self-hosted relay. No public service is selected
+   automatically.
 2. **Authenticated pairing before access.** No device can be controlled
-   until it has explicitly paired. Pairing requires confirmation on both
-   ends (out-of-band), so a rogue device on the LAN cannot silently attach.
+   until it has explicitly paired. A host can issue a private one-use
+   invitation or approve a matching out-of-band comparison code.
 3. **Encrypted everything.** All device communications run over TLS 1.3
    (via QUIC). No plaintext control channels, ever.
 4. **No unauthenticated control endpoints.** Every command/message that can
@@ -22,10 +23,14 @@ a cloud in the middle.
 
 ## Desktop session authorization
 
-- Each role has a persistent private key and certificate. Both users compare
-  the six-digit pairing code through a trusted channel and explicitly approve
-  it. The controller pins the host certificate and the host records the
-  controller identity. Discovery advertisements are untrusted hints.
+- Each role has a persistent private key and certificate. For comparison
+  pairing, both endpoints explicitly approve the same six-digit code. For
+  invitation pairing, the host generates a random 256-bit one-use token and
+  the controller verifies the invitation's host fingerprint before sending
+  the token over TLS. The host stores only its hash, consumes it atomically,
+  and pins the controller certificate. Invitations expire after 24 hours and
+  can be revoked. Share them through a trusted private channel. Discovery
+  advertisements are untrusted hints.
 - Discovery accepts only 64-character hexadecimal fingerprints, bounds display
   fields and retains at most 256 devices. Invalid or unusable endpoints are
   discarded. A discovery claim never grants trust.
@@ -40,6 +45,9 @@ a cloud in the middle.
   within two seconds. Re-pairing requires a new comparison and approval.
 - Input, clipboard, file and system-audio permissions are granted only when enabled at
   both endpoints. Stopping the session ends access.
+- The optional repeat-connections setting keeps the selected display available
+  only to the explicitly selected paired controller. It ends when sharing is
+  stopped or Relay closes. Certificate checks and trust revocation remain active.
 - System audio captures the host's default output and may include private
   calls or notifications. It is off by default and requires consent from both
   endpoints.

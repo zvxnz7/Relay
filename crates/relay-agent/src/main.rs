@@ -36,6 +36,10 @@ struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     name: Option<String>,
 
+    /// Use a self-hosted HTTPS iroh relay for incoming connections.
+    #[arg(long, global = true, value_name = "URL")]
+    relay_url: Option<String>,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -137,6 +141,10 @@ struct ShareOptions {
 
 #[derive(Subcommand)]
 enum PairCommand {
+    /// Create a single-use invitation to share privately with the controller.
+    Invite,
+    /// Invalidate the current unused invitation.
+    RevokeInvite,
     /// List pending pairing requests with their confirmation codes.
     List,
     /// Approve a pending pairing request.
@@ -170,6 +178,10 @@ fn main() {
         eprintln!("Service mode requires an absolute --data-dir");
         std::process::exit(2);
     }
+    if matches!(&cli.command, Some(Command::Service)) && cli.relay_url.is_some() {
+        eprintln!("Restricted services cannot enable internet hosting");
+        std::process::exit(2);
+    }
     #[cfg(windows)]
     if matches!(&cli.command, Some(Command::Service)) {
         let result =
@@ -186,6 +198,7 @@ fn main() {
             cli.bind,
             cli.data_dir.as_deref(),
             cli.name.as_deref(),
+            cli.relay_url.as_deref(),
             options,
         ) {
             eprintln!("Headless startup failed: {e}");
@@ -213,7 +226,7 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         Some(Command::Headless(_)) => unreachable!("handled before starting Tokio"),
         #[cfg(feature = "desktop")]
         Some(Command::Share(options)) => {
-            match share(cli.bind, &data_dir, cli.name, options).await {
+            match share(cli.bind, &data_dir, cli.name, cli.relay_url, options).await {
                 Ok(()) => 0,
                 Err(e) => {
                     eprintln!("Desktop session failed: {e}");
@@ -232,6 +245,21 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
             };
             match AgentRuntime::start(config).await {
                 Ok(agent) => {
+                    let _hosted = if let Some(url) = cli.relay_url.as_deref() {
+                        match internet_host(url, agent.local_addr()).await {
+                            Ok(hosted) => {
+                                println!("Pairing ticket · {}", hosted.ticket());
+                                Some(hosted)
+                            }
+                            Err(error) => {
+                                eprintln!("Internet hosting failed: {error}");
+                                agent.shutdown().await;
+                                return 1;
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     println!("Listening on {}. Press Ctrl+C to stop.", agent.local_addr());
                     supervise(agent).await
                 }
@@ -264,6 +292,22 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         #[cfg(feature = "desktop")]
         Some(Command::Libraries { command }) => library_command(command, data_dir),
     }
+}
+
+async fn internet_host(
+    url: &str,
+    bound: SocketAddr,
+) -> Result<relay_connectivity::Hosted, Box<dyn std::error::Error + Send + Sync>> {
+    if !bound.is_ipv4() || !(bound.ip().is_unspecified() || bound.ip().is_loopback()) {
+        return Err("Internet hosting requires a wildcard or loopback IPv4 address".into());
+    }
+    let token = std::env::var("RELAY_RELAY_TOKEN").ok();
+    relay_connectivity::Hosted::start(
+        url,
+        token.as_deref(),
+        SocketAddr::from(([127, 0, 0, 1], bound.port())),
+    )
+    .await
 }
 
 async fn supervise(agent: AgentRuntime) -> i32 {
@@ -400,6 +444,40 @@ fn pair_command(command: PairCommand, data_dir: &std::path::Path) -> i32 {
     };
 
     match command {
+        PairCommand::Invite => {
+            let result = relay_identity::DeviceIdentity::load_or_create(data_dir)
+                .map_err(|error| error.to_string())
+                .and_then(|identity| {
+                    relay_pairing::invitation::InvitationStore::new(data_dir)
+                        .issue(identity.device_id())
+                        .map_err(|error| error.to_string())
+                });
+            match result {
+                Ok((invitation, _)) => {
+                    println!("{invitation}");
+                    eprintln!(
+                        "Share privately. This invitation expires in 24 hours and can be used once."
+                    );
+                    0
+                }
+                Err(error) => {
+                    eprintln!("Could not create invitation: {error}");
+                    1
+                }
+            }
+        }
+        PairCommand::RevokeInvite => {
+            match relay_pairing::invitation::InvitationStore::new(data_dir).revoke() {
+                Ok(()) => {
+                    println!("Invitation revoked.");
+                    0
+                }
+                Err(error) => {
+                    eprintln!("Could not revoke invitation: {error}");
+                    1
+                }
+            }
+        }
         PairCommand::List => {
             if let Err(error) = registry.sweep_expired(current_time_ms()) {
                 eprintln!("cannot sweep pairing requests: {error}");
@@ -576,6 +654,7 @@ async fn share(
     bind: Option<SocketAddr>,
     data_dir: &std::path::Path,
     name: Option<String>,
+    relay_url: Option<String>,
     options: ShareOptions,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let ShareOptions {
@@ -606,6 +685,7 @@ async fn share(
         .get(index.checked_sub(1).ok_or("Invalid monitor")?)
         .ok_or("Invalid monitor")?;
     let address = bind.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 51821)));
+    let mut _pairing_hosted = None;
     let pairing = if one_use {
         None
     } else {
@@ -626,6 +706,11 @@ async fn share(
             runtime.local_addr(),
             runtime.device_id()
         );
+        if let Some(url) = relay_url.as_deref() {
+            let hosted = internet_host(url, runtime.local_addr()).await?;
+            println!("Pairing ticket · {}", hosted.ticket());
+            _pairing_hosted = Some(hosted);
+        }
         if let Some(error) = runtime.discovery_error() {
             eprintln!("mDNS unavailable: {error}. Pair by IP.");
         }
@@ -661,6 +746,7 @@ async fn share(
     };
     desktop.start(Request {
         host: true,
+        keep_available: false,
         address,
         peer: peer.trim().to_owned(),
         display: display.id.0.clone(),
@@ -669,8 +755,14 @@ async fn share(
         files,
         clipboard_files,
         audio,
+        internet: relay_url.map(|relay_url| relay_connectivity::InternetConfig {
+            relay_url,
+            ticket: String::new(),
+            relay_token: std::env::var("RELAY_RELAY_TOKEN").ok(),
+        }),
     })?;
     let mut last = String::new();
+    let mut last_ticket = String::new();
     loop {
         #[cfg(target_os = "linux")]
         if let Some(term) = terminal.as_mut()
@@ -680,6 +772,12 @@ async fn share(
             terminal = None;
         }
         let status = desktop.status()?;
+        if let Some(ticket) = status.internet_ticket.as_ref()
+            && ticket != &last_ticket
+        {
+            println!("Desktop connection ticket · {ticket}");
+            last_ticket = ticket.clone();
+        }
         if status.detail != last {
             println!("{}", status.detail);
             last = status.detail.clone();

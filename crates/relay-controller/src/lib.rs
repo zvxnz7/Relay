@@ -95,6 +95,8 @@ pub struct DeviceView {
     pub agent_version: String,
     /// Current network endpoint (`ip:port`).
     pub endpoint: String,
+    /// The endpoint is a temporary local proxy for a self-hosted tunnel.
+    pub internet: bool,
     /// Whether this device is in the controller's trust store.
     pub trusted: bool,
     /// Current connection state.

@@ -458,6 +458,7 @@ mod tests {
             },
         };
         let mut request = Request {
+            keep_available: false,
             host: true,
             address: "127.0.0.1:51822".parse().unwrap(),
             peer: "controller".into(),
@@ -467,6 +468,7 @@ mod tests {
             files: false,
             clipboard_files: false,
             audio: true,
+            internet: None,
         };
         assert!(pool.validate_host_shares(&[&existing], &request).is_ok());
         request.address.set_port(51821);

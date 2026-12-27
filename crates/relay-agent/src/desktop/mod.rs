@@ -1,4 +1,5 @@
 //! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
+mod adaptive;
 mod audio;
 mod clipboard_approval;
 mod exchange;
@@ -49,6 +50,9 @@ struct InputStopped(String);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
     pub host: bool,
+    /// Keep listening for this exact paired controller until the host stops sharing.
+    #[serde(default)]
+    pub keep_available: bool,
     pub address: SocketAddr,
     pub peer: String,
     pub display: String,
@@ -59,6 +63,9 @@ pub struct Request {
     pub clipboard_files: bool,
     #[serde(default)]
     pub audio: bool,
+    /// Optional self-hosted internet path. Direct connections are still tried first.
+    #[serde(default)]
+    pub internet: Option<relay_connectivity::InternetConfig>,
 }
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,6 +83,9 @@ pub struct Status {
     pub host: bool,
     pub display: String,
     pub peer: String,
+    pub internet_ticket: Option<String>,
+    pub path: Option<relay_connectivity::PathStats>,
+    pub video_bitrate: Option<u32>,
 }
 type Shared = Arc<Mutex<Status>>;
 fn update(state: &Shared, f: impl FnOnce(&mut Status)) {
@@ -209,11 +219,14 @@ impl Desktop {
 
     fn start_inner(&mut self, req: Request, flow: Option<FlowHandle>) -> Result<()> {
         let status = self.status()?;
+        if req.keep_available && !req.host {
+            return Err("Only a host can allow repeat connections".into());
+        }
         if req.peer.len() != 64
             || !req.peer.bytes().all(|b| b.is_ascii_hexdigit())
             || status.fingerprint == req.peer
             || req.address.port() == 0
-            || (!req.host && req.address.ip().is_unspecified())
+            || (!req.host && req.address.ip().is_unspecified() && req.internet.is_none())
         {
             return Err(
                 "Supply the other computer's full fingerprint and a valid IP address with port"
@@ -277,6 +290,8 @@ impl Desktop {
                                 result=run(id,req,display,displays,Workers {
                                     files, clipboard_outgoing, library: library_commands, flow,
                                     directory: library_directory,
+                                    hosted: None,
+                                    server: None,
                                 },&shared)=>result
                             }
                         })
@@ -355,6 +370,8 @@ struct Workers {
     library: mpsc::Receiver<libraries::Command>,
     flow: Option<FlowHandle>,
     directory: Option<PathBuf>,
+    hosted: Option<Arc<relay_connectivity::Hosted>>,
+    server: Option<Arc<relay_transport::AgentServer>>,
 }
 
 enum SessionEnd {
@@ -419,7 +436,34 @@ async fn run(
         )
         .await?
         {
+            SessionEnd::Stopped if req.host && req.keep_available => {
+                deadline = None;
+                delay = Duration::from_millis(250);
+                update(state, |s| {
+                    s.phase = "connecting".into();
+                    s.detail =
+                        "Ready for the approved controller · repeat connections enabled".into();
+                    s.control = false;
+                    s.clipboard = false;
+                    s.clipboard_files = false;
+                    s.files = false;
+                    s.audio = false;
+                });
+            }
             SessionEnd::Stopped => return Ok(()),
+            SessionEnd::Interrupted if req.host && req.keep_available => {
+                deadline = None;
+                delay = Duration::from_millis(250);
+                update(state, |s| {
+                    s.phase = "connecting".into();
+                    s.detail = "Waiting for the approved controller to reconnect".into();
+                    s.control = false;
+                    s.clipboard = false;
+                    s.clipboard_files = false;
+                    s.files = false;
+                    s.audio = false;
+                });
+            }
             SessionEnd::ConnectFailed(message) if deadline.is_none() => return Err(message.into()),
             SessionEnd::ConnectFailed(message) => last_error = Some(message),
             SessionEnd::Interrupted => {
@@ -428,6 +472,16 @@ async fn run(
                     delay = Duration::from_millis(250);
                 }
             }
+        }
+        // A preauthorized host re-arms without starting the reconnect deadline.
+        if req.host && req.keep_available && deadline.is_none() {
+            while workers.files.try_recv().is_ok() {}
+            while let Ok(command) = workers.library.try_recv() {
+                let _ = command
+                    .reply
+                    .send(Err("Session ended. Try again after reconnecting.".into()));
+            }
+            continue;
         }
         // Never replay an interrupted transfer or a request made for the old connection.
         while workers.files.try_recv().is_ok() {}
@@ -464,7 +518,13 @@ async fn run_once(
     reconnect_remaining: Option<Duration>,
 ) -> Result<SessionEnd> {
     let host = req.host;
-    let connect_timeout = if host { 120 * SECOND } else { 15 * SECOND };
+    let connect_timeout = if host {
+        120 * SECOND
+    } else if req.internet.is_some() {
+        55 * SECOND
+    } else {
+        15 * SECOND
+    };
     let connect_timeout = reconnect_remaining.map_or(connect_timeout, |left| {
         connect_timeout
             .min(left)
@@ -479,22 +539,27 @@ async fn run_once(
     } else {
         None
     };
-    let connection = tokio::time::timeout(
-        connect_timeout,
-        wire::connect(
-            id,
-            &req.peer,
-            req.address,
-            host,
-            pinned_cert.as_deref(),
-            |addr| {
-                update(state, |s| {
-                    s.detail = format!("Waiting for the approved controller on {addr}")
-                })
-            },
-        ),
-    )
-    .await;
+    let connecting = wire::connect_with_internet(
+        id,
+        &req.peer,
+        req.address,
+        host,
+        pinned_cert.as_deref(),
+        req.internet.as_ref(),
+        workers.hosted.clone(),
+        workers.server.clone(),
+        |addr, ticket| {
+            update(state, |s| {
+                s.detail = format!("Waiting for the approved controller on {addr}");
+                s.internet_ticket = ticket;
+            })
+        },
+    );
+    let connection = if host && req.keep_available {
+        Ok(connecting.await)
+    } else {
+        tokio::time::timeout(connect_timeout, connecting).await
+    };
     let mut channels = match connection {
         Ok(Ok(channels)) => channels,
         Ok(Err(error))
@@ -513,6 +578,13 @@ async fn run_once(
         }
     };
     let _guard = SessionGuard(channels.connection.clone());
+    if let Some(server) = &channels.server {
+        workers.server = Some(Arc::clone(server));
+    }
+    if let Some(wire::Network::Hosted(hosted)) = &channels.network {
+        workers.hosted = Some(Arc::clone(hosted));
+    }
+    let network = channels.network.take();
     let hello = Offer {
         version: DESKTOP_PROTOCOL_VERSION,
         host,
@@ -548,12 +620,24 @@ async fn run_once(
     });
     let video = async {
         if host {
-            video::publish(channels.video.0, display, state).await
+            video::publish(channels.video.0, display, state, network.as_ref()).await
         } else {
             video::view(channels.video.1, display, size, active, state).await
         }
     };
     let result = tokio::select! {
+        _=async {
+            let mut tick = tokio::time::interval(SECOND);
+            loop {
+                tick.tick().await;
+                let path = network.as_ref().map(wire::Network::stats).unwrap_or_else(|| relay_connectivity::PathStats {
+                    kind: "direct".into(),
+                    rtt_ms: Some(channels.connection.rtt().as_millis() as u64),
+                    ..Default::default()
+                });
+                update(state, |s| s.path = Some(path));
+            }
+        } => unreachable!(),
         r=video=>r,
         r=input::drive(channels.control,input::Context {
             local:display, displays:displays.to_vec(), source, req, enabled:control, ready, flow:workers.flow.clone(),

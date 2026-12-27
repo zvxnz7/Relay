@@ -37,6 +37,9 @@ nvml-wrapper = "0.13"
 [features]
 desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3"]
 
+[dependencies.relay-connectivity]
+path = "../relay-connectivity"
+
 [dependencies.quinn]
 workspace = true
 optional = true

@@ -59,7 +59,12 @@ pub(super) async fn read_frame(rx: &mut quinn::RecvStream, size: Size) -> Result
         encode_latency: ZERO,
     })
 }
-pub async fn publish(mut tx: quinn::SendStream, display: &Display, state: &Shared) -> Result<()> {
+pub async fn publish(
+    mut tx: quinn::SendStream,
+    display: &Display,
+    state: &Shared,
+    network: Option<&super::wire::Network>,
+) -> Result<()> {
     let config = EncoderConfig {
         input_size: display.size,
         output_size: coded(display.size)?,
@@ -76,8 +81,21 @@ pub async fn publish(mut tx: quinn::SendStream, display: &Display, state: &Share
     let mut latest = None;
     let mut seq = 0;
     let mut last_packet = Instant::now();
+    let mut adaptive = super::adaptive::AdaptiveRate::default();
+    let mut last_sample = Instant::now();
+    update(state, |s| s.video_bitrate = Some(12_000_000));
     loop {
         tick.tick().await;
+        if last_sample.elapsed() >= 2 * SECOND {
+            last_sample = Instant::now();
+            if let Some(network) = network {
+                let path = network.stats();
+                if let Some(bitrate) = adaptive.observe(&path.kind, path.rtt_ms) {
+                    encoder.set_bitrate(bitrate)?;
+                    update(state, |s| s.video_bitrate = Some(bitrate));
+                }
+            }
+        }
         if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
             latest = Some(frame.with_cursor_composited());
         }

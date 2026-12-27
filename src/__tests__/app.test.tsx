@@ -73,6 +73,11 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
     if (command === "session_stop") return Promise.resolve();
     if (command === "devices_list") return Promise.resolve(fixtures.devices);
+    if (command === "host_invitation_create")
+      return Promise.resolve(["relay-invite1.test.secret", 9999999999999]);
+    if (command === "host_invitation_revoke") return Promise.resolve();
+    if (command === "devices_pair_invitation")
+      return Promise.resolve("b".repeat(64));
     if (command === "host_status")
       return Promise.resolve({
         active: true,
@@ -410,6 +415,8 @@ describe("Relay application shell", () => {
         address: "127.0.0.1:51821",
         display: "screen",
         host: false,
+        keepAvailable: false,
+        internet: null,
         peer: "b".repeat(64),
         control: false,
         clipboard: false,
@@ -484,6 +491,31 @@ describe("Relay application shell", () => {
     expect(invoke).toHaveBeenCalledWith("host_pair_respond", {
       requestId: "request",
       approve: true,
+    });
+  });
+
+  it("creates and revokes an invitation and pairs from a pasted invitation", async () => {
+    window.history.replaceState(null, "", "#/devices");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Create invitation" }),
+    );
+    expect(
+      await screen.findByLabelText("Generated pairing invitation"),
+    ).toHaveValue("relay-invite1.test.secret");
+    await user.click(screen.getByRole("button", { name: "Revoke invitation" }));
+    expect(
+      screen.queryByLabelText("Generated pairing invitation"),
+    ).not.toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText("Pairing invitation"),
+      "relay-invite1.test.secret",
+    );
+    await user.click(screen.getByRole("button", { name: "Pair computer" }));
+    expect(invoke).toHaveBeenCalledWith("devices_pair_invitation", {
+      invitation: "relay-invite1.test.secret",
+      address: null,
     });
   });
 });

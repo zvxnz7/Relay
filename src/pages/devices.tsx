@@ -18,8 +18,12 @@ import { useHost } from "@/hooks/use-host";
 import { DeviceActions } from "@/components/device-actions";
 import {
   addDevice,
+  addInternetDevice,
+  createPairingInvitation,
   errorMessage,
+  pairWithInvitation,
   respondToPairing,
+  revokePairingInvitation,
   revokeController,
   startHost,
   stopHost,
@@ -31,6 +35,14 @@ export function DevicesPage() {
   const host = useHost();
   const [address, setAddress] = useState("");
   const [bind, setBind] = useState("");
+  const [relayUrl, setRelayUrl] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [hostRelay, setHostRelay] = useState("");
+  const [relayToken, setRelayToken] = useState("");
+  const [hostToken, setHostToken] = useState("");
+  const [invitation, setInvitation] = useState("");
+  const [invitationAddress, setInvitationAddress] = useState("");
+  const [issued, setIssued] = useState<[string, number] | null>(null);
   const [adding, setAdding] = useState(false);
   const [revoke, setRevoke] = useState<string | null>(null);
 
@@ -48,6 +60,83 @@ export function DevicesPage() {
       });
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function addInternet() {
+    if (adding || !relayUrl.trim() || !ticket.trim()) return;
+    setAdding(true);
+    try {
+      await addInternetDevice(
+        relayUrl.trim(),
+        ticket.trim(),
+        relayToken.trim(),
+      );
+      setTicket("");
+      devices.refresh();
+      toast.success("Internet device added");
+    } catch (error) {
+      toast.error("Could not reach device", {
+        description: errorMessage(error),
+      });
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function redeem() {
+    if (adding || !invitation.trim()) return;
+    setAdding(true);
+    try {
+      await pairWithInvitation(
+        invitation.trim(),
+        invitationAddress.trim() || undefined,
+      );
+      setInvitation("");
+      setInvitationAddress("");
+      devices.refresh();
+      toast.success("Computer paired");
+    } catch (error) {
+      toast.error("Could not pair", { description: errorMessage(error) });
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function issue() {
+    try {
+      if (host.status !== "ready") return;
+      if (!host.data.active) {
+        if (hostRelay.trim() && !hostRelay.trim().startsWith("https://")) {
+          toast.error("Enter a valid HTTPS relay URL first");
+          return;
+        }
+        const started = await host.run(() =>
+          startHost(
+            bind.trim() || undefined,
+            hostRelay.trim() || undefined,
+            hostToken.trim() || undefined,
+          ),
+        );
+        if (!started) return;
+      }
+      setIssued(await createPairingInvitation());
+    } catch (error) {
+      toast.error("Could not create invitation", {
+        description: errorMessage(error),
+      });
+    }
+  }
+
+  async function revokeInvite() {
+    try {
+      await revokePairingInvitation();
+      setIssued(null);
+      toast.success("Invitation revoked");
+    } catch (error) {
+      toast.error("Could not revoke invitation", {
+        description: errorMessage(error),
+      });
     }
   }
 
@@ -69,6 +158,36 @@ export function DevicesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <form
+              className="space-y-2 rounded-lg border p-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void redeem();
+              }}
+            >
+              <p className="font-medium">Pair with an invitation</p>
+              <p className="text-xs text-muted-foreground">
+                Paste an invitation created on the host. The host can create it
+                ahead of time. Nearby computers are found automatically.
+              </p>
+              <Input
+                aria-label="Pairing invitation"
+                placeholder="relay-invite1.…"
+                type="password"
+                autoComplete="off"
+                value={invitation}
+                onChange={(event) => setInvitation(event.target.value)}
+              />
+              <Input
+                aria-label="Optional host IP and port"
+                placeholder="Host IP:port if not discovered"
+                value={invitationAddress}
+                onChange={(event) => setInvitationAddress(event.target.value)}
+              />
+              <Button type="submit" disabled={adding || !invitation.trim()}>
+                <ShieldCheck /> Pair computer
+              </Button>
+            </form>
             {host.status === "ready" && host.data.controllerDiscoveryError && (
               <p role="status" className="text-sm text-muted-foreground">
                 Automatic discovery is unavailable. Add the device by IP.
@@ -96,6 +215,47 @@ export function DevicesPage() {
                 {adding ? "Adding…" : "Add"}
               </Button>
             </form>
+            <details className="space-y-2 text-sm">
+              <summary className="cursor-pointer">
+                Add an internet device
+              </summary>
+              <label className="block space-y-1">
+                <span>Self-hosted relay URL</span>
+                <Input
+                  value={relayUrl}
+                  onChange={(e) => setRelayUrl(e.target.value)}
+                  placeholder="https://relay.example.com"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span>Relay access token (if required)</span>
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  value={relayToken}
+                  onChange={(e) => setRelayToken(e.target.value)}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span>Host pairing ticket</span>
+                <Input
+                  value={ticket}
+                  onChange={(e) => setTicket(e.target.value)}
+                  placeholder="relay1.…"
+                />
+              </label>
+              <Button
+                variant="outline"
+                disabled={
+                  adding ||
+                  !relayUrl.trim().startsWith("https://") ||
+                  !ticket.trim().startsWith("relay1.")
+                }
+                onClick={() => void addInternet()}
+              >
+                Add internet device
+              </Button>
+            </details>
             {devices.status === "loading" && (
               <p className="text-sm text-muted-foreground">
                 Looking for devices…
@@ -128,7 +288,10 @@ export function DevicesPage() {
                     <div className="min-w-0">
                       <p className="font-medium">{device.name}</p>
                       <p className="break-all text-xs text-muted-foreground">
-                        {device.os} · {device.endpoint}
+                        {device.os} ·{" "}
+                        {device.internet
+                          ? "Self-hosted tunnel"
+                          : device.endpoint}
                       </p>
                     </div>
                     <Badge variant={device.trusted ? "secondary" : "outline"}>
@@ -251,7 +414,7 @@ export function DevicesPage() {
               <Radio className="size-4" /> Host this computer
             </CardTitle>
             <CardDescription>
-              Accept pairing requests here. Start screen sharing in Remote
+              Create an invitation to pair later. Start screen sharing in Remote
               Desktop.
             </CardDescription>
           </CardHeader>
@@ -264,6 +427,43 @@ export function DevicesPage() {
             )}
             {host.status === "ready" && (
               <>
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="font-medium">Pairing invitation</p>
+                  <p className="text-xs text-muted-foreground">
+                    Create a one-use invitation valid for 24 hours. This starts
+                    the pairing service if needed. Share it privately with the
+                    controller. Creating another revokes the previous one.
+                  </p>
+                  {issued && (
+                    <>
+                      <Input
+                        aria-label="Generated pairing invitation"
+                        readOnly
+                        value={issued[0]}
+                        onFocus={(event) => event.target.select()}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Expires {new Date(issued[1]).toLocaleString()}
+                      </p>
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void issue()}
+                    >
+                      {issued ? "Replace invitation" : "Create invitation"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => void revokeInvite()}
+                    >
+                      Revoke invitation
+                    </Button>
+                  </div>
+                </div>
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={host.data.active ? "secondary" : "outline"}>
                     {host.data.active ? "Pairing active" : "Stopped"}
@@ -287,6 +487,16 @@ export function DevicesPage() {
                   <p role="alert" className="text-sm text-destructive">
                     Host recovery failed and will retry. {host.data.hostError}
                   </p>
+                )}
+                {host.data.internetTicket && (
+                  <label className="block space-y-1">
+                    <span>Pairing ticket · select to copy</span>
+                    <Input
+                      readOnly
+                      value={host.data.internetTicket}
+                      onFocus={(event) => event.target.select()}
+                    />
+                  </label>
                 )}
                 {host.data.hostError && (
                   <Button
@@ -312,9 +522,38 @@ export function DevicesPage() {
                       value={bind}
                       onChange={(event) => setBind(event.target.value)}
                     />
+                    <label className="block space-y-1">
+                      <span>Self-hosted relay URL (optional)</span>
+                      <Input
+                        value={hostRelay}
+                        onChange={(e) => setHostRelay(e.target.value)}
+                        placeholder="https://relay.example.com"
+                      />
+                    </label>
+                    {hostRelay && (
+                      <label className="block space-y-1">
+                        <span>Relay access token (if required)</span>
+                        <Input
+                          type="password"
+                          autoComplete="off"
+                          value={hostToken}
+                          onChange={(e) => setHostToken(e.target.value)}
+                        />
+                      </label>
+                    )}
                     <Button
+                      disabled={Boolean(
+                        hostRelay.trim() &&
+                        !hostRelay.trim().startsWith("https://"),
+                      )}
                       onClick={() =>
-                        void host.run(() => startHost(bind.trim() || undefined))
+                        void host.run(() =>
+                          startHost(
+                            bind.trim() || undefined,
+                            hostRelay.trim() || undefined,
+                            hostToken.trim() || undefined,
+                          ),
+                        )
                       }
                     >
                       <Radio />

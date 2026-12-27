@@ -181,6 +181,8 @@ pub enum Message {
     TerminalResize { rows: u16, cols: u16 },
     /// Raw terminal bytes preserve UTF-8 boundaries and ANSI sequences.
     TerminalOutputBytes { data: Vec<u8> },
+    /// Redeem a host-issued, single-use invitation over the authenticated TLS connection.
+    PairingInvitation { request_id: String, token: [u8; 32] },
 }
 
 impl Message {
@@ -208,6 +210,7 @@ impl Message {
             Self::TerminalClose => "terminal_close",
             Self::TerminalResize { .. } => "terminal_resize",
             Self::TerminalOutputBytes { .. } => "terminal_output_bytes",
+            Self::PairingInvitation { .. } => "pairing_invitation",
         }
     }
 

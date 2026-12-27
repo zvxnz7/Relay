@@ -8,8 +8,8 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use relay_discovery::{DiscoveredDevice, DiscoveryRegistry, DiscoveryService, RegistryConfig};
-use relay_identity::DeviceIdentity;
-use relay_pairing::TrustStore;
+use relay_identity::{DeviceIdentity, cert_pem_from_der};
+use relay_pairing::{TrustStore, TrustedDevice, invitation::Invitation};
 
 use crate::device::{DeviceContext, run_device_task};
 use crate::{ConnectionState, ControllerConfig, DeviceCommand, DeviceEvent, DeviceView};
@@ -168,6 +168,160 @@ impl ControllerRuntime {
         &self,
         address: std::net::SocketAddr,
     ) -> Result<String, ControllerError> {
+        self.add_endpoint_inner(address, true).await
+    }
+
+    /// Resolve a loopback proxy without persisting its ephemeral address.
+    pub async fn add_transient_endpoint(
+        &self,
+        address: std::net::SocketAddr,
+    ) -> Result<String, ControllerError> {
+        if !address.ip().is_loopback() {
+            return Err(std::io::Error::other("A transient endpoint must be loopback").into());
+        }
+        self.add_endpoint_inner(address, false).await
+    }
+
+    /// Redeem a host invitation without requiring a simultaneous host approval.
+    /// The invitation's fingerprint is checked before its secret is transmitted.
+    pub async fn pair_with_invitation(
+        &self,
+        value: &str,
+        address: Option<std::net::SocketAddr>,
+    ) -> Result<String, ControllerError> {
+        use relay_transport::{ClientTransport, ConnectMode};
+        let invitation = Invitation::parse(value)?;
+        let id = invitation.host_id().to_owned();
+        if id == self.device_id() || self.trust.contains(&id) {
+            return Err(std::io::Error::other(
+                "This computer is already trusted or is the local computer",
+            )
+            .into());
+        }
+        let manual = self
+            .manual
+            .lock()
+            .map_err(|_| std::io::Error::other("Device list unavailable"))?
+            .get(&id)
+            .cloned();
+        let discovered = self
+            .registry
+            .list()
+            .into_iter()
+            .find(|device| device.device_id == id);
+        let endpoint = address
+            .or_else(|| manual.as_ref().and_then(|device| device.endpoint.parse().ok()))
+            .or_else(|| discovered.as_ref().and_then(|device| device.endpoint.parse().ok()))
+            .ok_or_else(|| std::io::Error::other("Host not discovered. Enter its IP address and port, or add its internet ticket first."))?;
+        if endpoint.port() == 0 || endpoint.ip().is_unspecified() {
+            return Err(std::io::Error::other("Enter a reachable host address and port").into());
+        }
+        let bind = if endpoint.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        }
+        .parse()
+        .expect("literal address");
+        let client = ClientTransport::new(bind).map_err(std::io::Error::other)?;
+        let mut connection = tokio::time::timeout(
+            Duration::from_secs(20),
+            client.connect(&self.identity, endpoint, ConnectMode::Pairing),
+        )
+        .await
+        .map_err(std::io::Error::other)?
+        .map_err(std::io::Error::other)?;
+        if connection.peer_device_id() != id {
+            connection.close("Host fingerprint mismatch");
+            return Err(std::io::Error::other(
+                "The host does not match the invitation fingerprint",
+            )
+            .into());
+        }
+        let info = relay_protocol::PeerInfo {
+            device_id: self.identity.device_id().into(),
+            name: hostname::get()
+                .ok()
+                .and_then(|name| name.into_string().ok())
+                .unwrap_or_else(|| "Relay controller".into()),
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            agent_version: env!("CARGO_PKG_VERSION").into(),
+            uptime_ms: 0,
+        };
+        let agent = tokio::time::timeout(Duration::from_secs(5), connection.handshake(info))
+            .await
+            .map_err(std::io::Error::other)?
+            .map_err(std::io::Error::other)?;
+        let request_id = format!("{:016x}", rand::random::<u64>());
+        connection
+            .send(&relay_protocol::Message::PairingInvitation {
+                request_id: request_id.clone(),
+                token: invitation.token(),
+            })
+            .await
+            .map_err(std::io::Error::other)?;
+        let response = tokio::time::timeout(Duration::from_secs(10), connection.recv())
+            .await
+            .map_err(std::io::Error::other)?
+            .map_err(std::io::Error::other)?;
+        match response {
+            relay_protocol::Message::PairingApproved {
+                request_id: reply,
+                device_id,
+            } if reply == request_id && device_id == id => {}
+            relay_protocol::Message::PairingRejected { reason, .. } => {
+                return Err(std::io::Error::other(reason).into());
+            }
+            _ => return Err(std::io::Error::other("Unexpected invitation response").into()),
+        }
+        let internet = address.is_none()
+            && manual
+                .as_ref()
+                .is_some_and(|device| device.fullname == "internet");
+        let manual_endpoint = address.is_some()
+            || manual
+                .as_ref()
+                .is_some_and(|device| device.fullname == "manual");
+        self.trust.add(TrustedDevice {
+            device_id: id.clone(),
+            name: agent.name.clone(),
+            os: agent.os.clone(),
+            tls_cert_pem: cert_pem_from_der(connection.peer_cert_der()),
+            endpoint_hint: (!internet).then(|| endpoint.to_string()),
+            manual_endpoint,
+            paired_at_ms: relay_pairing::current_time_ms(),
+            protocol_version: relay_protocol::PROTOCOL_VERSION,
+        })?;
+        if address.is_some() {
+            self.manual
+                .lock()
+                .map_err(|_| std::io::Error::other("Device list unavailable"))?
+                .insert(
+                    id.clone(),
+                    DiscoveredDevice {
+                        device_id: id.clone(),
+                        name: agent.name,
+                        os: agent.os,
+                        arch: agent.arch,
+                        protocol_version: relay_protocol::PROTOCOL_VERSION,
+                        agent_version: agent.agent_version,
+                        endpoint: endpoint.to_string(),
+                        fullname: "manual".into(),
+                        last_seen_ms: relay_pairing::current_time_ms(),
+                    },
+                );
+        }
+        connection.close("pairing complete");
+        self.send(&id, DeviceCommand::Retry);
+        Ok(id)
+    }
+
+    async fn add_endpoint_inner(
+        &self,
+        address: std::net::SocketAddr,
+        persist: bool,
+    ) -> Result<String, ControllerError> {
         use relay_transport::{ClientTransport, ConnectMode};
         let bind = if address.is_ipv4() {
             "0.0.0.0:0"
@@ -212,10 +366,12 @@ impl ControllerRuntime {
             protocol_version: relay_protocol::PROTOCOL_VERSION,
             agent_version: peer.agent_version,
             endpoint: address.to_string(),
-            fullname: "manual".into(),
+            fullname: if persist { "manual" } else { "internet" }.into(),
             last_seen_ms: relay_pairing::current_time_ms(),
         };
-        self.trust.set_manual_endpoint(&id, address.to_string())?;
+        if persist {
+            self.trust.set_manual_endpoint(&id, address.to_string())?;
+        }
         self.manual
             .lock()
             .map_err(|_| std::io::Error::other("Device list unavailable"))?
@@ -430,6 +586,7 @@ async fn watch_discovery(
                 if let Some(view) = views.get_mut(device_id) {
                     let trusted = context.trust.contains(device_id);
                     let changed = view.trusted != trusted
+                        || view.internet != (device.fullname == "internet")
                         || view.name != device.name
                         || view.endpoint != device.endpoint
                         || view.os != device.os
@@ -444,6 +601,7 @@ async fn watch_discovery(
                         );
                         view.name = device.name.clone();
                         view.trusted = trusted;
+                        view.internet = device.fullname == "internet";
                         view.endpoint = device.endpoint.clone();
                         view.os = device.os.clone();
                         view.arch = device.arch.clone();
@@ -458,6 +616,7 @@ async fn watch_discovery(
 
             let trusted = context.trust.contains(device_id);
             let view = DeviceView {
+                internet: device.fullname == "internet",
                 device_id: device_id.clone(),
                 name: device.name.clone(),
                 os: device.os.clone(),

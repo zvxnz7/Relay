@@ -72,11 +72,16 @@ function PairForm() {
   const [params] = useSearchParams();
   const requested = params.get("device");
   const [host, setHost] = useState(() => live.some((s) => s.host));
+  const [keepAvailable, setKeepAvailable] = useState(false);
   const [selectedPeer, setPeer] = useState<string | null>(
     () => live.find((s) => s.host)?.peer ?? null,
   );
   const [addressOverride, setAddress] = useState<string | null>(null);
   const [display, choose] = useState(() => params.get("display") ?? "");
+  const [internet, setInternet] = useState(false);
+  const [relayUrl, setRelayUrl] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [relayToken, setRelayToken] = useState("");
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
@@ -107,11 +112,16 @@ function PairForm() {
           hostStatus.status === "ready" ? (hostStatus.data.address ?? "") : "",
           live.filter((s) => s.host).map((s) => s.listenPort),
         )
-      : desktopAddress(remote?.endpoint ?? ""));
+      : remote?.internet
+        ? ""
+        : desktopAddress(remote?.endpoint ?? ""));
   const valid =
     trusted.some((device) => device.deviceId === peer) &&
     Boolean(
-      address.trim() &&
+      (address.trim() || (!host && internet)) &&
+      (!internet ||
+        (relayUrl.trim().startsWith("https://") &&
+          (host || ticket.trim().startsWith("relay1.")))) &&
       displays.status === "ready" &&
       displays.data.some((d) => d.id === display) &&
       !live.some((s) => s.id === `${host ? "host" : "view"}:${display}`) &&
@@ -126,9 +136,17 @@ function PairForm() {
           void run("session_start", {
             request: {
               host,
-              address: address.trim(),
+              keepAvailable: host && keepAvailable,
+              address: address.trim() || "0.0.0.0:1",
               peer,
               display,
+              internet: internet
+                ? {
+                    relayUrl: relayUrl.trim(),
+                    ticket: ticket.trim(),
+                    relayToken: relayToken.trim() || null,
+                  }
+                : null,
               ...grants,
             },
           });
@@ -225,6 +243,63 @@ function PairForm() {
               : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection."}
           </p>
           <div className="space-y-3 border-t pt-4">
+            <label className="flex items-center justify-between gap-3">
+              <span>Use self-hosted internet connectivity</span>
+              <Switch checked={internet} onCheckedChange={setInternet} />
+            </label>
+            {internet && (
+              <>
+                <label className="block space-y-1">
+                  <span>Self-hosted relay URL</span>
+                  <Input
+                    value={relayUrl}
+                    onChange={(e) => setRelayUrl(e.target.value)}
+                    placeholder="https://relay.example.com"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span>Relay access token (if required)</span>
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    value={relayToken}
+                    onChange={(e) => setRelayToken(e.target.value)}
+                  />
+                </label>
+                {!host && (
+                  <label className="block space-y-1">
+                    <span>Host connection ticket</span>
+                    <Input
+                      value={ticket}
+                      onChange={(e) => setTicket(e.target.value)}
+                      placeholder="relay1.…"
+                    />
+                  </label>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  A reachable direct address is tried first. Share the host
+                  ticket through a trusted channel. Both devices must be paired.
+                </p>
+              </>
+            )}
+          </div>
+          <div className="space-y-3 border-t pt-4">
+            {host && (
+              <label className="flex items-start gap-4">
+                <span className="flex-1">
+                  Allow repeat connections
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Keep this display available to the selected paired computer
+                    until you stop sharing or close Relay. The permissions below
+                    apply to each connection.
+                  </span>
+                </span>
+                <Switch
+                  checked={keepAvailable}
+                  onCheckedChange={setKeepAvailable}
+                />
+              </label>
+            )}
             {permissions.map(([key, title, description]) => (
               <label key={key} className="flex items-start gap-4">
                 <span className="flex-1">
@@ -339,6 +414,24 @@ export function RemoteDesktopPage() {
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               <p className="break-all font-mono text-xs">{s.peer}</p>
+              {s.internetTicket && (
+                <label className="block space-y-1">
+                  <span>Connection ticket · select to copy</span>
+                  <Input
+                    readOnly
+                    value={s.internetTicket}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+              )}
+              {s.path && (
+                <p className="text-xs text-muted-foreground">
+                  Path · {s.path.kind}
+                  {s.path.rttMs !== null && ` · ${s.path.rttMs} ms RTT`}
+                  {s.path.kind === "relay" &&
+                    ` · ↑ ${Math.round(s.path.uploadBytesPerSecond / 1024)} KiB/s · ↓ ${Math.round(s.path.downloadBytesPerSecond / 1024)} KiB/s`}
+                </p>
+              )}
               {s.host && s.listenPort && (
                 <p className="text-xs text-muted-foreground">
                   Listen port · {s.listenPort}
@@ -349,6 +442,12 @@ export function RemoteDesktopPage() {
                   <p>
                     {s.frames} frames {s.host ? "sent" : "presented"}
                   </p>
+                  {s.videoBitrate && (
+                    <p className="text-xs text-muted-foreground">
+                      Video target · {(s.videoBitrate / 1_000_000).toFixed(2)}{" "}
+                      Mbps
+                    </p>
+                  )}
                   {permissions.map(([key, title]) => (
                     <p key={key}>
                       {title} · {s[key] ? "Enabled" : "Off"}

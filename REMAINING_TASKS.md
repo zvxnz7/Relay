@@ -8,12 +8,12 @@ Before starting, read AGENTS.md, TASKS.md, PROGRESS.md, the architecture documen
 
 Work through the following milestones in order. Verify dependencies before beginning each milestone.
 
-- [ ] Verify completion of Tasks 001–007.
-- [ ] Complete Task 008.
-- [ ] Complete Task 009.
+- [x] Verify completion of Tasks 001–007. Hardware validation limits are recorded in PROGRESS.md.
+- [x] Complete Task 008 engineering work. Physical power and GPU checks remain.
+- [x] Complete Task 009 engineering work. Installation and login tests remain.
 - [x] Complete Task 010 engineering work. Physical validation and standalone
       release artifacts remain outstanding.
-- [ ] Complete Task 011.
+- [x] Complete Task 011 engineering work. Independent internet and deployment validation remain.
 - [ ] Complete Task 012.
 - [ ] Complete Task 013.
 - [ ] Complete Task 014.
@@ -218,24 +218,24 @@ Acceptance criterion: Relay v0.1 is a secure, installable and reliable remote de
 
 Enable Relay to connect computers outside the same local network without requiring users to configure a VPN manually.
 
-- [ ] Direct LAN connection preference.
-- [ ] Direct internet connectivity.
-- [ ] IPv4 and IPv6 support.
-- [ ] Secure rendezvous service.
+- [x] Direct LAN connection preference.
+- [x] Direct internet connectivity through reachable addresses.
+- [x] IPv4 and IPv6 addresses. Internet hosting uses an IPv4 loopback bridge.
+- [x] Secure rendezvous through the configured self-hosted iroh relay.
 - [ ] NAT traversal.
 - [ ] UDP hole punching.
-- [ ] Connectivity negotiation.
-- [ ] Encrypted relay fallback.
+- [x] Connectivity negotiation through iroh.
+- [x] Encrypted relay fallback implemented. Independent networks remain unverified.
 - [ ] CGNAT compatibility through fallback mechanisms.
 - [ ] Restrictive network compatibility.
-- [ ] Automatic connection path selection.
+- [x] Automatic connection path selection.
 - [ ] Connection migration and reconnection.
-- [ ] Adaptive bitrate based on network conditions.
-- [ ] Bandwidth and latency measurements.
-- [ ] Connection type indicators in the UI.
-- [ ] Self-hostable rendezvous and relay infrastructure.
-- [ ] Docker deployment documentation.
-- [ ] Abuse prevention and resource limits.
+- [x] Adaptive bitrate based on measured RTT and path changes.
+- [x] Bandwidth and latency measurements on the tunnel.
+- [x] Connection type indicators in the UI.
+- [x] Self-hostable rendezvous and relay infrastructure. Deployment remains unverified.
+- [x] Docker deployment documentation.
+- [x] Abuse prevention and resource limits.
 
 Preserve end-to-end encryption regardless of connection path. Rendezvous and relay infrastructure must not have access to decrypted desktop streams, clipboard contents, files or terminal sessions.
 

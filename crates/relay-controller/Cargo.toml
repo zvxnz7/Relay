@@ -23,3 +23,4 @@ rand = { workspace = true }
 [dev-dependencies]
 relay-agent = { path = "../relay-agent" }
 tracing-subscriber = { workspace = true }
+tempfile = "3"

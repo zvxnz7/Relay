@@ -9,6 +9,7 @@ members = [
   "crates/relay-transport",
   "crates/relay-pairing",
   "crates/relay-controller",
+  "crates/relay-connectivity",
   "crates/relay-agent",
   "crates/relay-input",
   "crates/relay-media",

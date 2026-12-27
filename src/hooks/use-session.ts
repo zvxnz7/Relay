@@ -25,6 +25,14 @@ export interface Session {
   frames: number;
   detail: string;
   transfer: string;
+  internetTicket?: string | null;
+  videoBitrate?: number | null;
+  path?: {
+    kind: string;
+    rttMs: number | null;
+    uploadBytesPerSecond: number;
+    downloadBytesPerSecond: number;
+  } | null;
 }
 export interface MonitorOption {
   id: string;

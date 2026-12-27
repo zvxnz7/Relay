@@ -1,0 +1,22 @@
+[package]
+name = "relay-connectivity"
+description = "Self-hosted peer connectivity and encrypted datagram forwarding for Relay"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version = "1.91"
+
+[dependencies]
+base64 = { workspace = true }
+bytes = "1"
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+relay-identity = { path = "../relay-identity" }
+relay-protocol = { path = "../relay-protocol" }
+relay-transport = { path = "../relay-transport" }

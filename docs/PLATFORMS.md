@@ -38,6 +38,7 @@ It does not validate physical display behavior or GPU acceleration.
 ## Platform scope
 
 Relay supports Windows and Linux desktops. A macOS desktop port is outside the
-project scope. Internet connectivity and iOS and Android controller apps are
-planned in Tasks 011 and 014. Building an iOS controller will require Apple's
-macOS and Xcode toolchain.
+project scope. Self-hosted internet connectivity is implemented with independent
+network validation outstanding. iOS and Android controllers are planned in
+Task 014. Building an iOS controller will require Apple's macOS and Xcode
+toolchain.

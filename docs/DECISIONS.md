@@ -482,3 +482,29 @@ file lock. Retain the Windows native plugins.
 **Rationale** - The older Linux D-Bus graph has a known advisory. Platform
 dependency graphs are audited separately because Cargo.lock includes inactive
 target dependencies.
+
+## D038 - Use an explicitly configured self-hosted internet relay
+
+**Status** - Accepted for Task 011 (2026-12-27)
+
+**Decision** - Use iroh for path discovery and encrypted datagram forwarding
+through a user-operated HTTPS relay. Keep Relay's pinned QUIC/TLS session
+inside the tunnel. Prefer a reachable direct address when supplied.
+
+**Rationale** - The relay can observe routing metadata and traffic volume,
+while the inner session protects desktop and management contents. Ordinary
+LAN operation needs no internet service or external account. Deployment and
+NAT behavior still need testing on independent networks.
+
+## D039 - Offer asynchronous pairing and explicit repeat access
+
+**Status** - Accepted for Task 011 (2026-12-27)
+
+**Decision** - Let a host create a 24-hour, one-use invitation. Verify the
+host fingerprint before sending its random token over TLS. Store the token
+hash and consume it under a file lock. Allow an interactive host to keep a
+selected display available to one paired controller until sharing stops.
+
+**Rationale** - Setup and connection can happen at different times. The
+invitation is a bearer secret and must be shared privately. Repeat access
+retains the host's explicit permission choices and certificate checks.

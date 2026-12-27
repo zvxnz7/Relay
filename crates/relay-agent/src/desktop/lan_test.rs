@@ -26,6 +26,7 @@ async fn isolated_reconnect() -> Result<()> {
     let address = socket.local_addr()?;
     drop(socket);
     host.start(Request {
+        keep_available: true,
         host: true,
         address,
         peer: controller.device_id().into(),
@@ -35,6 +36,7 @@ async fn isolated_reconnect() -> Result<()> {
         clipboard_files: false,
         files: false,
         audio: false,
+        internet: None,
     })?;
 
     let connect_and_read = || async {
@@ -83,6 +85,27 @@ async fn isolated_reconnect() -> Result<()> {
     drop(first);
     let second = timeout(45 * SECOND, async {
         loop {
+            let status = host.status()?;
+            if status.phase == "error" {
+                return Err(status.detail.into());
+            }
+            match timeout(3 * SECOND, connect_and_read()).await {
+                Ok(Ok(channels)) => {
+                    break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(channels);
+                }
+                _ => sleep(Duration::from_millis(250)).await,
+            }
+        }
+    })
+    .await??;
+    second.connection.close(0u32.into(), b"Session ended");
+    drop(second);
+    let third = timeout(45 * SECOND, async {
+        loop {
+            let status = host.status()?;
+            if status.phase == "error" {
+                return Err(status.detail.into());
+            }
             match timeout(3 * SECOND, connect_and_read()).await {
                 Ok(Ok(channels)) => {
                     break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(channels);
@@ -93,7 +116,7 @@ async fn isolated_reconnect() -> Result<()> {
     })
     .await??;
     host.stop()?;
-    let reason = timeout(5 * SECOND, second.connection.closed()).await?;
+    let reason = timeout(5 * SECOND, third.connection.closed()).await?;
     assert!(matches!(
         reason,
         quinn::ConnectionError::ApplicationClosed(ref close) if close.error_code == 0u32.into()

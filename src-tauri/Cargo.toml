@@ -32,6 +32,7 @@ relay-identity = { path = "../crates/relay-identity" }
 relay-pairing = { path = "../crates/relay-pairing" }
 relay-protocol = { path = "../crates/relay-protocol" }
 relay-transport = { path = "../crates/relay-transport" }
+relay-connectivity = { path = "../crates/relay-connectivity" }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 drag = "2.2"

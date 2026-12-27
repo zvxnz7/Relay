@@ -34,6 +34,7 @@ pub fn launch(
     bind: Option<SocketAddr>,
     data_dir: Option<&Path>,
     name: Option<&str>,
+    relay_url: Option<&str>,
     options: &Options,
 ) -> io::Result<()> {
     for name in ["Xvfb", "xauth", "xterm", "xvfb-run"] {
@@ -84,6 +85,9 @@ pub fn launch(
     if let Some(name) = name {
         cmd.arg("--name").arg(name);
     }
+    if let Some(url) = relay_url {
+        cmd.arg("--relay-url").arg(url);
+    }
     cmd.args(["share", "--monitor", "1"]);
     if options.one_use {
         cmd.arg("--one-use");
@@ -128,6 +132,7 @@ impl Terminal {
                 "-sb",
             ])
             .env_remove("RELAY_PRIVATE_TERMINAL")
+            .env_remove("RELAY_RELAY_TOKEN")
             .stdin(Stdio::null())
             .spawn()?;
         let mut terminal = Self(child);

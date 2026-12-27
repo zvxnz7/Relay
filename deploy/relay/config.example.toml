@@ -1,0 +1,21 @@
+# Replace the hostname with the public DNS name on the TLS certificate.
+relay_urls = ["https://relay.example.com/"]
+min_protocol_version = "iroh-relay-v3"
+http_bind_addr = "0.0.0.0:8080"
+enable_quic_addr_discovery = true
+enable_metrics = false
+
+[tls]
+cert_mode = "Manual"
+https_bind_addr = "0.0.0.0:8443"
+quic_bind_addr = "0.0.0.0:7824"
+manual_cert_path = "/run/relay-tls/fullchain.pem"
+manual_key_path = "/run/relay-tls/privkey.pem"
+
+[limits]
+accept_conn_limit = 10.0
+accept_conn_burst = 30
+
+[limits.client.rx]
+bytes_per_second = 8000000
+max_burst_bytes = 1000000

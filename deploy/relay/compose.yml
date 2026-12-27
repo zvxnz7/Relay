@@ -1,0 +1,19 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      IROH_RELAY_ACCESS_TOKEN: ${RELAY_ACCESS_TOKEN:?Set RELAY_ACCESS_TOKEN in .env}
+      RUST_LOG: warn
+    ports:
+      - "80:8080/tcp"
+      - "443:8443/tcp"
+      - "7824:7824/udp"
+    volumes:
+      - ./config.toml:/etc/relay/config.toml:ro
+      - ./tls:/run/relay-tls:ro

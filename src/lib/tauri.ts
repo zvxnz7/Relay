@@ -66,6 +66,7 @@ export interface DeviceView {
   agentVersion: string;
   /** Current network endpoint of the agent, if known. */
   endpoint: string | null;
+  internet?: boolean;
   /** Whether the controller holds a pinned identity for this device. */
   trusted: boolean;
   state: ConnectionState;
@@ -90,6 +91,31 @@ export function addDevice(address: string): Promise<string> {
   return invoke("devices_add", { address });
 }
 
+export function pairWithInvitation(
+  invitation: string,
+  address?: string,
+): Promise<string> {
+  return invoke("devices_pair_invitation", {
+    invitation,
+    address: address || null,
+  });
+}
+
+export const createPairingInvitation = () =>
+  invoke<[string, number]>("host_invitation_create");
+export const revokePairingInvitation = () =>
+  invoke<void>("host_invitation_revoke");
+
+export function addInternetDevice(
+  relayUrl: string,
+  ticket: string,
+  relayToken?: string,
+): Promise<string> {
+  return invoke("devices_add_internet", {
+    config: { relayUrl, ticket, relayToken: relayToken || null },
+  });
+}
+
 export interface TrustedView {
   deviceId: string;
   name: string;
@@ -104,6 +130,7 @@ export interface HostStatus {
   controllerId: string | null;
   controllerDiscoveryError: string | null;
   hostError?: string | null;
+  internetTicket?: string | null;
   pending: {
     requestId: string;
     controllerId: string;
@@ -115,8 +142,16 @@ export interface HostStatus {
 }
 
 export const fetchHostStatus = () => invoke<HostStatus>("host_status");
-export const startHost = (address?: string) =>
-  invoke<void>("host_start", { address: address || null });
+export const startHost = (
+  address?: string,
+  relayUrl?: string,
+  relayToken?: string,
+) =>
+  invoke<void>("host_start", {
+    address: address || null,
+    relayUrl: relayUrl || null,
+    relayToken: relayToken || null,
+  });
 export const stopHost = () => invoke<void>("host_stop");
 export const respondToPairing = (requestId: string, approve: boolean) =>
   invoke<void>("host_pair_respond", { requestId, approve });

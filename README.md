@@ -164,15 +164,19 @@ cargo test
 
 ## Combined desktop app
 
-Run the app from this folder. On the host, start the pairing service in Devices. On the
-controller, pair with the host and compare the six-digit code on both
-computers. The host can approve or deny the request in Devices. Paired trust
-survives restarts and can be revoked on either computer.
+Run the app from this folder. On the host, create a private one-use invitation
+in Devices. Paste it into Devices on the controller to pair later. The host
+starts its pairing service when creating the invitation. The six-digit
+comparison flow remains available. Paired trust survives restarts and can be
+revoked on either computer.
 
 In Remote Desktop, choose whether to share a display or view another
 computer. Select the paired peer and enable only the permissions both
 endpoints should grant. Start the host session before connecting the viewer.
-The viewer fills the selected physical monitor. On Windows, input is routed
+Enable **Allow repeat connections** on the host to leave a display available
+to the selected paired controller until sharing stops or Relay closes. The
+controller can connect later. The viewer fills the selected physical monitor.
+On Windows, input is routed
 while the pointer is on that monitor. Ctrl+Alt+Shift+F12 ends input routing.
 Use **Shortcuts** to configure next and previous assigned-monitor switching.
 The defaults are Ctrl+Alt+F9 and Ctrl+Alt+F10. These shortcuts require a
@@ -266,3 +270,9 @@ The monitor samples at a configurable interval and keeps a bounded chart
 history. GPU and battery readings appear when supported by the host. Process
 termination requires a separate permission and checks the process creation
 identity before acting. Power schedules are cancelled when the agent stops.
+
+## Self-hosted internet connections
+
+Relay supports opt-in self-hosted internet routes. See
+[internet connectivity](docs/INTERNET.md) for deployment, pairing and
+headless Linux instructions.

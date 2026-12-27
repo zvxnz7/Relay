@@ -451,3 +451,25 @@ transport (see docs/ROADMAP.md M1).
 - Physical GPU and display performance, extended leak profiling, live
   installation and power transitions remain unverified. No standalone
   artifacts were built.
+
+### Task 011 — Self-hosted internet connectivity and pairing
+
+- Added direct-first, opt-in self-hosted iroh routes with encrypted inner
+  QUIC/TLS, bounded packet forwarding, path statistics and conservative
+  RTT-based video bitrate adaptation.
+- Added a relay container example and deployment guide. No public relay is
+  selected automatically.
+- Added host-issued, single-use invitations valid for 24 hours. The controller
+  checks the host fingerprint before sending the secret over TLS. The host
+  stores its hash and pins the controller certificate after redemption.
+- Added optional repeat desktop access for one selected paired controller.
+  The host can arm sharing in advance and stop it at any time.
+- Windows workspace Clippy and tests passed, including real loopback TLS
+  invitation redemption, wrong-host rejection and single-use enforcement.
+  Linux agent, pairing and connectivity tests, the invitation test, desktop
+  compilation and Clippy passed in an isolated source tree. A private Xvfb
+  test verified interrupted and clean-disconnect repeat access. It exposed a
+  socket-rebinding issue that was fixed by retaining the listener.
+- Independent WAN, NAT traversal, relay deployment and migration tests
+  require separate networks and a deployed relay. No standalone artifacts
+  were built.

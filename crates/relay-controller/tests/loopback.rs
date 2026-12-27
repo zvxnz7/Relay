@@ -90,6 +90,60 @@ fn find_device(
         .find(|device| device.device_id == device_id)
 }
 
+#[tokio::test]
+async fn invitation_pairs_without_simultaneous_approval_and_is_single_use() {
+    let agent_dir = tempfile::tempdir().unwrap();
+    let controller_dir = tempfile::tempdir().unwrap();
+    let other_dir = tempfile::tempdir().unwrap();
+    let agent = relay_agent::AgentRuntime::start(relay_agent::AgentConfig {
+        data_dir: agent_dir.path().to_owned(),
+        bind_addr: agent_bind(),
+        display_name: Some("Invitation host".into()),
+        pairing: PairingRegistryConfig::default(),
+    })
+    .await
+    .unwrap();
+    let runtime = ControllerRuntime::start(controller_config(controller_dir.path().to_owned()))
+        .await
+        .unwrap();
+    let other = ControllerRuntime::start(controller_config(other_dir.path().to_owned()))
+        .await
+        .unwrap();
+    let store = relay_pairing::invitation::InvitationStore::new(agent_dir.path());
+    let (invitation, _) = store.issue(agent.device_id()).unwrap();
+    let address = agent.local_addr();
+    let wrong_host = invitation.replacen(agent.device_id(), &"0".repeat(64), 1);
+    assert!(
+        runtime
+            .pair_with_invitation(&wrong_host, Some(address))
+            .await
+            .is_err()
+    );
+    let id = runtime
+        .pair_with_invitation(&invitation, Some(address))
+        .await
+        .unwrap();
+    assert_eq!(id, agent.device_id());
+    assert!(agent.trust_store().get(runtime.device_id()).is_some());
+    assert!(runtime.trust_store().contains(&id));
+    assert!(
+        other
+            .pair_with_invitation(&invitation, Some(address))
+            .await
+            .is_err()
+    );
+    assert!(!agent.trust_store().contains(other.device_id()));
+    wait_for(
+        Duration::from_secs(15),
+        "automatic pinned connection",
+        || find_device(&runtime, &id).filter(|device| device.state == ConnectionState::Connected),
+    )
+    .await;
+    runtime.shutdown().await;
+    other.shutdown().await;
+    agent.shutdown().await;
+}
+
 /// Polls `probe` every 100 ms until it returns `Some`, failing after
 /// `timeout`.
 async fn wait_for<T>(

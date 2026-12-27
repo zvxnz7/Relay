@@ -414,13 +414,70 @@ async fn handle_session(
         session.close("controller certificate changed; pair again");
         return Ok(());
     }
-    match pairing_session(&mut session, &controller, None, context).await? {
+    let outcome = match wait_for_pairing_start(&mut session).await? {
+        Some(PairingStart::Request(request_id, nonce)) => {
+            pairing_session(
+                &mut session,
+                &controller,
+                Some((request_id, nonce)),
+                context,
+            )
+            .await?
+        }
+        Some(PairingStart::Invitation(request_id, token)) => {
+            redeem_invitation(&mut session, &controller, request_id, token, context).await?
+        }
+        None => PairingOutcome::Rejected,
+    };
+    match outcome {
         PairingOutcome::Approved => {
             finish_pairing(&mut session).await;
             Ok(())
         }
         PairingOutcome::Rejected => Ok(()),
     }
+}
+
+async fn redeem_invitation(
+    session: &mut AgentSession,
+    controller: &relay_protocol::PeerInfo,
+    request_id: String,
+    token: [u8; 32],
+    context: &SessionContext,
+) -> Result<PairingOutcome, AgentError> {
+    let valid_request = !request_id.is_empty()
+        && request_id.len() <= 64
+        && request_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    let store = relay_pairing::invitation::InvitationStore::new(&context.data_dir);
+    if !valid_request || !store.consume(&token)? {
+        session
+            .send(&Message::PairingRejected {
+                request_id,
+                reason: "Invitation is invalid, expired or already used".into(),
+            })
+            .await?;
+        return Ok(PairingOutcome::Rejected);
+    }
+    context.trust.add(TrustedDevice {
+        device_id: controller.device_id.clone(),
+        name: controller.name.clone(),
+        os: controller.os.clone(),
+        tls_cert_pem: cert_pem_from_der(session.peer_cert_der()),
+        endpoint_hint: None,
+        manual_endpoint: false,
+        paired_at_ms: current_time_ms(),
+        protocol_version: PROTOCOL_VERSION,
+    })?;
+    session
+        .send(&Message::PairingApproved {
+            request_id,
+            device_id: context.identity.device_id().into(),
+        })
+        .await?;
+    tracing::info!(device_id = %controller.device_id, "controller paired using invitation");
+    Ok(PairingOutcome::Approved)
 }
 
 /// Result of a pairing flow for one controller session.
@@ -578,10 +635,7 @@ async fn pairing_session(
 ) -> Result<PairingOutcome, AgentError> {
     let (request_id, controller_nonce) = match pending {
         Some(pair) => pair,
-        None => match wait_for_pairing_request(session).await? {
-            Some(pair) => pair,
-            None => return Ok(PairingOutcome::Rejected),
-        },
+        None => return Ok(PairingOutcome::Rejected),
     };
     if request_id.is_empty()
         || request_id.len() > 64
@@ -762,9 +816,14 @@ async fn pairing_session(
 /// Waits for the controller's [`Message::PairingRequest`].
 ///
 /// Returns `None` when the controller disconnects first.
-async fn wait_for_pairing_request(
+enum PairingStart {
+    Request(String, [u8; 32]),
+    Invitation(String, [u8; 32]),
+}
+
+async fn wait_for_pairing_start(
     session: &mut AgentSession,
-) -> Result<Option<(String, [u8; 32])>, AgentError> {
+) -> Result<Option<PairingStart>, AgentError> {
     // The approval window starts only after a valid pairing request arrives.
     let timeout = tokio::time::sleep(Duration::from_secs(10));
     tokio::pin!(timeout);
@@ -772,7 +831,10 @@ async fn wait_for_pairing_request(
         tokio::select! {
             result = session.recv() => match result {
                 Ok(Message::PairingRequest { request_id, nonce, .. }) => {
-                    return Ok(Some((request_id, nonce)));
+                    return Ok(Some(PairingStart::Request(request_id, nonce)));
+                }
+                Ok(Message::PairingInvitation { request_id, token }) => {
+                    return Ok(Some(PairingStart::Invitation(request_id, token)));
                 }
                 Ok(Message::Goodbye { .. }) => return Ok(None),
                 Ok(other) => {

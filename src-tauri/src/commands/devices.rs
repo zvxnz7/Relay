@@ -11,11 +11,13 @@
 //! device list so it can never drift out of sync.
 
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use relay_agent::{AgentConfig, AgentRuntime};
+use relay_connectivity::{Hosted, InternetConfig, Tunnel};
 use relay_controller::{ControllerConfig, ControllerRuntime, DeviceCommand, DeviceView};
 use relay_identity::{DataRole, DeviceIdentity, default_data_dir};
 use relay_pairing::{PairingStatus, TrustStore};
@@ -37,6 +39,7 @@ pub struct DevicesState {
     runtime: Option<Arc<ControllerRuntime>>,
     startup_error: Option<String>,
     pub(crate) host: Mutex<HostState>,
+    tunnels: Mutex<HashMap<String, Tunnel>>,
 }
 
 /// Tracks an explicitly requested host and retries failed core tasks with a cap.
@@ -47,6 +50,9 @@ pub(crate) struct HostState {
     error: Option<String>,
     failures: u32,
     retry_at: Option<Instant>,
+    hosted: Option<Hosted>,
+    relay_url: Option<String>,
+    relay_token: Option<String>,
 }
 
 impl HostState {
@@ -108,9 +114,17 @@ impl HostState {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown().await;
         }
-        match AgentRuntime::start(config).await {
-            Ok(runtime) => {
+        self.hosted.take();
+        match start_runtime(
+            config,
+            self.relay_url.as_deref(),
+            self.relay_token.as_deref(),
+        )
+        .await
+        {
+            Ok((runtime, hosted)) => {
                 self.runtime = Some(runtime);
+                self.hosted = hosted;
                 self.error = None;
                 self.failures = 0;
                 self.retry_at = None;
@@ -130,10 +144,44 @@ impl HostState {
         self.error = None;
         self.failures = 0;
         self.retry_at = None;
+        self.hosted.take();
+        self.relay_url = None;
+        self.relay_token = None;
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown().await;
         }
     }
+}
+
+async fn start_runtime(
+    config: AgentConfig,
+    relay: Option<&str>,
+    token: Option<&str>,
+) -> Result<(AgentRuntime, Option<Hosted>)> {
+    if relay.is_some()
+        && (!config.bind_addr.is_ipv4()
+            || !(config.bind_addr.ip().is_unspecified() || config.bind_addr.ip().is_loopback()))
+    {
+        return Err(controller_error(
+            "Internet hosting requires a wildcard or loopback IPv4 listen address",
+        ));
+    }
+    let runtime = AgentRuntime::start(config)
+        .await
+        .map_err(controller_error)?;
+    let hosted = if let Some(url) = relay {
+        let local = std::net::SocketAddr::from(([127, 0, 0, 1], runtime.local_addr().port()));
+        match Hosted::start(url, token, local).await {
+            Ok(hosted) => Some(hosted),
+            Err(error) => {
+                runtime.shutdown().await;
+                return Err(controller_error(error));
+            }
+        }
+    } else {
+        None
+    };
+    Ok((runtime, hosted))
 }
 
 fn host_config(address: Option<String>) -> Result<AgentConfig> {
@@ -176,6 +224,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                     runtime: Some(runtime),
                     startup_error: None,
                     host: Mutex::new(HostState::default()),
+                    tunnels: Mutex::new(HashMap::new()),
                 }
             }
             Err(error) => {
@@ -184,6 +233,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                     runtime: None,
                     startup_error: Some(error.to_string()),
                     host: Mutex::new(HostState::default()),
+                    tunnels: Mutex::new(HashMap::new()),
                 }
             }
         };
@@ -265,11 +315,12 @@ pub fn device_disconnect(state: tauri::State<'_, DevicesState>, device_id: Strin
 
 /// Revokes trust and returns the device to the unpaired state.
 #[tauri::command]
-pub fn device_forget(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
+pub async fn device_forget(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
     state
         .runtime()?
         .forget(&device_id)
         .map_err(controller_error)?;
+    state.tunnels.lock().await.remove(&device_id);
     Ok(())
 }
 
@@ -294,6 +345,68 @@ pub async fn devices_add(state: tauri::State<'_, DevicesState>, address: String)
         .map_err(controller_error)
 }
 
+/// Pair using a host-issued invitation. Discovery supplies the address when possible.
+#[tauri::command]
+pub async fn devices_pair_invitation(
+    state: tauri::State<'_, DevicesState>,
+    invitation: String,
+    address: Option<String>,
+) -> Result<String> {
+    let address = address
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| value.trim().parse::<std::net::SocketAddr>())
+        .transpose()
+        .map_err(controller_error)?;
+    let runtime = Arc::clone(state.runtime()?);
+    runtime
+        .pair_with_invitation(&invitation, address)
+        .await
+        .map_err(controller_error)
+}
+
+/// Issue a single-use invitation on this computer, replacing any previous one.
+#[tauri::command]
+pub fn host_invitation_create() -> Result<(String, u64)> {
+    let directory = default_data_dir(DataRole::Agent);
+    let identity = DeviceIdentity::load_or_create(&directory).map_err(controller_error)?;
+    relay_pairing::invitation::InvitationStore::new(&directory)
+        .issue(identity.device_id())
+        .map_err(controller_error)
+}
+
+/// Invalidate an unused invitation on this computer.
+#[tauri::command]
+pub fn host_invitation_revoke() -> Result<()> {
+    relay_pairing::invitation::InvitationStore::new(&default_data_dir(DataRole::Agent))
+        .revoke()
+        .map_err(controller_error)
+}
+
+/// Resolve an opt-in self-hosted tunnel. Pairing still uses the normal
+/// end-to-end TLS handshake and comparison code.
+#[tauri::command]
+pub async fn devices_add_internet(
+    state: tauri::State<'_, DevicesState>,
+    config: InternetConfig,
+) -> Result<String> {
+    let runtime = Arc::clone(state.runtime()?);
+    let mut tunnels = state.tunnels.lock().await;
+    if tunnels.len() >= 16 {
+        return Err(controller_error(
+            "Close Relay to clear the limit of 16 internet tunnels",
+        ));
+    }
+    let tunnel = Tunnel::connect_dynamic(&config)
+        .await
+        .map_err(controller_error)?;
+    let id = runtime
+        .add_transient_endpoint(tunnel.address())
+        .await
+        .map_err(controller_error)?;
+    tunnels.insert(id.clone(), tunnel);
+    Ok(id)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStatus {
@@ -304,6 +417,7 @@ pub struct HostStatus {
     controller_id: Option<String>,
     controller_discovery_error: Option<String>,
     host_error: Option<String>,
+    internet_ticket: Option<String>,
     pending: Vec<PendingView>,
     trusted: Vec<TrustedView>,
 }
@@ -377,6 +491,10 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
             .as_ref()
             .and_then(|runtime| runtime.discovery_error().map(str::to_owned)),
         host_error: host.error.clone(),
+        internet_ticket: host
+            .hosted
+            .as_ref()
+            .map(|hosted| hosted.ticket().to_owned()),
         pending,
         trusted: store
             .list()
@@ -396,6 +514,8 @@ pub async fn host_start(
     state: tauri::State<'_, DevicesState>,
     background: tauri::State<'_, super::background::Background>,
     address: Option<String>,
+    relay_url: Option<String>,
+    relay_token: Option<String>,
 ) -> Result<()> {
     let mut host = state.host.lock().await;
     if host.runtime.as_ref().is_some_and(AgentRuntime::is_running) {
@@ -403,11 +523,13 @@ pub async fn host_start(
     }
     let config = host_config(address)?;
     host.stop().await;
-    let runtime = AgentRuntime::start(config.clone())
-        .await
-        .map_err(controller_error)?;
+    let (runtime, hosted) =
+        start_runtime(config.clone(), relay_url.as_deref(), relay_token.as_deref()).await?;
     host.runtime = Some(runtime);
     host.desired = Some(config);
+    host.hosted = hosted;
+    host.relay_url = relay_url;
+    host.relay_token = relay_token;
     if let Err(error) = background.remember_host(host.address()) {
         host.stop().await;
         return Err(error);
@@ -521,6 +643,7 @@ mod tests {
             runtime: None,
             startup_error: Some("identity: boom".into()),
             host: Mutex::new(HostState::default()),
+            tunnels: Mutex::new(HashMap::new()),
         };
 
         let error = send(&state, "abc123", DeviceCommand::Pair).expect_err("no runtime");
@@ -539,6 +662,7 @@ mod tests {
             runtime: None,
             startup_error: None,
             host: Mutex::new(HostState::default()),
+            tunnels: Mutex::new(HashMap::new()),
         };
 
         let Err(error) = state.runtime() else {

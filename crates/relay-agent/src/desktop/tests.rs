@@ -64,6 +64,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
     let mut reopened = Desktop::paired(directory.path().to_owned())?;
     assert_eq!(fingerprint, reopened.status()?.fingerprint);
     let result = desktop.start(Request {
+        keep_available: false,
         host: false,
         address: "127.0.0.1:51821".parse()?,
         peer: "b".repeat(64),
@@ -73,6 +74,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         clipboard_files: false,
         files: false,
         audio: false,
+        internet: None,
     });
     assert!(result.unwrap_err().to_string().contains("Pair this device"));
     Ok(())
@@ -387,7 +389,7 @@ async fn physical_loopback() -> Result<()> {
     let viewer = Shared::default();
     let result = timeout(45 * SECOND, async {
         tokio::select! {
-            r=video::publish(h.video.0,&displays[0],&host)=>r,
+            r=video::publish(h.video.0,&displays[0],&host,None)=>r,
             r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer)=>r,
             r=ready.changed()=>{r?;tokio::task::yield_now().await;Ok(())}
         }

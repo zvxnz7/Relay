@@ -5,6 +5,7 @@
 //! - [`pending`]: the agent-side pending-pairing registry with expiry and
 //!   rate limiting, shared with the local approval CLI through a JSON file.
 
+pub mod invitation;
 pub mod pending;
 pub mod sas;
 pub mod store;

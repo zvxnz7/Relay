@@ -99,6 +99,7 @@ impl DeviceContext {
         {
             view.name = current.name.clone();
             view.endpoint = current.endpoint.clone();
+            view.internet = current.internet;
         }
     }
 
@@ -114,6 +115,7 @@ impl DeviceContext {
                 Some(existing) => DeviceView {
                     name: existing.name.clone(),
                     endpoint: existing.endpoint.clone(),
+                    internet: existing.internet,
                     os: existing.os.clone(),
                     arch: existing.arch.clone(),
                     agent_version: existing.agent_version.clone(),
@@ -198,6 +200,7 @@ pub(crate) async fn run_device_task(
     let device_id = discovered.device_id.clone();
     let trusted = context.trust.contains(&device_id);
     let mut view = DeviceView {
+        internet: discovered.fullname == "internet",
         device_id: device_id.clone(),
         name: discovered.name.clone(),
         os: discovered.os.clone(),
@@ -328,6 +331,9 @@ async fn run_waiting(
             _ = shutdown.changed() => return WaitingOutcome::Shutdown,
             command = commands.recv() => match command {
                 None => return WaitingOutcome::Shutdown,
+                Some(DeviceCommand::Retry) if context.trust.contains(&view.device_id) => {
+                    return WaitingOutcome::Paired;
+                }
                 Some(DeviceCommand::Pair) => {
                     match run_pairing(context, view, commands).await {
                         PairingOutcome::Paired => return WaitingOutcome::Paired,
@@ -577,11 +583,20 @@ async fn run_pairing(
             name: agent.name.clone(),
             os: agent.os.clone(),
             tls_cert_pem: cert_pem_from_der(connection.peer_cert_der()),
-            endpoint_hint: Some(addr.to_string()),
+            endpoint_hint: (!context.manual.lock().is_ok_and(|devices| {
+                devices
+                    .get(&view.device_id)
+                    .is_some_and(|device| device.fullname == "internet")
+            }))
+            .then(|| addr.to_string()),
             manual_endpoint: context
                 .manual
                 .lock()
-                .map(|devices| devices.contains_key(&view.device_id))
+                .map(|devices| {
+                    devices
+                        .get(&view.device_id)
+                        .is_some_and(|device| device.fullname != "internet")
+                })
                 .unwrap_or(false),
             paired_at_ms: current_time_ms(),
             protocol_version: PROTOCOL_VERSION,
