@@ -70,8 +70,30 @@ receiver. A real host must authenticate the peer, obtain the local decision,
 and send chunks over its existing transport. `bridge` is an in-process helper
 for demonstrations and tests. The main Tauri application is unchanged.
 
+For controller-mediated remote-to-remote transfers, use
+`AcceptedDrop::accept_relayed` with a `RelayContext` containing the authenticated
+controller identity and the destination's local `RelayPermission`. The
+controller must authenticate the source and verify its manifest before forwarding.
+The destination authorizes the controller's share grant and displays the source
+as a controller assertion when requesting local approval. Never accept relay
+permission or user approval from a peer message.
+
 On Linux, `sh scripts/test-native-panels-x11.sh` exercises a native drag on a
 private Xvfb display. It requires Xvfb, xauth, xdotool, OpenSSL and Python 3.
+On Windows, the following test exercises shell HDROP parsing with synthetic
+data. It does not simulate an interactive OLE drag.
+
+```sh
+cargo test --locked -p relay-files --features native-drag-demo --example native-panels
+```
+
+To exercise the Windows subclass and event delivery in a private noninteractive
+window station, run the opt-in test outside sandboxes that block station creation.
+It sends a synthetic shell drop and never switches the physical desktop.
+
+```sh
+cargo test --locked -p relay-files --features native-drag-demo --example native-panels panels::windows::tests::isolated_native_drop_target -- --ignored --exact
+```
 
 ## Rust usage
 
@@ -97,11 +119,11 @@ Receiver::with_limits validates the manifest and disk budget. Create directories
 
 ## Transport integration
 
-Authenticate before dispatching any request. Bind the connection identity to a locally opened share and call execute with locally determined approvals. Deliver offers, acceptance, rejection, configuration, cancellation, resume and completion reliably and in order. Chunk streams require ordered offsets per file or a bounded reordering layer. Enforce frame sizes before deserialization. Never trust a peer-supplied path, size, hash, permission or confirmation. Apply bounded queues and the manager's credits before reading or sending chunks. A final acknowledgement follows successful integrity verification.
+Authenticate before dispatching any request. Bind the connection identity to a locally opened share and call execute with locally determined approvals. Deliver `Message::DropOffer`, offers, acceptance, rejection, configuration, cancellation, resume and completion reliably and in order. Chunk streams require ordered offsets per file or a bounded reordering layer. Enforce frame sizes before deserialization. Never trust a peer-supplied path, size, hash, permission or confirmation. Apply bounded queues and the manager's credits before reading or sending chunks. A final acknowledgement follows successful integrity verification.
 
 ## Limitations and dependencies
 
-Listings sort up to 100,000 entries in memory and return at most 256 per page. Root watches are nonrecursive invalidations. Cross-volume moves fail. Destination directories may be merged; files never overwrite by default. Windows UNC roots work when explicitly configured and permitted by the OS. Filesystem semantics vary on network mounts. Native drag-and-drop requires a future window/frontend adapter.
+Listings sort up to 100,000 entries in memory and return at most 256 per page. Root watches are nonrecursive invalidations. Cross-volume moves fail. Destination directories may be merged; files never overwrite by default. Windows UNC roots work when explicitly configured and permitted by the OS. Filesystem semantics vary on network mounts. Production drag-and-drop requires a future window/frontend adapter.
 
 Cap-std and cap-fs-ext use Apache-2.0 with LLVM exception, Apache-2.0 or MIT. BLAKE3 offers CC0 or Apache terms. Notify uses CC0. Fs2, flate2, rustix and windows-sys use permissive MIT/Apache terms. Sysinfo uses MIT. Review transitive licenses for distribution.
 

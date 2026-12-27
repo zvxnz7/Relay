@@ -316,3 +316,21 @@ transport (see docs/ROADMAP.md M1).
 - Windows workspace checks, Clippy, tests, frontend build and 21 frontend tests
   passed. Physical desktop clipboard and drag validation remains unverified
   under the isolated-display testing restriction.
+
+### Task 007 Windows shell drop verification
+
+- Tested the Windows shell HDROP query path with synthetic movable memory.
+  Unicode paths and the 32-file limit passed. This exercises the native parsing
+  code without changing the clipboard or using the physical desktop.
+- Updated clipboard and task reports to reflect the verified KWin results.
+
+### Task 007 controller-mediated drop authorization
+
+- Added a validated drop-offer transport message and a receiving-side path for
+  transfers forwarded by an authenticated controller. The destination requires
+  a local relay permission, a current share grant and explicit approval.
+- Windows and Linux tests cover controller-mediated copying, denied permissions,
+  rejected approvals, invalid offers, cancellation and revocation. The Windows
+  shell test covers HDROP parsing without physical input. A second private
+  window-station test verified the native subclass routes a synthetic drop to
+  the correct panel and delivers the event.

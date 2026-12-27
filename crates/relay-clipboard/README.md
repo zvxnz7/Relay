@@ -26,7 +26,9 @@ The native tests use synthetic data in an isolated clipboard. On Linux, run
 `sh scripts/test-clipboard-x11.sh` with Xvfb, xauth, OpenSSL and Cargo available.
 The script creates a private X server with an authentication cookie and no TCP
 listener. Run `sh scripts/test-clipboard-wayland.sh` with Sway and Cargo to
-exercise a private, software-rendered Wayland compositor. On Windows, run the
+exercise a private, software-rendered Wayland compositor. Run
+`sh scripts/test-clipboard-kwin.sh` with KWin Wayland, D-Bus and Cargo to check
+the ext-only path in a private virtual session. On Windows, run the
 following command outside a sandbox that blocks
 window-station creation. The test uses a subprocess and a new noninteractive
 window station without switching the user's desktop.
@@ -36,8 +38,8 @@ cargo test --locked -p relay-clipboard --lib native::tests::isolated_windows_nat
 ```
 
 These tests cover Unicode, rich formats, image alpha, file references, change
-notifications and echo suppression. They do not validate a physical desktop
-or a native Wayland compositor.
+notifications and echo suppression. The Linux tests use native Wayland clients
+with isolated compositors. Physical desktop behavior remains unverified.
 
 ## Rust usage
 
@@ -71,8 +73,8 @@ Windows uses the clipboard-rs Win32 adapter and native change notifications. The
 
 Private Windows, Xvfb and headless Sway tests cover text, HTML, RTF, image
 alpha, file references and echo suppression. The Sway test also checks repeated
-image-only changes. Physical desktop behavior and ext-only compositors remain
-unverified. The wlr data-control path was exercised on Sway.
+image-only changes. A private KWin 6.7.4 session verified ext-only data control.
+Physical desktop behavior remains unverified.
 
 The clipboard-rs and Wayland client/protocol dependencies are MIT licensed.
 Rustix offers Apache or MIT terms. Bincode is MIT, image and flate2 offer

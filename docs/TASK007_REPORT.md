@@ -43,15 +43,15 @@ details are in the file crate's Windows and Linux benchmark documents.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Windows                | Workspace check and Clippy passed. Workspace tests passed with 146 passing and 9 ignored. Private noninteractive window-station clipboard test and the sparse-file test passed separately.                          |
 | Windows frontend       | Formatting, type checking, lint, production build and 21 Vitest tests passed.                                                                                                                                       |
-| Drag example           | Windows Cargo check and Clippy passed. Linux type checking and Clippy passed with a metadata-only pkg-config stub. Linux native linking and physical dragging remain unverified.                                    |
+| Drag examples          | Windows compilation and Clippy passed. A synthetic Windows shell HDROP test verified Unicode and file-count limits. Linux native linking and private Xvfb dragging passed. Physical dragging remains unverified.    |
 | Ubuntu                 | The clipboard, files, media, input and rendering suites passed with 54 passing and 12 ignored. Clipboard/files Clippy passed.                                                                                       |
 | Private Linux displays | Three Xvfb and four headless Sway clipboard tests passed. The Sway tests include repeated image changes with unchanged MIME types. XTest input, XDamage and software codec round-trip regression tests also passed. |
 | Large offsets          | Windows and Linux both read a real sparse file beyond 4 GiB.                                                                                                                                                        |
 
 The native clipboard tests use synthetic data and isolated displays or a private
 Windows window station. They do not establish physical desktop behavior.
-The ext-only Wayland path compiles but has not been tested with an ext-only
-compositor. The standalone drag example needs interactive verification.
+A private KWin 6.7.4 session verified ext-only Wayland clipboard notifications.
+Physical dragging remains unverified.
 
 ## Measured performance
 
@@ -82,8 +82,9 @@ creates an authorized offer.
 Bind each request to an authenticated peer, bound frames before decoding and
 prioritize input and video over bulk transfers. Present offers for acceptance,
 retain checkpoints in protected local state and publish only verified downloads.
-The existing agent already uses `NativeSession`. Future remote-panel drop targets
-should map to `DropOffer` and obtain local approval before transfer.
+The existing agent already uses `NativeSession`. The standalone panel host maps
+native drops to `DropOffer` and obtains local approval before transfer. Production
+panel integration remains outside Task 007's frontend boundary.
 
 ## Limitations
 
@@ -121,3 +122,16 @@ control without wlr before running the native clipboard tests. A disposable
 KWin 6.7.4 virtual session passed the registry assertion and all four native
 clipboard tests. Windows workspace checks, Clippy and tests passed, as did
 frontend formatting, type checking, lint, build and 21 tests.
+
+The Windows example also passes a synthetic HDROP test through the actual shell
+query APIs. It checks international names and rejects excessive file counts
+without accessing the clipboard or physical desktop. This test does not cover
+interactive OLE dragging. A private window-station test also sends a synthetic
+`WM_DROPFILES` to the hidden native window and verifies panel event delivery.
+
+Controller-mediated remote-to-remote offers now use `Message::DropOffer` and
+`AcceptedDrop::accept_relayed`. The receiving endpoint checks a local relay
+permission, the authenticated controller's share grant and local approval.
+The source identity in a forwarded offer is asserted by the controller, which
+must authenticate the source and verify the manifest. Windows and Linux tests
+exercise the authorized path and denied permissions and approvals.

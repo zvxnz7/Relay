@@ -346,3 +346,16 @@ before creating the transfer receiver. Keep the native panel host standalone.
 
 **Rationale** — The same receiver can serve local copies and future transport
 adapters without granting access based on a remote UI request alone.
+
+## D027 — Authorize controller-mediated drops at the destination
+
+**Status** — Accepted for Task 007 (2026-12-27)
+
+**Decision** — Direct drops bind the manifest source to the authenticated
+connection. Controller-mediated drops require a locally allowed controller,
+its current share grant and local user approval. The source identity in a
+relayed manifest is an assertion by the authenticated controller.
+
+**Rationale** — Remote devices may each authenticate only to the controller.
+The controller must authenticate the source and validate its manifest before
+forwarding. The destination retains authority over its own filesystem.
