@@ -474,6 +474,9 @@ Begin implementation immediately.
       with simulated devices and explicit approval. The main app remains unchanged.
 - [x] Require local paste approval before retrieving copied file contents and
       verify native confirmation on isolated Windows and Xvfb displays.
+- [x] Register a Windows OLE panel drop target and verify its callbacks with a
+      Shell data object in a private window station. Physical gestures remain
+      subject to separate authorization.
 
 The unified project retains the earlier media worktree history. See
 `PROGRESS.md`, `TASKS.md` and the crate READMEs for results and limitations.

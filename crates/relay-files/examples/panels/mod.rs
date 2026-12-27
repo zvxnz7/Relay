@@ -14,6 +14,8 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
+mod ole;
+#[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
 pub use linux::run;
@@ -27,6 +29,7 @@ pub fn run(_: std::rc::Rc<Model>) -> std::result::Result<(), Box<dyn std::error:
 pub struct Panel {
     pub device: &'static str,
     pub sample: PathBuf,
+    input_root: PathBuf,
     root: PathBuf,
     share: Uuid,
 }
@@ -48,6 +51,7 @@ impl Model {
             fs::create_dir(&root)?;
             let sample = root.join(format!("{device} sample.txt"));
             fs::write(&sample, format!("Synthetic Relay file from {device}\n"))?;
+            let input_root = root.clone();
             let root = root.canonicalize()?;
             let share = shares.add(device.into(), &root, false)?;
             shares.grant(
@@ -72,6 +76,7 @@ impl Model {
             panels.push(Panel {
                 device,
                 sample: sample.canonicalize()?,
+                input_root,
                 root,
                 share,
             });
@@ -87,6 +92,21 @@ impl Model {
         let mut source = None;
         let mut paths = Vec::new();
         for file in files {
+            // Reject unrelated paths before canonicalizing. In particular, do
+            // not resolve a network path supplied by an arbitrary drag source.
+            let local = self.panels.iter().any(|panel| {
+                [&panel.input_root, &panel.root].iter().any(|root| {
+                    file.strip_prefix(root).is_ok_and(|relative| {
+                        !relative.as_os_str().is_empty()
+                            && relative
+                                .components()
+                                .all(|c| matches!(c, Component::Normal(_)))
+                    })
+                })
+            });
+            if !local {
+                return Err(Error::Denied);
+            }
             let file = file.canonicalize()?;
             let (index, relative) = self
                 .panels
@@ -150,6 +170,27 @@ impl Model {
             self.panels[selection.source].device,
             self.panels[selection.target].device
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_only_demo_paths_without_traversal() {
+        let temp = tempfile::tempdir().unwrap();
+        let model = Model::new(temp.path()).unwrap();
+        assert!(
+            model
+                .resolve(std::slice::from_ref(&model.panels[0].sample), 1)
+                .is_ok()
+        );
+        let outside = temp.path().join("outside.txt");
+        fs::write(&outside, b"outside").unwrap();
+        assert!(matches!(model.resolve(&[outside], 1), Err(Error::Denied)));
+        let traversal = model.panels[0].root.join("..").join("outside.txt");
+        assert!(matches!(model.resolve(&[traversal], 1), Err(Error::Denied)));
     }
 }
 

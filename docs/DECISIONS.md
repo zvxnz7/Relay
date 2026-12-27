@@ -386,3 +386,14 @@ Recheck the local library configuration for each operation on an open handle.
 
 **Rationale** - Removing a library must deny subsequent reads in a transfer that
 already holds a share. A failed configuration read also denies access.
+
+## D030 - Accept native Windows panel drops through OLE
+
+**Status** - Accepted for Task 007 validation (2026-12-27)
+
+**Decision** - Register an OLE drop target in the standalone Windows panel host
+and retain the shell drop handler. Accept copy effects only and resolve paths
+within the synthetic panel roots before requesting confirmation.
+
+**Rationale** - The native drag source uses OLE. Shell drop messages alone do
+not register an OLE target for that source.

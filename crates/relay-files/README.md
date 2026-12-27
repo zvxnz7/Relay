@@ -94,8 +94,9 @@ private headless Sway compositor. It requires Sway, swaymsg, D-Bus, Python 3,
 and the GTK development libraries used by the native example. The script
 creates its own compositor and uses an opt-in virtual pointer restricted to
 its private runtime directory. It never uses the physical desktop.
-On Windows, the following test exercises shell HDROP parsing with synthetic
-data. It does not simulate an interactive OLE drag.
+On Windows, the default example tests exercise shell HDROP parsing with
+synthetic data. The panel host also registers an OLE `IDropTarget` for the
+`DoDragDrop` source. Both paths accept copies only.
 
 ```sh
 cargo test --locked -p relay-files --features native-drag-demo --example native-panels
@@ -107,7 +108,12 @@ It sends a synthetic shell drop and never switches the physical desktop.
 
 ```sh
 cargo test --locked -p relay-files --features native-drag-demo --example native-panels panels::windows::tests::isolated_native_drop_target -- --ignored --exact
+cargo test --locked -p relay-files --features native-drag-demo --example native-panels panels::ole::tests::isolated_ole_drop_target -- --ignored --exact
 ```
+
+The OLE test uses a real Shell data object and calls the registered target's
+callbacks in the private station. It verifies copy negotiation, panel routing
+and Unicode paths. It does not exercise a physical drag gesture.
 
 ## Rust usage
 

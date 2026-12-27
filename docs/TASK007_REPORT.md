@@ -219,3 +219,21 @@ Windows workspace tests passed with 159 passing and 10 ignored. Linux file
 tests passed with 21 passing and one ignored, and the desktop agent passed 25
 tests with five ignored. Both platforms passed Clippy. The regression tests
 also cover changed roots and invalid local configuration.
+
+## Native panel drop interoperability
+
+The Windows panel now registers an OLE drop target for the OLE drag source.
+It accepts copy operations and routes file paths to the panel under the drop
+point. The legacy shell drop handler remains available. The demonstration
+rejects unrelated and traversal paths before attempting filesystem resolution.
+
+Private Windows station tests passed for the shell handler and OLE callbacks.
+The OLE test used a real Shell data object and checked copy negotiation and
+panel routing. Windows physical gestures remain unverified. On Ubuntu, the
+native example passed tests and Clippy, and a private Xvfb drag completed a
+confirmed copy with matching contents.
+
+Final Windows workspace validation passed 159 tests with 10 ignored.
+Formatting, compilation, Clippy, frontend type checking, lint, build and
+frontend tests passed. The two opt-in Windows native drop tests also passed.
+The new Windows adapter is in `crates/relay-files/examples/panels/ole.rs`.

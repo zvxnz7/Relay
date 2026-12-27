@@ -367,3 +367,11 @@ transport (see docs/ROADMAP.md M1).
   unreadable configurations now deny further reads and transfer chunks.
 - Added regression tests for existing handles and transfers. In-flight filesystem
   operations may finish before a revocation is observed.
+
+### Task 007 native panel drop interoperability
+
+- Registered a Windows OLE drop target alongside the shell drop handler.
+  The standalone host accepts copies and checks paths before resolving them.
+- Private Windows station tests passed with a Shell data object and synthetic
+  shell drops. The Ubuntu native example passed Clippy and a private Xvfb drag
+  with verified copied contents. Physical desktop gestures remain unverified.

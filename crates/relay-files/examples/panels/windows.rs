@@ -1,4 +1,4 @@
-use super::{Model, panel_at};
+use super::{Model, ole::OleTarget, panel_at};
 use std::{error::Error, ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, ptr, rc::Rc};
 use tao::{
     event::{ElementState, Event, MouseButton, WindowEvent},
@@ -26,13 +26,13 @@ use windows_sys::Win32::{
     },
 };
 
-struct PanelDrop {
-    target: usize,
-    paths: Vec<PathBuf>,
+pub(super) struct PanelDrop {
+    pub(super) target: usize,
+    pub(super) paths: Vec<PathBuf>,
 }
 
 // The caller owns a valid HDROP until it calls DragFinish.
-unsafe fn drop_paths(drop: *mut std::ffi::c_void) -> Option<Vec<PathBuf>> {
+pub(super) unsafe fn drop_paths(drop: *mut std::ffi::c_void) -> Option<Vec<PathBuf>> {
     unsafe {
         let count = DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0);
         if !(1..=32).contains(&count) {
@@ -155,6 +155,8 @@ pub fn run(model: Rc<Model>) -> Result<(), Box<dyn Error>> {
         .with_drag_and_drop(false)
         .build(&event_loop)?;
     let hwnd = window.hwnd() as HWND;
+    // The shell's WM_DROPFILES path and OLE's IDropTarget are distinct.
+    let ole_target = OleTarget::register(hwnd, event_loop.create_proxy())?;
     let proxy = Box::new(event_loop.create_proxy());
     // Keep the proxy alive until the subclass is removed.
     let installed = unsafe {
@@ -183,7 +185,13 @@ pub fn run(model: Rc<Model>) -> Result<(), Box<dyn Error>> {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *flow = ControlFlow::Exit,
+            } => {
+                *flow = ControlFlow::Exit;
+                // Wake the OLE message loop before releasing the drop target.
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
+                }
+            }
             Event::WindowEvent {
                 event:
                     WindowEvent::MouseInput {
@@ -228,6 +236,7 @@ pub fn run(model: Rc<Model>) -> Result<(), Box<dyn Error>> {
         RemoveWindowSubclass(hwnd, Some(subclass), 1);
     }
     drop(proxy);
+    drop(ole_target);
     if code != 0 {
         return Err(format!("event loop exited with code {code}").into());
     }
