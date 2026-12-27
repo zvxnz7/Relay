@@ -1,4 +1,7 @@
-use super::mp4::{self, AvcConfig};
+use super::{
+    VideoCodec,
+    mp4::{self, VideoRecord},
+};
 use crate::{LatestQueue, MediaError, MediaTime, Result, Size};
 use bytes::Bytes;
 use std::{
@@ -34,12 +37,12 @@ pub(super) struct Output {
     pub timestamp: MediaTime,
     pub latency: Duration,
     pub keyframe: bool,
-    pub avc: Option<AvcConfig>,
+    pub avc: Option<VideoRecord>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum OutputFormat {
-    FragmentedMp4,
+    FragmentedMp4(VideoCodec),
     Bgra(Size),
 }
 
@@ -213,23 +216,67 @@ impl Pipe {
             let finished = Arc::clone(&finished);
             threads.push(thread::spawn(move || {
                 let mut avc = None;
+                let mut fragment_key = None;
                 let result = (|| -> Result<()> {
                     loop {
                         let packet = match format {
-                            OutputFormat::FragmentedMp4 => {
+                            OutputFormat::FragmentedMp4(codec) => {
                                 let Some((kind, payload)) = mp4::read_box(&mut stdout)? else {
                                     break;
                                 };
                                 match &kind {
                                     b"moov" => {
-                                        avc = Some(mp4::avcc_from_moov(&payload)?);
+                                        avc = match codec {
+                                            VideoCodec::H264 => {
+                                                Some(mp4::avcc_from_moov(&payload)?)
+                                            }
+                                            VideoCodec::Hevc => {
+                                                Some(mp4::hvcc_from_moov(&payload)?)
+                                            }
+                                            VideoCodec::Av1 => mp4::av1c_from_moov(&payload)?,
+                                        };
                                         continue;
                                     }
-                                    b"mdat" => {
-                                        let cfg: &AvcConfig = avc.as_ref().ok_or_else(|| {
-                                            MediaError::Codec("missing avcC before media".into())
+                                    b"moof" if codec == VideoCodec::Av1 => {
+                                        fragment_key = Some(mp4::fragment_keyframe(&payload)?);
+                                        continue;
+                                    }
+                                    b"mdat" if codec == VideoCodec::Av1 => {
+                                        let keyframe = fragment_key.take().ok_or_else(|| {
+                                            MediaError::Codec("missing AV1 fragment flags".into())
                                         })?;
-                                        let (bytes, keyframe) = mp4::annex_b(&payload, cfg)?;
+                                        if keyframe
+                                            && let Some(sequence) =
+                                                mp4::av1_sequence_header(&payload)?
+                                        {
+                                            avc = Some(VideoRecord {
+                                                length_size: 0,
+                                                parameter_sets: sequence,
+                                            });
+                                        }
+                                        let record = avc.as_ref().ok_or_else(|| {
+                                            MediaError::Codec("missing AV1 sequence header".into())
+                                        })?;
+                                        // Raw OBU streams need a temporal delimiter before each
+                                        // temporal unit. MP4 samples omit it.
+                                        let mut bytes = Vec::with_capacity(payload.len() + 2);
+                                        if !payload.starts_with(&[0x12, 0x00]) {
+                                            bytes.extend_from_slice(&[0x12, 0x00]);
+                                        }
+                                        bytes.extend_from_slice(&payload);
+                                        (bytes, keyframe, Some(record.clone()))
+                                    }
+                                    b"mdat" => {
+                                        let cfg: &VideoRecord = avc.as_ref().ok_or_else(|| {
+                                            MediaError::Codec(
+                                                "missing codec configuration before media".into(),
+                                            )
+                                        })?;
+                                        let (bytes, keyframe) = if codec == VideoCodec::Hevc {
+                                            mp4::hevc_annex_b(&payload, cfg)?
+                                        } else {
+                                            mp4::annex_b(&payload, cfg)?
+                                        };
                                         (bytes, keyframe, Some(cfg.clone()))
                                     }
                                     _ => continue,
@@ -300,7 +347,7 @@ impl Pipe {
             error,
             finished,
             threads,
-            drop_stale: matches!(format, OutputFormat::FragmentedMp4),
+            drop_stale: matches!(format, OutputFormat::FragmentedMp4(_)),
         })
     }
 

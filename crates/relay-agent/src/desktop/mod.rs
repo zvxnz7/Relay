@@ -2,9 +2,11 @@
 mod adaptive;
 mod audio;
 mod audio_codec;
+mod bandwidth;
 pub use audio::inputs as audio_inputs;
 pub use audio::outputs as audio_outputs;
 pub use audio::{Options as AudioOptions, Quality as AudioQuality};
+pub use bandwidth::{BandwidthBudget, VideoProfile};
 mod clipboard_approval;
 mod exchange;
 mod flow;
@@ -37,8 +39,8 @@ use tokio::sync::{mpsc, oneshot};
 use wire::{Pair, recv, send};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const SECOND: Duration = Duration::from_secs(1);
-// Version 7 adds separately authorized microphone forwarding.
-const DESKTOP_PROTOCOL_VERSION: u16 = 7;
+// Version 8 adds decoder capabilities and a codec identifier on video frames.
+const DESKTOP_PROTOCOL_VERSION: u16 = 8;
 
 /// A lost input lease or stalled video requires releasing input before reconnecting.
 #[derive(Debug, thiserror::Error)]
@@ -71,6 +73,8 @@ pub struct Request {
     pub microphone: bool,
     #[serde(default)]
     pub audio_options: audio::Options,
+    #[serde(default)]
+    pub video_profile: VideoProfile,
     /// Optional self-hosted internet path. Direct connections are still tried first.
     #[serde(default)]
     pub internet: Option<relay_connectivity::InternetConfig>,
@@ -112,6 +116,7 @@ pub struct Desktop {
     stop: Option<oneshot::Sender<()>>,
     outgoing: Option<mpsc::Sender<resumable::Intent>>,
     library: Option<mpsc::Sender<libraries::Command>>,
+    bandwidth: BandwidthBudget,
 }
 impl Desktop {
     pub fn new() -> Result<Self> {
@@ -128,6 +133,7 @@ impl Desktop {
             stop: None,
             outgoing: None,
             library: None,
+            bandwidth: BandwidthBudget::default(),
         })
     }
 
@@ -146,7 +152,13 @@ impl Desktop {
             stop: None,
             outgoing: None,
             library: None,
+            bandwidth: BandwidthBudget::default(),
         })
+    }
+
+    /// Share a bandwidth budget with other sessions in this application.
+    pub fn set_bandwidth_budget(&mut self, budget: BandwidthBudget) {
+        self.bandwidth = budget;
     }
 
     /// Persistent desktop identity for the local controller or host.
@@ -293,6 +305,7 @@ impl Desktop {
         let shared = state.clone();
         let trust_directory = self.persistent.as_ref().map(|(_, dir)| dir.clone());
         let library_directory = trust_directory.clone();
+        let bandwidth = self.bandwidth.clone();
         let trust_peer = req.peer.clone();
         let started = std::thread::Builder::new()
             .name("relay-session".into())
@@ -313,6 +326,7 @@ impl Desktop {
                                     directory: library_directory,
                                     hosted: None,
                                     server: None,
+                                    bandwidth,
                                 },&shared)=>result
                             }
                         })
@@ -379,11 +393,15 @@ struct Offer {
     width: u32,
     height: u32,
     display: String,
+    decode_codecs: u8,
 }
 
 fn validate_peer_offer(peer: &Offer, host: bool) -> Result<()> {
     if peer.host == host || peer.version != DESKTOP_PROTOCOL_VERSION {
-        return Err("Incompatible session".into());
+        return Err("Incompatible desktop protocol. Update Relay on both computers.".into());
+    }
+    if peer.decode_codecs & 1 == 0 || peer.decode_codecs & !7 != 0 {
+        return Err("Invalid desktop codec capabilities".into());
     }
     Ok(())
 }
@@ -396,6 +414,7 @@ struct Workers {
     directory: Option<PathBuf>,
     hosted: Option<Arc<relay_connectivity::Hosted>>,
     server: Option<Arc<relay_transport::AgentServer>>,
+    bandwidth: BandwidthBudget,
 }
 
 enum SessionEnd {
@@ -612,6 +631,11 @@ async fn run_once(
         workers.hosted = Some(Arc::clone(hosted));
     }
     let network = channels.network.take();
+    let decode_codecs = if host {
+        1
+    } else {
+        tokio::task::spawn_blocking(relay_media::decoder_codecs).await??
+    };
     let hello = Offer {
         version: DESKTOP_PROTOCOL_VERSION,
         host,
@@ -625,10 +649,16 @@ async fn run_once(
         width: display.size.width,
         height: display.size.height,
         display: display.id.0.clone(),
+        decode_codecs,
     };
     send(&mut channels.control.0, &hello, 4096).await?;
-    let peer: Offer =
-        tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096)).await??;
+    let peer: Offer = tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096))
+        .await?
+        .map_err(|error| {
+            format!(
+                "Invalid or incompatible desktop offer. Update Relay on both computers. {error}"
+            )
+        })?;
     validate_peer_offer(&peer, host)?;
     let control = req.control && peer.control;
     let clip = req.clipboard && peer.clipboard;
@@ -656,10 +686,16 @@ async fn run_once(
         if host {
             video::publish(
                 channels.video.0,
-                display,
-                state,
-                network.as_ref(),
-                session_start,
+                video::Publish {
+                    display,
+                    state,
+                    network: network.as_ref(),
+                    start: session_start,
+                    supported: peer.decode_codecs,
+                    profile: req.video_profile,
+                    budget: &workers.bandwidth,
+                    connection: &channels.connection,
+                },
             )
             .await
         } else {
@@ -670,6 +706,7 @@ async fn run_once(
                 active,
                 state,
                 Some(video_clock),
+                decode_codecs,
             )
             .await
         }

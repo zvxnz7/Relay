@@ -1,6 +1,6 @@
 //! Foreground sessions. Commands are local to the main webview.
 use crate::{AppError, Result};
-use relay_agent::desktop::{Desktop, Flow, Request, Status, libraries};
+use relay_agent::desktop::{BandwidthBudget, Desktop, Flow, Request, Status, libraries};
 use relay_files::libraries::{Library, LibraryStore};
 use relay_identity::{DataRole, default_data_dir};
 use relay_input::SwitchShortcut;
@@ -22,6 +22,7 @@ struct Pool {
     downloads: BTreeSet<PathBuf>,
     flow: Option<Flow>,
     shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
+    bandwidth: BandwidthBudget,
 }
 
 #[derive(Clone, Copy)]
@@ -233,6 +234,7 @@ impl Pool {
             DataRole::Controller
         };
         let mut desktop = Desktop::for_role(role).map_err(error)?;
+        desktop.set_bandwidth_budget(self.bandwidth.clone());
         let binding = request.host.then_some(HostBinding {
             port: request.address.port(),
             clipboard: request.clipboard,
@@ -538,6 +540,7 @@ mod tests {
             audio: true,
             microphone: false,
             audio_options: Default::default(),
+            video_profile: Default::default(),
             internet: None,
         };
         assert!(pool.validate_host_shares(&[&existing], &request).is_ok());

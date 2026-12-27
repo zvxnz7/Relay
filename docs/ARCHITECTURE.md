@@ -32,16 +32,27 @@ peer at both ends. Revocation is checked during active sessions.
 
 ## Desktop sessions
 
-Desktop protocol version 7 multiplexes control, video, clipboard, file data,
+Desktop protocol version 8 multiplexes control, video, clipboard, file data,
 system audio, library requests, transfer receipts and microphone audio over
-separate QUIC streams.
-The host and controller independently enable each optional capability.
-Version 5 requires receiver approval for copied file contents. Both peers must
-run a compatible version before a desktop session can start.
-The executable-based FFmpeg H.264 path probes available encoders and falls
-back when hardware is unavailable. Native codec and GPU engines are also
-available in the workspace, but the foreground session currently uses the
-executable-based codec path.
+separate QUIC streams. The host and controller independently enable each
+optional capability. Copied files require receiver approval. Both peers must
+run the same desktop protocol version before a session can start. Pairing
+identities and saved trust are independent of this version.
+
+The controller advertises H.264, HEVC and AV1 decoder capabilities as a
+bounded bitmask. The host probes hardware encoders at the requested input
+size and frame rate before selecting an advertised modern codec. It falls
+back to the existing H.264 encoder when no modern hardware encoder works.
+Each video packet identifies its codec and carries bounded configuration and
+picture data. A codec change within a session is rejected. The foreground
+path uses FFmpeg executables. The optional native codec and GPU engines
+remain separate from that path.
+
+Host streaming profiles set frame pacing, resolution-aware bitrate targets
+and a priority weight. Hosted displays share an 80 Mbit/s target budget by
+default. The target is redistributed as sessions start and stop and checked
+every two seconds. Measured direct or relay latency also adjusts each
+stream's target. These targets do not guarantee a precise network rate.
 
 The controller opens a borderless native renderer on each assigned physical
 display. One Windows input hook routes events by physical pointer position.

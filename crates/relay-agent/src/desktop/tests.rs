@@ -50,11 +50,23 @@ fn desktop_session_rejects_peers_without_paste_approval() -> Result<()> {
         width: 1280,
         height: 720,
         display: "test".into(),
+        decode_codecs: 1,
     };
     assert!(validate_peer_offer(&offer, false).is_ok());
     assert!(validate_peer_offer(&offer, true).is_err());
-    offer.version = 4;
-    assert!(validate_peer_offer(&offer, false).is_err());
+    for version in [4, 7, 9] {
+        offer.version = version;
+        assert!(validate_peer_offer(&offer, false).is_err());
+    }
+    offer.version = DESKTOP_PROTOCOL_VERSION;
+    for codecs in [0, 2, 8, 255] {
+        offer.decode_codecs = codecs;
+        assert!(validate_peer_offer(&offer, false).is_err());
+    }
+    for codecs in [1, 3, 5, 7] {
+        offer.decode_codecs = codecs;
+        assert!(validate_peer_offer(&offer, false).is_ok());
+    }
     Ok(())
 }
 
@@ -78,6 +90,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         audio: false,
         microphone: false,
         audio_options: Default::default(),
+        video_profile: Default::default(),
         internet: None,
     });
     assert!(result.unwrap_err().to_string().contains("Pair this device"));
@@ -374,8 +387,9 @@ async fn h264_over_quic() -> Result<()> {
         )?)?;
         tokio::time::sleep(Duration::from_millis(32)).await;
         while let Some(packet) = enc.receive(Duration::ZERO)? {
-            video::write_frame(&mut h.video.0, &packet).await?;
-            let frame = timeout(SECOND, video::read_frame(&mut c.video.1, size)).await??;
+            video::write_frame(&mut h.video.0, relay_media::VideoCodec::H264, &packet).await?;
+            let (codec, frame) = timeout(SECOND, video::read_frame(&mut c.video.1, size)).await??;
+            assert_eq!(codec, relay_media::VideoCodec::H264);
             if decoder.is_none() {
                 decoder = Some(Decoder::new(
                     frame.config.clone().unwrap(),
@@ -401,10 +415,14 @@ async fn physical_loopback() -> Result<()> {
     let (active, mut ready) = tokio::sync::watch::channel(false);
     let host = Shared::default();
     let viewer = Shared::default();
+    let budget = BandwidthBudget::default();
     let result = timeout(45 * SECOND, async {
         tokio::select! {
-            r=video::publish(h.video.0,&displays[0],&host,None,Instant::now())=>r,
-            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer,None)=>r,
+            r=video::publish(h.video.0,video::Publish {
+                display:&displays[0], state:&host, network:None, start:Instant::now(),
+                supported:1, profile:VideoProfile::Automatic, budget:&budget, connection:&h.connection,
+            })=>r,
+            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer,None,1)=>r,
             r=ready.changed()=>{r?;tokio::task::yield_now().await;Ok(())}
         }
     })
@@ -417,4 +435,108 @@ async fn physical_loopback() -> Result<()> {
         viewer.lock().unwrap().detail
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn video_wire_roundtrips_and_rejects_bad_headers() -> Result<()> {
+    let (mut host, mut client, _, _) = peers().await?;
+    let size = Size::new(128, 96)?;
+    for codec in [
+        relay_media::VideoCodec::H264,
+        relay_media::VideoCodec::Hevc,
+        relay_media::VideoCodec::Av1,
+    ] {
+        let packet = relay_media::EncodedFrame {
+            sequence: 42,
+            timestamp: MediaTime(1234),
+            decode_timestamp: MediaTime(1234),
+            keyframe: true,
+            data: vec![1, 2, 3].into(),
+            config: Some(relay_media::CodecConfig {
+                size,
+                parameter_sets: vec![4, 5].into(),
+            }),
+            encode_latency: Duration::ZERO,
+        };
+        video::write_frame(&mut host.video.0, codec, &packet).await?;
+        let (actual, decoded) =
+            timeout(SECOND, video::read_frame(&mut client.video.1, size)).await??;
+        assert_eq!(actual, codec);
+        assert_eq!(decoded.sequence, 42);
+        assert_eq!(decoded.data.as_ref(), &[1, 2, 3]);
+        assert_eq!(decoded.config.unwrap().parameter_sets.as_ref(), &[4, 5]);
+    }
+    for header in [
+        (9u8, 0u64, 0u64, false, 0u32, 1u32),
+        (0, 0, 0, true, 0, 1),
+        (0, 0, 0, false, 1, 1),
+        (0, 0, 0, false, 0, 0),
+        (0, 0, 0, false, 0, 16 * 1024 * 1024 + 1),
+        (0, 0, 0, true, 65537, 1),
+    ] {
+        send(&mut host.video.0, &header, 64).await?;
+        assert!(
+            timeout(SECOND, video::read_frame(&mut client.video.1, size))
+                .await?
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+async fn advanced_over_quic(codec: relay_media::VideoCodec) -> Result<()> {
+    let (mut host, mut client, _, _) = peers().await?;
+    let size = Size::new(320, 180)?;
+    let mut encoder = relay_media::AdvancedEncoder::software(
+        EncoderConfig {
+            input_size: size,
+            output_size: size,
+            fps: 30,
+            bitrate: 1_000_000,
+            choice: EncoderChoice::Explicit(EncoderKind::X264),
+        },
+        codec,
+    )?;
+    let mut decoder: Option<Decoder> = None;
+    for sequence in 1..=90 {
+        encoder.submit(RawFrame::new(
+            size,
+            sequence,
+            MediaTime(sequence * 33333),
+            vec![sequence as u8; size.bgra_len()?],
+        )?)?;
+        tokio::time::sleep(Duration::from_millis(32)).await;
+        while let Some(packet) = encoder.receive(Duration::ZERO)? {
+            video::write_frame(&mut host.video.0, codec, &packet).await?;
+            let (actual, frame) =
+                timeout(SECOND, video::read_frame(&mut client.video.1, size)).await??;
+            assert_eq!(actual, codec);
+            if decoder.is_none() {
+                decoder = Some(Decoder::new_for_codec(
+                    frame.config.clone().ok_or("missing configuration")?,
+                    DecoderBackend::Auto,
+                    codec,
+                )?);
+            }
+            let decoder = decoder.as_mut().ok_or("missing decoder")?;
+            decoder.submit(&frame)?;
+            if let Some(decoded) = decoder.receive(Duration::from_millis(10))? {
+                assert_eq!(decoded.frame.size, size);
+                return Ok(());
+            }
+        }
+    }
+    Err("No advanced frame decoded before flush".into())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires FFmpeg with libx265"]
+async fn hevc_over_quic() -> Result<()> {
+    advanced_over_quic(relay_media::VideoCodec::Hevc).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires FFmpeg with libaom-av1"]
+async fn av1_over_quic() -> Result<()> {
+    advanced_over_quic(relay_media::VideoCodec::Av1).await
 }

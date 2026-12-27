@@ -38,6 +38,7 @@ async fn isolated_reconnect() -> Result<()> {
         audio: false,
         microphone: false,
         audio_options: Default::default(),
+        video_profile: Default::default(),
         internet: None,
     })?;
 
@@ -59,6 +60,7 @@ async fn isolated_reconnect() -> Result<()> {
                 width: display.size.width,
                 height: display.size.height,
                 display: "test".into(),
+                decode_codecs: 1,
             },
             4096,
         )
@@ -73,7 +75,7 @@ async fn isolated_reconnect() -> Result<()> {
             loop {
                 tokio::select! {
                     frame = &mut frame => {
-                        assert!(frame?.keyframe);
+                        assert!(frame?.1.keyframe);
                         break;
                     }
                     _ = pulse.tick() => send(&mut channels.control.0, &Control::Pulse, 256).await?,
@@ -218,6 +220,7 @@ async fn isolated_host() -> Result<()> {
         width: 1280,
         height: 720,
         display: "test".into(),
+        decode_codecs: 1,
     };
     send(&mut c.control.0, &offer, 4096).await?;
     let host: Offer = recv(&mut c.control.1, 4096).await?;
@@ -312,7 +315,7 @@ async fn isolated_host() -> Result<()> {
     };
     let result = timeout(30 * SECOND, async {
         tokio::select! {
-            r=video::view(c.video.1,&screen,size,active,&state,None)=>r,
+            r=video::view(c.video.1,&screen,size,active,&state,None,1)=>r,
             r=exercise=>r,
             r=status=>r,
         }

@@ -18,6 +18,8 @@ import { useDevices } from "@/hooks/use-devices";
 import { useHost } from "@/hooks/use-host";
 import { AudioOptionsPanel } from "@/components/audio-options";
 import { DEFAULT_AUDIO } from "@/lib/audio";
+import { VideoOptions } from "@/components/video-options";
+import type { VideoProfile } from "@/lib/video";
 
 /** Desktop streaming uses the UDP port immediately after the pairing port. */
 function desktopAddress(endpoint: string): string {
@@ -93,6 +95,7 @@ function PairForm() {
   const [ticket, setTicket] = useState("");
   const [relayToken, setRelayToken] = useState("");
   const [audioOptions, setAudioOptions] = useState(DEFAULT_AUDIO);
+  const [videoProfile, setVideoProfile] = useState<VideoProfile>("automatic");
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
@@ -163,6 +166,7 @@ function PairForm() {
                 : null,
               ...grants,
               audioOptions,
+              ...(host ? { videoProfile } : {}),
             },
             rememberAccess: rememberAccess && !relayToken.trim(),
           });
@@ -260,6 +264,9 @@ function PairForm() {
               ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
               : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection."}
           </p>
+          {host && (
+            <VideoOptions value={videoProfile} onChange={setVideoProfile} />
+          )}
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-center justify-between gap-3">
               <span>Use self-hosted internet connectivity</span>

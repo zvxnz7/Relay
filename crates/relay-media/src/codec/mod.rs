@@ -1,4 +1,6 @@
+mod advanced;
 mod mp4;
+pub use advanced::{AdvancedEncoder, decoder_codecs};
 #[cfg(feature = "native-ffmpeg")]
 mod native;
 mod pipe;
@@ -18,6 +20,42 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Codec identifiers used by the low-latency FFmpeg pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoCodec {
+    H264,
+    Hevc,
+    Av1,
+}
+
+impl VideoCodec {
+    pub fn wire_id(self) -> u8 {
+        match self {
+            Self::H264 => 0,
+            Self::Hevc => 1,
+            Self::Av1 => 2,
+        }
+    }
+    pub fn from_wire(id: u8) -> Option<Self> {
+        match id {
+            0 => Some(Self::H264),
+            1 => Some(Self::Hevc),
+            2 => Some(Self::Av1),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::Hevc => "HEVC",
+            Self::Av1 => "AV1",
+        }
+    }
+    pub fn bit(self) -> u8 {
+        1 << self.wire_id()
+    }
+}
 
 /// H.264 implementations exposed by the local FFmpeg executable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -400,7 +438,7 @@ fn encoder_pipe(config: &EncoderConfig, kind: EncoderKind) -> Result<Pipe> {
         "mp4",
         "pipe:1",
     ]);
-    Pipe::spawn(command, OutputFormat::FragmentedMp4)
+    Pipe::spawn(command, OutputFormat::FragmentedMp4(VideoCodec::H264))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -593,7 +631,7 @@ pub struct DecodedFrame {
     pub decode_latency: Duration,
 }
 
-fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend) -> Result<Pipe> {
+fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend, codec: VideoCodec) -> Result<Pipe> {
     config.size.bgra_len()?;
     if config.parameter_sets.is_empty() {
         return Err(MediaError::InvalidConfig(
@@ -647,7 +685,11 @@ fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend) -> Result<Pipe> {
         "-analyzeduration",
         "0",
         "-f",
-        "h264",
+        match codec {
+            VideoCodec::H264 => "h264",
+            VideoCodec::Hevc => "hevc",
+            VideoCodec::Av1 => "obu",
+        },
         "-i",
         "pipe:0",
         "-an",
@@ -671,6 +713,7 @@ fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend) -> Result<Pipe> {
 
 /// H.264 decoder for ordered, non-reordered access units. A new IDR can change resolution.
 pub struct Decoder {
+    codec: VideoCodec,
     config: CodecConfig,
     backend: DecoderBackend,
     pipe: Pipe,
@@ -680,8 +723,17 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn new(config: CodecConfig, backend: DecoderBackend) -> Result<Self> {
-        let pipe = decoder_pipe(&config, backend)?;
+        Self::new_for_codec(config, backend, VideoCodec::H264)
+    }
+
+    pub fn new_for_codec(
+        config: CodecConfig,
+        backend: DecoderBackend,
+        codec: VideoCodec,
+    ) -> Result<Self> {
+        let pipe = decoder_pipe(&config, backend, codec)?;
         Ok(Self {
+            codec,
             config,
             backend,
             pipe,
@@ -709,7 +761,7 @@ impl Decoder {
                     "decoder configuration change requires an IDR".into(),
                 ));
             }
-            let pipe = decoder_pipe(config, self.backend)?;
+            let pipe = decoder_pipe(config, self.backend, self.codec)?;
             self.pipe = pipe;
             self.config = config.clone();
             self.needs_idr = true;
@@ -720,9 +772,22 @@ impl Decoder {
             ));
         }
         let data = if self.needs_idr {
-            let mut bytes = Vec::with_capacity(self.config.parameter_sets.len() + frame.data.len());
-            bytes.extend_from_slice(&self.config.parameter_sets);
-            bytes.extend_from_slice(&frame.data);
+            let mut bytes =
+                Vec::with_capacity(self.config.parameter_sets.len() + frame.data.len() + 2);
+            if self.codec == VideoCodec::Av1 {
+                // Place the sequence header within the first temporal unit.
+                bytes.extend_from_slice(&[0x12, 0x00]);
+                bytes.extend_from_slice(&self.config.parameter_sets);
+                bytes.extend_from_slice(
+                    frame
+                        .data
+                        .strip_prefix(&[0x12, 0x00])
+                        .unwrap_or(&frame.data),
+                );
+            } else {
+                bytes.extend_from_slice(&self.config.parameter_sets);
+                bytes.extend_from_slice(&frame.data);
+            }
             Bytes::from(bytes)
         } else {
             frame.data.clone()
@@ -751,7 +816,7 @@ impl Decoder {
 
     /// Recover from a damaged stream or a transport discontinuity. Submit a fresh IDR next.
     pub fn reset(&mut self, config: CodecConfig) -> Result<()> {
-        let pipe = decoder_pipe(&config, self.backend)?;
+        let pipe = decoder_pipe(&config, self.backend, self.codec)?;
         self.pipe = pipe;
         self.config = config;
         self.needs_idr = true;
