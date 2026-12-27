@@ -171,3 +171,11 @@ Provision the data directory with restrictive OS permissions before starting
 the service. Pair and grant permissions using the service account and its
 data directory. The Linux user unit runs with the user's existing permissions.
 See [INSTALLATION.md](INSTALLATION.md) for deployment details.
+
+## Desktop updates
+
+Configured release builds use the Tauri updater with an embedded public key,
+HTTPS GitHub release URLs and mandatory signed-version verification. The
+private signing key stays outside the repository. Development and unconfigured
+builds make no update requests. Installation is blocked during active desktop
+sessions, terminals and hosting. See [UPDATES.md](UPDATES.md).

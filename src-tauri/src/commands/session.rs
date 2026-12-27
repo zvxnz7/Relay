@@ -32,6 +32,17 @@ struct HostBinding {
 }
 
 impl Session {
+    /// Updates must not interrupt a connecting or connected desktop.
+    pub(crate) fn has_active(&self) -> Result<bool> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(error)?
+            .list()?
+            .iter()
+            .any(|session| running(&session.status)))
+    }
+
     /// Identify active incoming desktop sessions for local notifications.
     pub(crate) fn connected_hosts(&self) -> Result<Vec<String>> {
         Ok(self

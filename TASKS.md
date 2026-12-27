@@ -153,7 +153,8 @@ in explicitly authorized desktop sessions.
 - [ ] OS keyring integration for pairing secrets.
 - [ ] Multi-monitor remote desktop (span) experiments.
 - [ ] Internationalisation.
-- [ ] Telemetry-free update mechanism (local-first constraint).
+- [done] Signed update checks without analytics. See the GitHub request
+  privacy and setup details in docs/UPDATES.md.
 
 ## Task 011 — Internet connectivity and asynchronous pairing
 
@@ -163,3 +164,10 @@ in explicitly authorized desktop sessions.
   for one paired controller while Relay remains open.
 - [ ] Validate NAT traversal, fallback and migration across independent
       networks, and deploy the documented relay container.
+
+## Signed desktop updates
+
+- [done] Add verified background downloads and installation from Settings.
+- [done] Add an explicitly dispatched GitHub draft-release workflow.
+- [ ] Configure production signing and validate a published update on both
+      platforms. See docs/UPDATES.md.

@@ -473,3 +473,17 @@ transport (see docs/ROADMAP.md M1).
 - Independent WAN, NAT traversal, relay deployment and migration tests
   require separate networks and a deployed relay. No standalone artifacts
   were built.
+
+### Signed desktop update channel
+
+- Added periodic GitHub release checks, verified background downloads and
+  Settings controls. Installation requires confirmation and is blocked while
+  desktop sessions, terminals or hosting are active.
+- Added a manually dispatched draft-release workflow and one-time signing
+  setup instructions. Development and unconfigured builds make no requests.
+  Linux in-app updates require the AppImage distribution.
+- Windows Rust Clippy and tests, 33 frontend tests, type checking, lint,
+  formatting, frontend build and a private desktop launch passed.
+- No production signing key, GitHub repository or release is configured.
+  Actual signed installation and the GitHub workflow remain unverified.
+  Standalone artifacts were not built.

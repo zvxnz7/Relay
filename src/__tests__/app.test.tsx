@@ -33,6 +33,15 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: vi.fn((command: string) => {
+    if (command === "updates_get")
+      return Promise.resolve({
+        configured: false,
+        reason: "Updates are available in configured release builds.",
+        automatic: true,
+        phase: "idle",
+        version: null,
+        failure: null,
+      });
     if (command === "background_get")
       return Promise.resolve({
         launchAtLogin: false,

@@ -388,7 +388,8 @@ Prepare Relay for a stable, distributable release.
 - [ ] Responsive desktop layouts.
 - [ ] Consistent loading and error states.
 - [ ] Improved onboarding and pairing experience.
-- [ ] Automatic update mechanism with verified update authenticity.
+- [x] Automatic update mechanism with verified update authenticity. Signed
+      release setup and end-to-end installation remain unverified.
 - [ ] Diagnostics and troubleshooting tools.
 - [ ] Privacy-conscious optional diagnostic reporting.
 - [ ] Import and export of non-sensitive settings.

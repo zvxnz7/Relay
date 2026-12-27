@@ -74,6 +74,9 @@ Packages do not start a service or change firewall settings.
 Optional login startup, tray operation, and separately installed headless
 services are described in [Installation and background operation](docs/INSTALLATION.md).
 Background operation is disabled by default.
+Signed GitHub update setup is described in [Desktop updates](docs/UPDATES.md).
+The update channel is disabled until a release repository and signing key are
+configured.
 
 To package the foreground Linux agent, run
 `cargo build --locked --release -p relay-agent --features desktop`, followed

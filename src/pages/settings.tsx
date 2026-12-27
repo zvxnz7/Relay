@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
 import { ThemePicker } from "@/components/theme-picker";
 import { BackgroundPanel } from "@/components/background-panel";
+import { UpdatePanel } from "@/components/update-panel";
 import {
   Card,
   CardContent,
@@ -156,6 +157,7 @@ export function SettingsPage() {
         </Card>
 
         <BackgroundPanel />
+        <UpdatePanel />
         <NativeCheck />
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
           <Info className="size-3.5" aria-hidden />

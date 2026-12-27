@@ -508,3 +508,16 @@ selected display available to one paired controller until sharing stops.
 **Rationale** - Setup and connection can happen at different times. The
 invitation is a bearer secret and must be shared privately. Repeat access
 retains the host's explicit permission choices and certificate checks.
+
+## D040 - Verify desktop updates against a pinned release key
+
+**Status** - Accepted for signed updates (2026-12-27)
+
+**Decision** - Use the Tauri updater with a build-time GitHub repository and
+public key. Require signatures bound to their versions. Download in the
+background and install after the user stops active sessions and confirms.
+Prepare release drafts only through a manually dispatched workflow.
+
+**Rationale** - Signed artifacts remove manual file copying while protecting
+against modified or relabelled releases. Unconfigured builds make no update
+requests. The explicit installation step protects active remote sessions.

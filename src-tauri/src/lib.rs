@@ -32,6 +32,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_notification::init());
     let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .arg("--relay-login")
@@ -39,6 +40,7 @@ pub fn run() {
         )
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
+        .manage(commands::updates::Updates::new())
         .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
             #[cfg(target_os = "linux")]
@@ -49,6 +51,7 @@ pub fn run() {
             commands::devices::setup(app)?;
             commands::background::setup(app)?;
             commands::shortcuts::setup(app);
+            commands::updates::setup(app);
             Ok(())
         })
         .on_window_event(commands::background::window_event)
@@ -97,6 +100,10 @@ pub fn run() {
             commands::devices::host_revoke,
             commands::background::background_get,
             commands::background::background_set,
+            commands::updates::updates_get,
+            commands::updates::updates_automatic,
+            commands::updates::updates_check,
+            commands::updates::updates_install,
         ]);
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());

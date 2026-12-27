@@ -98,6 +98,12 @@ pub struct TerminalState {
     next: AtomicU64,
 }
 
+impl TerminalState {
+    pub(crate) async fn has_active(&self) -> bool {
+        !self.running.lock().await.is_empty()
+    }
+}
+
 #[derive(Clone, serde::Serialize)]
 struct TerminalOutput {
     id: u64,
