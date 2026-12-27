@@ -5,10 +5,14 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 
+[features]
+default = ["native"]
+native = ["dep:clipboard-rs", "dep:rustix", "dep:wayland-client", "dep:wayland-protocols", "dep:wayland-protocols-wlr"]
+
 [dependencies]
 blake3 = "1.8"
 bincode = "1.3"
-clipboard-rs = { version = "0.3.6", features = ["wayland"] }
+clipboard-rs = { version = "0.3.6", features = ["wayland"], optional = true }
 flate2 = "1"
 image = { version = "0.25", default-features = false }
 percent-encoding = "2"
@@ -18,10 +22,10 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["event"] }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+rustix = { version = "1", features = ["event"], optional = true }
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols = { version = "0.32", features = ["client", "staging"], optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
@@ -33,3 +37,4 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 [[bin]]
 name = "relay-clipboard-demo"
 path = "src/bin/demo.rs"
+required-features = ["native"]

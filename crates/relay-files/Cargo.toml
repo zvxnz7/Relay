@@ -24,7 +24,7 @@ tempfile = "3"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
 drag = { version = "2.2", optional = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 gtk = { version = "0.19", optional = true }
 wayland-client = { version = "0.31", optional = true }

@@ -1,0 +1,39 @@
+plugins {
+    id "com.android.application" version "8.7.3"
+}
+
+android {
+    namespace "dev.relay.mobile"
+    compileSdk 35
+    defaultConfig {
+        applicationId "dev.relay.mobile"
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    externalNativeBuild {
+        cmake { path file("src/main/cpp/CMakeLists.txt") }
+    }
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("rustJniLibs"))
+}
+
+def repo = rootDir.parentFile.parentFile.parentFile
+def rustLibs = layout.buildDirectory.dir("rustJniLibs")
+tasks.register("buildRelayRust", Exec) {
+    workingDir repo
+    environment "CARGO_TARGET_DIR", new File(buildDir, "rust-target").absolutePath
+    commandLine "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64",
+        "-o", rustLibs.get().asFile.absolutePath, "build",
+        "-p", "relay-mobile-core", "--release", "--locked"
+    inputs.files(fileTree(new File(repo, "apps/mobile/core")) { exclude "**/target/**" })
+    inputs.files(fileTree(new File(repo, "crates")) { include "**/src/**", "**/Cargo.toml" })
+    inputs.files(new File(repo, "Cargo.toml"), new File(repo, "Cargo.lock"))
+    outputs.dir(rustLibs)
+}
+tasks.named("preBuild").configure { dependsOn("buildRelayRust") }

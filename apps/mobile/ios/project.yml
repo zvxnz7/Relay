@@ -1,0 +1,24 @@
+name: RelayMobile
+options:
+  bundleIdPrefix: dev.relay
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_BITCODE: NO
+targets:
+  RelayMobile:
+    type: application
+    platform: iOS
+    sources:
+      - path: RelayMobile
+        excludes: [Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.relay.mobile
+        INFOPLIST_FILE: RelayMobile/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: RelayMobile/Relay-Bridging-Header.h
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/build/rust/$(PLATFORM_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -lrelay_mobile_core -framework Security -framework SystemConfiguration -framework Network -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -lc++ -lz -lresolv -liconv"
+        TARGETED_DEVICE_FAMILY: "1,2"

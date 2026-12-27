@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(relay_mobile_jni LANGUAGES CXX)
+add_library(relay_mobile_jni SHARED bridge.cpp)
+target_compile_features(relay_mobile_jni PRIVATE cxx_std_17)
+target_link_libraries(relay_mobile_jni PRIVATE dl)
