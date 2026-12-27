@@ -28,6 +28,7 @@ def rustLibs = layout.buildDirectory.dir("rustJniLibs")
 tasks.register("buildRelayRust", Exec) {
     workingDir repo
     environment "CARGO_TARGET_DIR", new File(buildDir, "rust-target").absolutePath
+    environment "CARGO_NDK_PLATFORM", "29"
     commandLine "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64",
         "-o", rustLibs.get().asFile.absolutePath, "build",
         "-p", "relay-mobile-core", "--release", "--locked"

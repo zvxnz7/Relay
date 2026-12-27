@@ -4,7 +4,7 @@ Android and iOS are foreground controllers for Relay hosts. They share the Rust 
 
 ## Build Android
 
-Install JDK 17, Gradle 8.9, Android SDK 35, an Android NDK and CMake 3.22.1. Install the Rust toolchain required by the workspace and the Android targets. Configure the Android SDK and NDK paths for Gradle and cargo-ndk.
+Install JDK 17, Gradle 8.9, Android SDK 35, an Android NDK and CMake 3.22.1. Make CMake available on PATH for the bundled Opus build. Install the Rust toolchain required by the workspace and the Android targets. Configure the Android SDK and NDK paths for Gradle and cargo-ndk.
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -17,7 +17,7 @@ Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the installed SDK and NDK directori
 
 ## Build iOS
 
-Use a Mac with Xcode 16 or newer, XcodeGen, and the workspace Rust toolchain. Install the target for the device or simulator you intend to use.
+Use a Mac with Xcode 16 or newer, XcodeGen, CMake on PATH, and the workspace Rust toolchain. Install the target for the device or simulator you intend to use.
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
