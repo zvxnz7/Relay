@@ -61,7 +61,7 @@ it being `ready` or explicitly approved.
 
 ## M3 — Monitors & input flow
 
-- [ ] Displays page: interactive physical monitor arrangement.
+- [done] Displays page: interactive physical monitor arrangement.
 - [done] Assign a foreground desktop session to one physical monitor.
 - [done] Route Windows input by pointer position with emergency release.
 - [ ] Validate physical monitor handoff and support multiple remote monitors.

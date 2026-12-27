@@ -31,7 +31,7 @@ PC — without vendor clouds, telemetry or account systems.
 | Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison       |
 | Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                         |
 | Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host            |
-| Monitor assignment | Each remote desktop assigned to a physical monitor     | One session at a time                       |
+| Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                   |
 | Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending |
 | Global shortcuts   | Configurable switching + emergency local-input restore | Planned (M2/M6)                             |
 | Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Planned (M5)                                |
@@ -39,7 +39,7 @@ PC — without vendor clouds, telemetry or account systems.
 | Transfers          | Single-file exchange to Relay Inbox                    | Foreground sessions                         |
 | Shared libraries   | Persistent shared folders across devices               | Planned (M4)                                |
 | Clipboard          | Shared clipboard: text and images                      | Foreground sessions                         |
-| Audio              | Remote audio streamed to the controller                | Planned (M2)                                |
+| Audio              | Remote audio streamed to the controller                | Opt-in system output streaming              |
 | Monitoring         | CPU, RAM, disk, temperature, network per device        | Planned (M5)                                |
 | Terminal           | Remote shell access                                    | Planned (M5)                                |
 | Linux services     | Docker and systemd management                          | Planned (M5)                                |

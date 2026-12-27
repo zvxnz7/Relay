@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Monitor, MonitorUp } from "lucide-react";
+import { DisplayLayout } from "@/components/display-layout";
 import { PageHeader } from "@/components/layout/page-header";
-import { EmptyState } from "@/components/empty-state";
-import { DetailRow } from "@/components/detail-row";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -10,120 +11,112 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useMonitors } from "@/hooks/use-monitors";
+import { DetailRow } from "@/components/detail-row";
+import { useSession, useSessionDisplays } from "@/hooks/use-session";
+import { useDevices } from "@/hooks/use-devices";
 import { formatResolution } from "@/lib/format";
 
-/**
- * Displays: the real physical monitor arrangement of this machine, read
- * from the Tauri window API. Remote-desktop assignment lands with the
- * streaming milestone.
- */
+/** Select a physical display and assign a paired desktop to it. */
 export function DisplaysPage() {
-  const state = useMonitors();
-
+  const displays = useSessionDisplays();
+  const { live } = useSession();
+  const devices = useDevices();
+  const [selectedId, select] = useState("");
+  const items = displays.status === "ready" ? displays.data : [];
+  const selected = items.find((d) => d.id === selectedId) ?? items[0];
+  const assigned = live.filter((s) => !s.host).map((s) => s.id.slice(5));
+  const session = selected && live.find((s) => s.id === `view:${selected.id}`);
+  const device =
+    session && devices.status === "ready"
+      ? devices.data.find((d) => d.deviceId === session.peer)
+      : undefined;
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
         title="Displays"
-        description="Physical monitor arrangement on this machine."
+        description="Physical displays and remote desktop assignments."
       />
-
-      <div className="flex-1 space-y-4 p-6">
-        {state.status === "loading" ? (
-          <div
-            className="grid gap-4 sm:grid-cols-2"
-            aria-label="Loading monitors"
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <Skeleton className="h-4 w-28" />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <Skeleton className="h-4 w-28" />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </CardContent>
-            </Card>
-          </div>
-        ) : state.status === "error" ? (
+      <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Display arrangement</CardTitle>
+            <CardDescription>
+              Select a display to inspect or assign a remote desktop. The
+              arrangement follows the operating system.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {displays.status === "loading" && <p>Reading displays…</p>}
+            {displays.status === "error" && (
+              <p role="alert" className="text-sm text-destructive">
+                {displays.message}
+              </p>
+            )}
+            {displays.status === "ready" && (
+              <>
+                <DisplayLayout
+                  displays={items}
+                  selected={selected?.id ?? ""}
+                  onSelect={select}
+                  assigned={assigned}
+                />
+                <div className="space-y-1">
+                  {items.map((d, index) => (
+                    <Button
+                      key={d.id}
+                      type="button"
+                      variant={selected?.id === d.id ? "secondary" : "ghost"}
+                      className="w-full justify-start"
+                      onClick={() => select(d.id)}
+                    >
+                      <Monitor className="size-4" aria-hidden />
+                      {index + 1} · {d.label}
+                      <span className="ml-auto text-xs text-muted-foreground">
+                        {assigned.includes(d.id) ? "Remote" : "Local"}
+                      </span>
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+        {selected && (
           <Card>
             <CardHeader>
-              <CardTitle>Monitors unavailable</CardTitle>
+              <CardTitle>{selected.label}</CardTitle>
               <CardDescription>
-                Relay could not read the monitor layout.
+                {session ? "Remote desktop assigned" : "Local display"}
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <p className="text-[13px] text-muted-foreground">
-                {state.message}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground/80">
-                Monitor information requires the Relay desktop runtime (
-                <code className="font-mono">npm run tauri dev</code>).
-              </p>
+            <CardContent className="space-y-4">
+              <div className="divide-y divide-border/60">
+                <DetailRow label="Resolution">
+                  {formatResolution(selected.width, selected.height)}
+                </DetailRow>
+                <DetailRow label="Position">
+                  {selected.x}, {selected.y}
+                </DetailRow>
+                {session && (
+                  <DetailRow label="Computer">
+                    {device?.name ?? session.peer.slice(0, 12)}
+                  </DetailRow>
+                )}
+              </div>
+              <Button asChild className="w-full">
+                <Link
+                  to={
+                    session
+                      ? "/remote-desktop"
+                      : `/remote-desktop?display=${encodeURIComponent(selected.id)}`
+                  }
+                >
+                  <MonitorUp className="size-4" aria-hidden />
+                  {session ? "Manage session" : "Assign remote desktop"}
+                </Link>
+              </Button>
             </CardContent>
           </Card>
-        ) : state.data.length === 0 ? (
-          <EmptyState
-            icon={Monitor}
-            title="No monitors detected"
-            description="Relay could not find any attached displays on this machine."
-          />
-        ) : (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {state.data.map((monitor, index) => (
-                <Card key={index}>
-                  <CardHeader>
-                    <CardTitle>
-                      {monitor.name || `Monitor ${index + 1}`}
-                    </CardTitle>
-                    <CardDescription>
-                      Connected display {index + 1} of {state.data.length}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="divide-y divide-border/60">
-                      <DetailRow label="Resolution">
-                        {formatResolution(
-                          monitor.size.width,
-                          monitor.size.height,
-                        )}
-                      </DetailRow>
-                      <DetailRow label="Scale">
-                        {monitor.scaleFactor.toFixed(2)}×
-                      </DetailRow>
-                      <DetailRow label="Position">
-                        {monitor.position.x}, {monitor.position.y}
-                      </DetailRow>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
-              <MonitorUp className="size-3.5" aria-hidden />
-              <Link
-                className="text-primary hover:underline"
-                to="/remote-desktop"
-              >
-                Assign a session to a physical display in Remote Desktop
-              </Link>
-            </p>
-          </>
         )}
       </div>
     </div>

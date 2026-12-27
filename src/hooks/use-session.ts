@@ -129,16 +129,21 @@ export function useSessionDisplays() {
   >({ status: "loading" });
   useEffect(() => {
     let live = true;
-    invoke<MonitorOption[]>("session_displays").then(
-      (data) => {
-        if (live) setState({ status: "ready", data });
-      },
-      (e) => {
-        if (live) setState({ status: "error", message: errorMessage(e) });
-      },
-    );
+    const refresh = () => {
+      invoke<MonitorOption[]>("session_displays").then(
+        (data) => {
+          if (live) setState({ status: "ready", data });
+        },
+        (e) => {
+          if (live) setState({ status: "error", message: errorMessage(e) });
+        },
+      );
+    };
+    refresh();
+    const timer = setInterval(refresh, 5000);
     return () => {
       live = false;
+      clearInterval(timer);
     };
   }, []);
   return state;

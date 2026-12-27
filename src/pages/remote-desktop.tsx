@@ -12,12 +12,8 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import {
-  useSession,
-  useSessionDisplays,
-  type MonitorOption,
-} from "@/hooks/use-session";
-import { cn } from "cn";
+import { useSession, useSessionDisplays } from "@/hooks/use-session";
+import { DisplayLayout } from "@/components/display-layout";
 import { useDevices } from "@/hooks/use-devices";
 import { useHost } from "@/hooks/use-host";
 
@@ -30,71 +26,6 @@ function desktopAddress(endpoint: string): string {
   return `${endpoint.slice(0, separator)}:${port + 1}`;
 }
 
-function Layout({
-  items,
-  selected,
-  choose,
-}: {
-  items: MonitorOption[];
-  selected: string;
-  choose: (id: string) => void;
-}) {
-  if (!items.length) return <p>No displays detected.</p>;
-  const left = Math.min(...items.map((d) => d.x)),
-    top = Math.min(...items.map((d) => d.y));
-  const width = Math.max(...items.map((d) => d.x + d.width)) - left,
-    height = Math.max(...items.map((d) => d.y + d.height)) - top;
-  const scale = Math.min(380 / width, 145 / height);
-  return (
-    <>
-      <div className="flex h-44 items-center justify-center rounded-lg border bg-muted/40">
-        <div
-          className="relative"
-          style={{ width: width * scale, height: height * scale }}
-        >
-          {items.map((d, i) => (
-            <Button
-              key={d.id}
-              type="button"
-              aria-label={`Display ${i + 1} ${d.label}`}
-              aria-pressed={selected === d.id}
-              variant={selected === d.id ? "default" : "outline"}
-              onClick={() => choose(d.id)}
-              className="absolute border-2 p-0 text-lg"
-              style={{
-                left: (d.x - left) * scale,
-                top: (d.y - top) * scale,
-                width: d.width * scale,
-                height: d.height * scale,
-                transform: "scale(.96)",
-              }}
-            >
-              {i + 1}
-            </Button>
-          ))}
-        </div>
-      </div>
-      {items.map((d, i) => (
-        <Button
-          key={d.id}
-          variant="ghost"
-          type="button"
-          className={cn(
-            "flex w-full justify-start",
-            selected === d.id && "bg-muted text-primary",
-          )}
-          onClick={() => choose(d.id)}
-        >
-          <Monitor />
-          {i + 1} · {d.label}
-          <span className="ml-auto text-xs">
-            {d.width} × {d.height}
-          </span>
-        </Button>
-      ))}
-    </>
-  );
-}
 const permissions = [
   [
     "control",
@@ -127,7 +58,7 @@ function PairForm() {
   const [host, setHost] = useState(false);
   const [selectedPeer, setPeer] = useState<string | null>(null);
   const [addressOverride, setAddress] = useState<string | null>(null);
-  const [display, choose] = useState("");
+  const [display, choose] = useState(() => params.get("display") ?? "");
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
@@ -159,7 +90,12 @@ function PairForm() {
       : desktopAddress(remote?.endpoint ?? ""));
   const valid =
     trusted.some((device) => device.deviceId === peer) &&
-    Boolean(address.trim() && display);
+    Boolean(
+      address.trim() &&
+      displays.status === "ready" &&
+      displays.data.some((d) => d.id === display) &&
+      !live.some((s) => s.id === `view:${display}`),
+    );
   return (
     <form
       className="grid items-start gap-4 lg:grid-cols-2"
@@ -296,7 +232,13 @@ function PairForm() {
         </CardHeader>
         <CardContent className="space-y-3">
           {displays.status === "ready" ? (
-            <Layout items={displays.data} selected={display} choose={choose} />
+            <DisplayLayout
+              displays={displays.data}
+              selected={display}
+              onSelect={choose}
+              assigned={live.filter((s) => !s.host).map((s) => s.id.slice(5))}
+              disabled={live.filter((s) => !s.host).map((s) => s.id.slice(5))}
+            />
           ) : (
             <p>
               {displays.status === "loading"
@@ -304,6 +246,19 @@ function PairForm() {
                 : displays.message}
             </p>
           )}
+          {displays.status === "ready" &&
+            displays.data.map((d, i) => (
+              <p
+                key={d.id}
+                className="flex items-center gap-2 text-xs text-muted-foreground"
+              >
+                <Monitor className="size-4" aria-hidden />
+                {i + 1} · {d.label}
+                <span className="ml-auto">
+                  {d.width} × {d.height}
+                </span>
+              </p>
+            ))}
           <p className="text-xs leading-relaxed text-muted-foreground">
             Both sides must enable each permission. During control, press Ctrl +
             Alt + Shift + F12 to end the session. Use only with a trusted

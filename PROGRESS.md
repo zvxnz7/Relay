@@ -205,3 +205,12 @@ transport (see docs/ROADMAP.md M1).
 - Automated tests cover routing across negative and positive monitor
   coordinates, release ordering, duplicate assignments and cancellation.
   Windows physical multi-monitor handoff and concurrent video remain unverified.
+
+## Task 011 — Interactive display assignment (2026-12-27)
+
+- Added a physical-coordinate display map with selection, assignment status,
+  resolution and position. The map follows OS display changes.
+- Display selection opens the desktop form with that display preselected.
+  Assigned displays cannot be selected for a second session.
+- Added layout and navigation tests covering negative origins and assignment.
+  Physical handoff remains unverified on this environment.

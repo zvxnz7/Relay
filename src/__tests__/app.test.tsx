@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { availableMonitors } from "@tauri-apps/api/window";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { NAV_SECTIONS } from "@/lib/nav";
 
 const fixtures = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
+  displayError: false,
   devices: [] as {
     deviceId: string;
     name: string;
@@ -45,6 +45,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       });
     if (command === "device_confirm" || command === "host_pair_respond")
       return Promise.resolve();
+    if (command === "session_displays" && fixtures.displayError)
+      return Promise.reject("Access denied");
     if (command === "session_displays")
       return Promise.resolve([
         {
@@ -81,6 +83,7 @@ describe("Relay application shell", () => {
   beforeEach(() => {
     fixtures.devices.length = 0;
     fixtures.sessions.length = 0;
+    fixtures.displayError = false;
     fixtures.pending.length = 0;
     window.history.replaceState(null, "", "#/overview");
   });
@@ -151,10 +154,25 @@ describe("Relay application shell", () => {
 
   it("shows monitor errors separately from an empty list", async () => {
     window.history.replaceState(null, "", "#/displays");
-    vi.mocked(availableMonitors).mockRejectedValueOnce("Access denied");
+    fixtures.displayError = true;
     render(<App />);
     expect(await screen.findByText("Access denied")).toBeVisible();
     expect(screen.queryByText("No monitors detected")).toBeNull();
+  });
+
+  it("assigns the selected physical display through the desktop form", async () => {
+    window.history.replaceState(null, "", "#/displays");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(
+      await screen.findByRole("button", { name: "Display 1 Panel" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const assign = screen.getByRole("link", { name: "Assign remote desktop" });
+    expect(assign).toHaveAttribute("href", "#/remote-desktop?display=screen");
+    await user.click(assign);
+    expect(
+      await screen.findByRole("button", { name: "Display 1 Panel" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("only checks native modules on request and supports retry", async () => {

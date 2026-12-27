@@ -14,7 +14,7 @@ is tracked separately from automated and virtual-display tests.
 
 ## M3 — Displays and input
 
-- [ ] Interactive physical display layout with per-monitor session assignment.
+- [x] Interactive physical display layout with per-monitor session assignment.
 - [x] One input router for simultaneous sessions and emergency recovery.
 - [ ] Verify pointer crossing on physical multi-monitor hardware.
 
