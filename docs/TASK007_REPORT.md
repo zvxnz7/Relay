@@ -208,3 +208,14 @@ Clippy check passed. The private Xvfb dialog tests passed for both answers.
 A private Xvfb desktop session also streamed video, reconnected and stopped
 cleanly with protocol version 5. The frontend build, type check, lint,
 formatting and 21 tests passed. Physical desktop validation remains open.
+
+## Open library handle revocation
+
+Library shares now retain their persisted IDs and recheck the local library
+configuration on operations through existing handles. Removing a library denies
+later reads and chunks. In-flight operations may finish before revocation is
+observed. Regression tests cover removal from a separate store instance.
+Windows workspace tests passed with 159 passing and 10 ignored. Linux file
+tests passed with 21 passing and one ignored, and the desktop agent passed 25
+tests with five ignored. Both platforms passed Clippy. The regression tests
+also cover changed roots and invalid local configuration.

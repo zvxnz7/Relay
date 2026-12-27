@@ -43,6 +43,24 @@ struct Share {
     dir: Dir,
     root: PathBuf,
     grants: RwLock<HashMap<DeviceId, Permissions>>,
+    authorizer: Option<Arc<dyn Authorizer>>,
+}
+impl Share {
+    fn allows(&self, device: &str, operation: Operation) -> bool {
+        let Some(p) = self.grants.read().unwrap().get(device).copied() else {
+            return false;
+        };
+        let allowed = match operation {
+            Operation::Read => p.read,
+            Operation::Write => p.write && !self.info.read_only,
+            Operation::Delete => p.delete && !self.info.read_only,
+        };
+        allowed
+            && self
+                .authorizer
+                .as_ref()
+                .is_none_or(|a| a.allows(device, self.info.id, operation))
+    }
 }
 #[derive(Default)]
 pub struct Shares {
@@ -51,8 +69,31 @@ pub struct Shares {
 impl Shares {
     /// Only call from trusted local configuration. The root is never supplied by a remote request.
     pub fn add(&self, name: String, root: &Path, read_only: bool) -> Result<Uuid> {
+        self.add_share(Uuid::new_v4(), name, root, read_only, None)
+    }
+    /// Bind a persisted share to its current local authorization policy.
+    pub(crate) fn add_authorized(
+        &self,
+        id: Uuid,
+        name: String,
+        root: &Path,
+        read_only: bool,
+        authorizer: Arc<dyn Authorizer>,
+    ) -> Result<Uuid> {
+        self.add_share(id, name, root, read_only, Some(authorizer))
+    }
+    fn add_share(
+        &self,
+        id: Uuid,
+        name: String,
+        root: &Path,
+        read_only: bool,
+        authorizer: Option<Arc<dyn Authorizer>>,
+    ) -> Result<Uuid> {
+        if id.is_nil() {
+            return Err(Error::Invalid("share identity".into()));
+        }
         let dir = Dir::open_ambient_dir(root, ambient_authority())?;
-        let id = Uuid::new_v4();
         let share = Share {
             info: ShareInfo {
                 id,
@@ -62,8 +103,13 @@ impl Shares {
             dir,
             root: root.to_owned(),
             grants: RwLock::new(HashMap::new()),
+            authorizer,
         };
-        self.shares.write().unwrap().insert(id, Arc::new(share));
+        let mut shares = self.shares.write().unwrap();
+        if shares.contains_key(&id) {
+            return Err(Error::Invalid("duplicate share identity".into()));
+        }
+        shares.insert(id, Arc::new(share));
         Ok(id)
     }
     pub fn grant(&self, id: Uuid, device: DeviceId, permissions: Permissions) -> Result<()> {
@@ -91,7 +137,7 @@ impl Shares {
             .read()
             .unwrap()
             .values()
-            .filter(|s| s.grants.read().unwrap().get(device).is_some_and(|p| p.read))
+            .filter(|s| s.allows(device, Operation::Read))
             .map(|s| s.info.clone())
             .collect()
     }
@@ -117,15 +163,7 @@ impl Authorizer for Shares {
         let Some(share) = shares.get(&id) else {
             return false;
         };
-        let grants = share.grants.read().unwrap();
-        let Some(p) = grants.get(device) else {
-            return false;
-        };
-        match operation {
-            Operation::Read => p.read,
-            Operation::Write => p.write && !share.info.read_only,
-            Operation::Delete => p.delete && !share.info.read_only,
-        }
+        share.allows(device, operation)
     }
 }
 /// Local setup UI only. Remote callers should receive the explicitly granted shares.
@@ -174,14 +212,11 @@ impl AuthorizedShare {
         })
     }
     pub fn check(&self, op: Operation) -> Result<()> {
-        let grants = self.share.grants.read().unwrap();
-        let p = grants.get(&self.device).ok_or(Error::Denied)?;
-        let allowed = match op {
-            Operation::Read => p.read,
-            Operation::Write => p.write && !self.share.info.read_only,
-            Operation::Delete => p.delete && !self.share.info.read_only,
-        };
-        if allowed { Ok(()) } else { Err(Error::Denied) }
+        if self.share.allows(&self.device, op) {
+            Ok(())
+        } else {
+            Err(Error::Denied)
+        }
     }
     /// Resolve each directory through an open handle without following links.
     pub(crate) fn directory(&self, path: &RelPath) -> Result<Dir> {

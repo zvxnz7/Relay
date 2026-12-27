@@ -64,7 +64,8 @@ a cloud in the middle.
   in the same role-specific directories.
 - Received files are written to `~/Relay Inbox` with unique names. Shared
   libraries are read-only and configured locally. Their absolute paths are
-  never sent to the peer. Removing a library revokes subsequent access.
+  never sent to the peer. Removing a library revokes subsequent access through
+  already-open handles as well as new requests. In-flight operations may finish.
 - Copied files require a separate grant on both endpoints. Up to 16 regular
   files can be offered as a batch. The receiving host requests local paste
   confirmation before requesting any file contents. A missing, dismissed or

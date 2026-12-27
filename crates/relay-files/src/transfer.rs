@@ -228,7 +228,6 @@ impl PreparedTransfer {
         if accepted.id != self.manifest.id {
             return Err(Error::Denied);
         }
-        self.share.check(Operation::Read)?;
         if length == 0 || length > MAX_CHUNK {
             return Err(Error::Limit("chunk size"));
         }

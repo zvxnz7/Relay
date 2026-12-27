@@ -376,3 +376,13 @@ existing authenticated session only after approval.
 
 Require desktop protocol version 5 on both endpoints. Version 4 peers could
 otherwise receive clipboard files without the new local approval step.
+
+## D029 - Recheck persisted library authorization on open handles
+
+**Status** - Accepted for Task 007 validation (2026-12-27)
+
+**Decision** - Bind library shares to their persisted IDs and root paths.
+Recheck the local library configuration for each operation on an open handle.
+
+**Rationale** - Removing a library must deny subsequent reads in a transfer that
+already holds a share. A failed configuration read also denies access.

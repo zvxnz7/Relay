@@ -359,3 +359,11 @@ transport (see docs/ROADMAP.md M1).
 - Desktop protocol version 5 rejects older peers without the paste approval
   step. Windows workspace checks and 157 tests passed. Linux agent checks and
   25 tests passed. A separate private Xvfb video reconnect test also passed.
+
+### Task 007 library authorization audit
+
+- Bound persisted library IDs to open share handles and rechecked the local
+  configuration on subsequent operations. Removed libraries, changed roots and
+  unreadable configurations now deny further reads and transfer chunks.
+- Added regression tests for existing handles and transfers. In-flight filesystem
+  operations may finish before a revocation is observed.

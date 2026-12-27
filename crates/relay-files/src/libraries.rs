@@ -1,7 +1,7 @@
 //! Locally configured, read-only shared folders. Paths never leave the host.
 use crate::{
     Error, Result,
-    scope::{AuthorizedShare, Permissions, Shares},
+    scope::{AuthorizedShare, Authorizer, Operation, Permissions, Shares},
 };
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,7 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use uuid::Uuid;
 
@@ -24,6 +25,29 @@ pub struct Library {
 
 pub struct LibraryStore {
     directory: PathBuf,
+}
+
+/// A library can be removed by another process while a transfer is active.
+/// Recheck the persisted identity and root before each operation.
+struct LibraryAuthorizer {
+    directory: PathBuf,
+    id: Uuid,
+    path: PathBuf,
+    peer: String,
+}
+impl Authorizer for LibraryAuthorizer {
+    fn allows(&self, device: &str, share: Uuid, operation: Operation) -> bool {
+        device == self.peer
+            && share == self.id
+            && operation == Operation::Read
+            && LibraryStore::new(self.directory.clone())
+                .read()
+                .is_ok_and(|libraries| {
+                    libraries
+                        .iter()
+                        .any(|library| library.id == self.id && library.path == self.path)
+                })
+    }
 }
 
 impl LibraryStore {
@@ -128,7 +152,13 @@ impl LibraryStore {
             .find(|l| l.id == id)
             .ok_or(Error::Denied)?;
         let shares = Shares::default();
-        let share = shares.add(library.name, &library.path, true)?;
+        let authorizer = Arc::new(LibraryAuthorizer {
+            directory: self.directory.clone(),
+            id,
+            path: library.path.clone(),
+            peer: peer.to_owned(),
+        });
+        let share = shares.add_authorized(id, library.name, &library.path, true, authorizer)?;
         shares.grant(
             share,
             peer.to_owned(),
@@ -160,6 +190,7 @@ mod tests {
         let library = store.add("Documents".into(), &root).unwrap();
         assert!(store.add("Duplicate".into(), &root).is_err());
         let share = store.open(library.id, "paired").unwrap();
+        assert_eq!(share.id(), library.id);
         assert_eq!(
             share
                 .list(&RelPath::root(), ListOptions::default())
@@ -170,6 +201,62 @@ mod tests {
         assert!(share.create_dir(&RelPath::new("other").unwrap()).is_err());
         store.remove(library.id).unwrap();
         assert!(store.open(library.id, "paired").is_err());
+        assert!(matches!(share.check(Operation::Read), Err(Error::Denied)));
+        assert!(
+            share
+                .list(&RelPath::root(), ListOptions::default())
+                .is_err()
+        );
         assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn existing_transfer_cannot_read_after_library_revocation() {
+        use crate::transfer::{Accepted, PreparedTransfer};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("shared");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("file.txt"), b"synthetic data").unwrap();
+        let directory = temp.path().join("config");
+        let store = LibraryStore::new(directory.clone());
+        let library = store.add("Documents".into(), &root).unwrap();
+        let share = store.open(library.id, "paired").unwrap();
+        let transfer = PreparedTransfer::prepare(
+            share,
+            "source".into(),
+            &[crate::RelPath::new("file.txt").unwrap()],
+        )
+        .unwrap();
+        let accepted = Accepted::confirm(transfer.manifest.id);
+        assert!(transfer.read_chunk(0, 0, 4, &accepted).is_ok());
+        // A separate store represents another process changing local settings.
+        LibraryStore::new(directory).remove(library.id).unwrap();
+        assert!(matches!(
+            transfer.read_chunk(0, 4, 4, &accepted),
+            Err(Error::Denied)
+        ));
+    }
+
+    #[test]
+    fn existing_handle_denies_changed_or_invalid_library_configuration() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("shared");
+        let other = temp.path().join("other");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&other).unwrap();
+        let directory = temp.path().join("config");
+        let store = LibraryStore::new(directory.clone());
+        let library = store.add("Documents".into(), &root).unwrap();
+        let share = store.open(library.id, "paired").unwrap();
+        let config = directory.join("libraries.json");
+        let original = fs::read(&config).unwrap();
+        let mut libraries = store.list().unwrap();
+        libraries[0].path = other;
+        fs::write(&config, serde_json::to_vec(&libraries).unwrap()).unwrap();
+        assert!(matches!(share.check(Operation::Read), Err(Error::Denied)));
+        fs::write(&config, b"invalid configuration").unwrap();
+        assert!(matches!(share.check(Operation::Read), Err(Error::Denied)));
+        fs::write(&config, original).unwrap();
+        assert!(share.check(Operation::Read).is_ok());
     }
 }

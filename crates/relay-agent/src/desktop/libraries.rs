@@ -154,14 +154,7 @@ async fn serve(
                 let accepted = Accepted::confirm(offer.manifest.id);
                 let mut offset = 0;
                 while offset < size {
-                    // Removing a library locally revokes subsequent chunks.
-                    if !LibraryStore::new(directory.clone())
-                        .list()?
-                        .iter()
-                        .any(|l| l.id == id)
-                    {
-                        return Err("Library access was revoked".into());
-                    }
+                    // The share rechecks the persisted library grant for each chunk.
                     let chunk = offer.read_chunk(0, offset, CHUNK, &accepted)?;
                     offset += chunk.raw_len as u64;
                     send(&mut tx, &chunk, CHUNK as u64 + 1024).await?;
