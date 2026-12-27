@@ -1,9 +1,9 @@
 use relay_files::{
     Error, RelPath,
-    drops::{AcceptedDrop, DropApproval, DropEvent, DropOptions},
+    drops::{AcceptedDrop, DropApproval, DropEvent, DropOptions, RelayContext, RelayPermission},
     scope::{Permissions, Shares},
     transfer::{CollisionPolicy, PreparedTransfer},
-    transport::{DropOffer, DropTarget},
+    transport::{DropOffer, DropTarget, Message},
 };
 use std::{cell::Cell, fs};
 
@@ -240,4 +240,141 @@ fn rejects_mismatched_manifests_and_invalid_options() {
         ),
         Err(Error::Denied)
     ));
+}
+
+#[test]
+fn drop_message_round_trips_and_rejects_invalid_targets() {
+    let temp = tempfile::tempdir().unwrap();
+    let shares = Shares::default();
+    let id = shares.add("share".into(), temp.path(), true).unwrap();
+    shares
+        .grant(
+            id,
+            "source".into(),
+            Permissions {
+                read: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    fs::write(temp.path().join("file"), b"data").unwrap();
+    let source = PreparedTransfer::prepare(
+        shares.open(id, "source").unwrap(),
+        "source".into(),
+        &[path("file")],
+    )
+    .unwrap();
+    let offer = DropOffer {
+        manifest: source.manifest,
+        target: DropTarget {
+            device: "destination".into(),
+            share: id,
+            directory: RelPath::root(),
+        },
+    };
+    let encoded = serde_json::to_vec(&Message::DropOffer(Box::new(offer.clone()))).unwrap();
+    let decoded: Message = serde_json::from_slice(&encoded).unwrap();
+    decoded.validate().unwrap();
+    let Message::DropOffer(decoded) = decoded else {
+        panic!("expected a drop offer");
+    };
+    assert_eq!(decoded.manifest, offer.manifest);
+    assert_eq!(decoded.target.share, id);
+    let mut invalid = offer;
+    invalid.target.device.clear();
+    assert!(matches!(
+        Message::DropOffer(Box::new(invalid)).validate(),
+        Err(Error::Invalid(_))
+    ));
+}
+
+#[test]
+fn controller_mediated_remote_to_remote_requires_local_relay_permission() {
+    let temp = tempfile::tempdir().unwrap();
+    let shares = Shares::default();
+    let a = temp.path().join("remote-a");
+    let b = temp.path().join("remote-b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("file"), b"relayed").unwrap();
+    let src = shares.add("A".into(), &a, true).unwrap();
+    let dst = shares.add("B".into(), &b, false).unwrap();
+    shares
+        .grant(
+            src,
+            "controller".into(),
+            Permissions {
+                read: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    shares
+        .grant(
+            dst,
+            "controller".into(),
+            Permissions {
+                read: true,
+                write: true,
+                delete: false,
+            },
+        )
+        .unwrap();
+    let source = PreparedTransfer::prepare(
+        shares.open(src, "controller").unwrap(),
+        "remote-a".into(),
+        &[path("file")],
+    )
+    .unwrap();
+    let offer = DropOffer {
+        manifest: source.manifest.clone(),
+        target: DropTarget {
+            device: "remote-b".into(),
+            share: dst,
+            directory: RelPath::root(),
+        },
+    };
+    let accept = |controller, permission, approval| {
+        AcceptedDrop::accept_relayed(
+            offer.clone(),
+            RelayContext {
+                authenticated_controller: controller,
+                permission,
+            },
+            "remote-b",
+            shares.open(dst, "controller").unwrap(),
+            approval,
+            DropOptions::default(),
+        )
+    };
+    assert!(matches!(
+        accept(
+            "controller",
+            RelayPermission::Denied,
+            DropApproval::Confirmed
+        ),
+        Err(Error::Denied)
+    ));
+    assert!(matches!(
+        accept("other", RelayPermission::Allowed, DropApproval::Confirmed),
+        Err(Error::Denied)
+    ));
+    assert!(matches!(
+        accept(
+            "controller",
+            RelayPermission::Allowed,
+            DropApproval::Declined
+        ),
+        Err(Error::Denied)
+    ));
+    assert!(!b.join("file").exists());
+    accept(
+        "controller",
+        RelayPermission::Allowed,
+        DropApproval::Confirmed,
+    )
+    .unwrap()
+    .bridge(&source, 3, || false, |_| {})
+    .unwrap();
+    assert_eq!(fs::read(b.join("file")).unwrap(), b"relayed");
 }

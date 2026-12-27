@@ -31,6 +31,29 @@ struct PanelDrop {
     paths: Vec<PathBuf>,
 }
 
+// The caller owns a valid HDROP until it calls DragFinish.
+unsafe fn drop_paths(drop: *mut std::ffi::c_void) -> Option<Vec<PathBuf>> {
+    unsafe {
+        let count = DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0);
+        if !(1..=32).contains(&count) {
+            return None;
+        }
+        let mut paths = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let len = DragQueryFileW(drop, index, ptr::null_mut(), 0);
+            if len == 0 || len > 4096 {
+                return None;
+            }
+            let mut buf = vec![0u16; len as usize + 1];
+            if DragQueryFileW(drop, index, buf.as_mut_ptr(), buf.len() as u32) != len {
+                return None;
+            }
+            paths.push(PathBuf::from(OsString::from_wide(&buf[..len as usize])));
+        }
+        Some(paths)
+    }
+}
+
 // The proxy is boxed for the entire lifetime of this window subclass. Windows
 // calls this procedure on the window thread, and WM_NCDESTROY removes it.
 unsafe extern "system" fn subclass(
@@ -47,31 +70,13 @@ unsafe extern "system" fn subclass(
             let drop = w as *mut std::ffi::c_void;
             let mut point = POINT::default();
             let mut rect = RECT::default();
-            let count = DragQueryFileW(drop, u32::MAX, ptr::null_mut(), 0);
             if DragQueryPoint(drop, &mut point) != 0
                 && GetClientRect(hwnd, &mut rect) != 0
-                && (1..=32).contains(&count)
                 && let Some(target) = panel_at(point.x, rect.right - rect.left)
+                && let Some(paths) = drop_paths(drop)
             {
-                let mut paths = Vec::new();
-                for index in 0..count {
-                    let len = DragQueryFileW(drop, index, ptr::null_mut(), 0);
-                    if len == 0 || len > 4096 {
-                        paths.clear();
-                        break;
-                    }
-                    let mut buf = vec![0u16; len as usize + 1];
-                    let written = DragQueryFileW(drop, index, buf.as_mut_ptr(), buf.len() as u32);
-                    if written != len {
-                        paths.clear();
-                        break;
-                    }
-                    paths.push(PathBuf::from(OsString::from_wide(&buf[..len as usize])));
-                }
-                if paths.len() == count as usize {
-                    let proxy = &*(data as *const EventLoopProxy<PanelDrop>);
-                    let _ = proxy.send_event(PanelDrop { target, paths });
-                }
+                let proxy = &*(data as *const EventLoopProxy<PanelDrop>);
+                let _ = proxy.send_event(PanelDrop { target, paths });
             }
             DragFinish(drop);
         }
@@ -227,4 +232,177 @@ pub fn run(model: Rc<Model>) -> Result<(), Box<dyn Error>> {
         return Err(format!("event loop exited with code {code}").into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::size_of;
+    use windows_sys::Win32::{
+        System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+        UI::Shell::DROPFILES,
+    };
+
+    // Build the same movable Unicode HDROP layout used by the shell.
+    fn make_drop(paths: &[&str], point: POINT) -> *mut std::ffi::c_void {
+        let mut names: Vec<u16> = paths
+            .iter()
+            .flat_map(|path| path.encode_utf16().chain(Some(0)))
+            .collect();
+        names.push(0);
+        if paths.is_empty() {
+            names.push(0);
+        }
+        let header = size_of::<DROPFILES>();
+        unsafe {
+            let handle = GlobalAlloc(GMEM_MOVEABLE, header + names.len() * size_of::<u16>());
+            assert!(!handle.is_null());
+            let memory = GlobalLock(handle).cast::<u8>();
+            assert!(!memory.is_null());
+            memory.cast::<DROPFILES>().write(DROPFILES {
+                pFiles: header as u32,
+                pt: point,
+                fNC: 0,
+                fWide: 1,
+            });
+            ptr::copy_nonoverlapping(names.as_ptr(), memory.add(header).cast(), names.len());
+            GlobalUnlock(handle);
+            handle.cast()
+        }
+    }
+
+    fn query(paths: &[&str]) -> Option<Vec<PathBuf>> {
+        let drop = make_drop(paths, POINT::default());
+        unsafe {
+            let result = drop_paths(drop);
+            DragFinish(drop);
+            result
+        }
+    }
+
+    #[test]
+    fn shell_drop_preserves_unicode_and_limits_file_count() {
+        let names = [r"C:\Relay\żółć.txt", r"C:\Relay\日本語.txt"];
+        assert_eq!(query(&names).unwrap(), names.map(PathBuf::from).to_vec());
+        assert!(query(&[]).is_none());
+        assert!(query(&["file"; 33]).is_none());
+    }
+
+    #[test]
+    #[ignore = "creates an isolated noninteractive Windows window station"]
+    fn isolated_native_drop_target() {
+        const CHILD: &str = "RELAY_PRIVATE_DROP_TARGET_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "panels::windows::tests::isolated_native_drop_target",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while child.try_wait().unwrap().is_none() {
+                if std::time::Instant::now() >= deadline {
+                    child.kill().unwrap();
+                    let result = child.wait_with_output().unwrap();
+                    panic!(
+                        "private drop-target test timed out: {}{}",
+                        String::from_utf8_lossy(&result.stdout),
+                        String::from_utf8_lossy(&result.stderr)
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let result = child.wait_with_output().unwrap();
+            assert!(
+                result.status.success(),
+                "private drop-target test failed: {}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        use windows_sys::Win32::{
+            Foundation::GENERIC_ALL,
+            System::StationsAndDesktops::{
+                CreateDesktopW, CreateWindowStationW, GetProcessWindowStation,
+                SetProcessWindowStation, SetThreadDesktop,
+            },
+            UI::WindowsAndMessaging::SendMessageW,
+        };
+        // Establish isolation before creating any window. Never switch desktops.
+        let mut rect = RECT::default();
+        unsafe {
+            let name = wide(&format!("RelayDropTest-{}", uuid::Uuid::new_v4()));
+            let station = CreateWindowStationW(name.as_ptr(), 0, GENERIC_ALL, ptr::null());
+            assert!(!station.is_null(), "{}", std::io::Error::last_os_error());
+            assert_ne!(SetProcessWindowStation(station), 0);
+            assert_eq!(GetProcessWindowStation(), station);
+            let desktop = CreateDesktopW(
+                wide("Default").as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                GENERIC_ALL,
+                ptr::null(),
+            );
+            assert!(!desktop.is_null(), "{}", std::io::Error::last_os_error());
+            assert_ne!(SetThreadDesktop(desktop), 0);
+        }
+        let mut builder = EventLoopBuilder::<PanelDrop>::with_user_event();
+        builder.with_any_thread(true);
+        let mut event_loop = builder.build();
+        let window = WindowBuilder::new()
+            .with_visible(false)
+            .with_drag_and_drop(false)
+            .with_inner_size(tao::dpi::LogicalSize::new(780.0, 220.0))
+            .build(&event_loop)
+            .unwrap();
+        let hwnd = window.hwnd() as HWND;
+        let proxy = Box::new(event_loop.create_proxy());
+        unsafe {
+            assert_ne!(
+                SetWindowSubclass(
+                    hwnd,
+                    Some(subclass),
+                    1,
+                    (&*proxy as *const EventLoopProxy<PanelDrop>) as usize
+                ),
+                0
+            );
+            assert_ne!(GetClientRect(hwnd, &mut rect), 0);
+            let drop = make_drop(
+                &[r"C:\Relay\żółć.txt"],
+                POINT {
+                    x: rect.right * 5 / 6,
+                    y: 10,
+                },
+            );
+            // The subclass consumes and releases the synthetic HDROP.
+            SendMessageW(hwnd, WM_DROPFILES, drop as usize, 0);
+        }
+        event_loop.run_return(|event, _, flow| {
+            *flow = ControlFlow::Wait;
+            if let Event::UserEvent(drop) = event {
+                // This is a dedicated subprocess. Exit after checking the
+                // event so the private window station is destroyed by Windows.
+                if drop.target != 2 || drop.paths != [PathBuf::from(r"C:\Relay\żółć.txt")] {
+                    eprintln!("unexpected native drop target or paths");
+                    std::process::exit(1);
+                }
+                std::process::exit(0);
+            }
+        });
+        unsafe {
+            RemoveWindowSubclass(hwnd, Some(subclass), 1);
+        }
+        panic!("private event loop ended before receiving the drop");
+    }
 }

@@ -20,6 +20,20 @@ pub enum DropApproval {
     Declined,
 }
 
+/// Local policy for a paired controller that forwards another device's files.
+/// This decision must never be taken from a remote message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayPermission {
+    Allowed,
+    Denied,
+}
+
+/// The authenticated connection identity and the destination's local relay policy.
+pub struct RelayContext<'a> {
+    pub authenticated_controller: &'a str,
+    pub permission: RelayPermission,
+}
+
 #[derive(Clone, Copy)]
 pub struct DropOptions {
     pub collision: CollisionPolicy,
@@ -54,13 +68,59 @@ impl AcceptedDrop {
         approval: DropApproval,
         options: DropOptions,
     ) -> Result<Self> {
+        if offer.manifest.source_device != authenticated_source {
+            return Err(Error::Denied);
+        }
+        Self::accept_for_principal(
+            offer,
+            authenticated_source,
+            destination_device,
+            share,
+            approval,
+            options,
+        )
+    }
+
+    /// Accept a transfer forwarded by a locally authorized, authenticated controller.
+    /// The controller must authenticate the source and verify the source manifest
+    /// before forwarding it. At the destination, the manifest's source is an
+    /// assertion by that controller and must be displayed as such for approval.
+    pub fn accept_relayed(
+        offer: DropOffer,
+        relay: RelayContext<'_>,
+        destination_device: &str,
+        share: AuthorizedShare,
+        approval: DropApproval,
+        options: DropOptions,
+    ) -> Result<Self> {
+        if relay.permission != RelayPermission::Allowed {
+            return Err(Error::Denied);
+        }
+        Self::accept_for_principal(
+            offer,
+            relay.authenticated_controller,
+            destination_device,
+            share,
+            approval,
+            options,
+        )
+    }
+
+    fn accept_for_principal(
+        offer: DropOffer,
+        principal: &str,
+        destination_device: &str,
+        share: AuthorizedShare,
+        approval: DropApproval,
+        options: DropOptions,
+    ) -> Result<Self> {
         offer.validate()?;
         if approval != DropApproval::Confirmed
-            || offer.manifest.source_device != authenticated_source
+            || principal.is_empty()
             || offer.target.device != destination_device
             || destination_device.is_empty()
             || share.id() != offer.target.share
-            || share.principal() != authenticated_source
+            || share.principal() != principal
         {
             return Err(Error::Denied);
         }

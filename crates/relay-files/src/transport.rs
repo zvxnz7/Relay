@@ -163,6 +163,8 @@ pub enum Message {
         id: Uuid,
         code: FailureCode,
     },
+    /// A panel transfer request. Receipt never implies local approval.
+    DropOffer(Box<DropOffer>),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum FailureCode {
@@ -193,6 +195,7 @@ impl Message {
             Self::Offer(m) => {
                 m.validate()?;
             }
+            Self::DropOffer(offer) => offer.validate()?,
             Self::Chunk(c)
                 if c.data.is_empty()
                     || c.data.len() > transfer::MAX_CHUNK
