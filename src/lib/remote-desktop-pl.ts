@@ -1,5 +1,8 @@
 /** Polish interface text for desktop sessions and streaming profiles. */
 export const remoteDesktopPolish: Record<string, string> = {
+  "Gamepad forwarding": "Przekazywanie gamepada",
+  "Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time.":
+    "Oba komputery muszą włączyć przekazywanie. Host wymaga istniejącego sterownika wirtualnego gamepada lub dostępu do uinput w Linuksie. Tylko jedna sesja może jednocześnie używać gamepada.",
   "Keyboard letter mapping": "Mapowanie liter klawiatury",
   "Physical keys": "Klawisze fizyczne",
   "Map letter positions from the local layout to the host layout. Symbols and number keys follow the host layout.":

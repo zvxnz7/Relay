@@ -421,6 +421,10 @@ describe("Relay application shell", () => {
     expect(screen.getByLabelText("Host IP address and port")).toHaveValue(
       "127.0.0.1:51821",
     );
+    const gamepad = screen.getByRole("switch", { name: "Gamepad forwarding" });
+    await user.click(gamepad);
+    expect(gamepad).toHaveAttribute("data-state", "checked");
+    await user.click(gamepad);
     await user.click(start);
     expect(invoke).toHaveBeenCalledWith("session_start", {
       rememberAccess: true,
@@ -433,6 +437,7 @@ describe("Relay application shell", () => {
         internet: null,
         peer: "b".repeat(64),
         control: false,
+        gamepad: false,
         clipboard: false,
         files: false,
         clipboardFiles: false,

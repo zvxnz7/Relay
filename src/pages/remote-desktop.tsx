@@ -51,6 +51,11 @@ const permissions = [
     "Moving onto the assigned display routes input to the host. This grants full interactive access.",
   ],
   [
+    "gamepad",
+    "Gamepad forwarding",
+    "Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time.",
+  ],
+  [
     "clipboard",
     "Shared clipboard",
     "Sync copied text and images, including sensitive content, up to 4 MiB.",
@@ -104,6 +109,7 @@ function PairForm() {
     useState<KeyboardMapping>("physical");
   const [grants, setGrants] = useState({
     control: false,
+    gamepad: false,
     clipboard: false,
     files: false,
     clipboardFiles: false,
@@ -146,6 +152,7 @@ function PairForm() {
       displays.status === "ready" &&
       displays.data.some((d) => d.id === display) &&
       !live.some((s) => s.id === `${host ? "host" : "view"}:${display}`) &&
+      (!grants.gamepad || !live.some((s) => s.gamepad)) &&
       (!host || live.every((s) => !s.host || s.peer === peer)),
     );
   return (
@@ -206,6 +213,7 @@ function PairForm() {
                   );
                   setGrants({
                     control: false,
+                    gamepad: false,
                     clipboard: false,
                     files: false,
                     clipboardFiles: false,
@@ -380,8 +388,9 @@ function PairForm() {
                   aria-label={t(title)}
                   checked={grants[key]}
                   disabled={
-                    key === "clipboardFiles" &&
-                    (!grants.clipboard || !grants.files)
+                    (key === "clipboardFiles" &&
+                      (!grants.clipboard || !grants.files)) ||
+                    (key === "gamepad" && !grants.gamepad && live.some((s) => s.gamepad))
                   }
                   onCheckedChange={(v) =>
                     setGrants({

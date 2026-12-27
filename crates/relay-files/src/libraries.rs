@@ -16,6 +16,25 @@ use uuid::Uuid;
 const MAX_LIBRARIES: usize = 32;
 const MAX_STORE: u64 = 1024 * 1024;
 
+fn persist_config(mut file: tempfile::NamedTempFile, path: &Path) -> Result<()> {
+    let mut retries = if cfg!(windows) { 5 } else { 0 };
+    loop {
+        match file.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if retries > 0 && error.error.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                // Windows can briefly deny replacement while a scanner opens
+                // the destination. Keep the lock and retry the same file.
+                file = error.file;
+                std::thread::sleep(std::time::Duration::from_millis(5 << (5 - retries)));
+                retries -= 1;
+            }
+            Err(error) => return Err(error.error.into()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Library {
     pub id: Uuid,
@@ -117,8 +136,7 @@ impl LibraryStore {
         let mut temp = tempfile::NamedTempFile::new_in(&self.directory)?;
         temp.write_all(&data)?;
         temp.as_file().sync_all()?;
-        temp.persist(self.directory.join("libraries.json"))
-            .map_err(|e| e.error)?;
+        persist_config(temp, &self.directory.join("libraries.json"))?;
         Ok(result)
     }
 

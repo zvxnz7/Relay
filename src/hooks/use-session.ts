@@ -18,6 +18,7 @@ export interface Session {
   peer: string;
   display: string;
   control: boolean;
+  gamepad?: boolean;
   clipboard: boolean;
   clipboardFiles: boolean;
   files: boolean;
@@ -121,6 +122,7 @@ const idleSession: Session = {
   peer: "",
   display: "",
   control: false,
+  gamepad: false,
   clipboard: false,
   clipboardFiles: false,
   files: false,
