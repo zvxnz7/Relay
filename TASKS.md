@@ -112,6 +112,8 @@ in explicitly authorized desktop sessions.
 - [done] macOS support evaluation in docs/PLATFORMS.md.
 - [ ] Validate recovery, shortcuts and native dragging on physical hardware.
 - [ ] Launch the installed Ubuntu desktop with its WebKitGTK runtime.
+      The private package smoke test is available, but the test server lacks an
+      installed runtime and its nested namespace cannot start WebKit's sandbox.
 
 ## Cross-cutting / backlog ideas (not scheduled)
 

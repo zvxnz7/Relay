@@ -386,3 +386,12 @@ transport (see docs/ROADMAP.md M1).
 - Windows and Ubuntu discovery and controller tests and Clippy passed. These
   tests cover local mDNS and loopback pairing. Cross-machine discovery and
   physical input remain unverified.
+
+### Ubuntu packaged desktop launch follow-up
+
+- Added a private Xvfb smoke script for the packaged desktop. It checks the
+  window and WebKit web process without using the physical display or home.
+- Extracted the existing Debian package and WebKitGTK dependencies into a
+  private filesystem. Launch reached WebKit, which failed to start its sandbox
+  because nested user namespaces were denied. No system packages or security
+  settings were changed. The installed-package launch remains unverified.

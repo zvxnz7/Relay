@@ -27,6 +27,14 @@ The headless display separates X11 windows from other displays. It grants
 the controller shell access as the agent account and provides no process or
 filesystem isolation.
 
+To smoke-test the packaged desktop on an isolated X11 display, run
+`sh scripts/test-ubuntu-desktop-x11.sh` on Ubuntu with the Relay desktop
+package, WebKitGTK, Xvfb, xauth, xdotool, OpenSSL, D-Bus, setsid and Python 3
+available. Set `RELAY_DESKTOP_BIN` to test an extracted executable instead of
+`/usr/bin/relay`. The script uses a temporary home and private D-Bus session,
+keeps WebKit sandboxing enabled, and checks for a window and web process.
+It does not validate physical display behavior or GPU acceleration.
+
 ## macOS evaluation
 
 macOS is not a supported build target. The current media, input and rendering
