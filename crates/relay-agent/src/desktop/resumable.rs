@@ -270,7 +270,7 @@ pub(super) struct Session<'a> {
 pub(super) async fn drive(
     (mut tx, mut rx): super::Pair,
     (mut ack_tx, mut ack_rx): super::Pair,
-    mut outgoing: mpsc::Receiver<Intent>,
+    outgoing: &mut mpsc::Receiver<Intent>,
     session: Session<'_>,
 ) -> Result<()> {
     let Session {

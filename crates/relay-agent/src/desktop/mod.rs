@@ -29,6 +29,16 @@ use wire::{Pair, recv, send};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const SECOND: Duration = Duration::from_secs(1);
 
+/// A lost input lease or stalled video requires releasing input before reconnecting.
+#[derive(Debug, thiserror::Error)]
+#[error("Connection interrupted. Local input restored.")]
+struct Interrupted;
+
+/// Local input failures, especially emergency release, must never reconnect.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct InputStopped(String);
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
@@ -321,32 +331,146 @@ struct Workers {
     directory: Option<PathBuf>,
 }
 
+enum SessionEnd {
+    Stopped,
+    Interrupted,
+    ConnectFailed(String),
+}
+
+/// Closing explicitly on cancellation distinguishes a user stop from a lost link.
+struct SessionGuard(quinn::Connection);
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        self.0.close(0u32.into(), b"Session ended");
+    }
+}
+
+fn retryable(
+    reason: Option<&quinn::ConnectionError>,
+    error: &(dyn std::error::Error + 'static),
+) -> bool {
+    if error.is::<InputStopped>() {
+        return false;
+    }
+    match reason {
+        Some(quinn::ConnectionError::TimedOut | quinn::ConnectionError::Reset) => true,
+        Some(quinn::ConnectionError::ApplicationClosed(close)) => close.error_code == 2u32.into(),
+        Some(_) => false,
+        None => error.is::<Interrupted>(),
+    }
+}
+
 async fn run(
     id: DeviceIdentity,
     req: Request,
     display: Display,
     displays: Vec<Display>,
-    workers: Workers,
+    mut workers: Workers,
     state: &Shared,
 ) -> Result<()> {
-    let Workers {
-        files,
-        clipboard_outgoing,
-        library,
-        flow,
-        directory,
-    } = workers;
+    let mut deadline = None;
+    let mut delay = Duration::from_millis(250);
+    let mut last_error = None;
+    loop {
+        let started = Instant::now();
+        let remaining = deadline.map(|end: Instant| end.saturating_duration_since(Instant::now()));
+        if remaining.is_some_and(|time| time.is_zero()) {
+            return Err(format!(
+                "Reconnect timed out. Start a new session to try again. Last error: {}",
+                last_error.as_deref().unwrap_or("connection interrupted")
+            )
+            .into());
+        }
+        match run_once(
+            &id,
+            &req,
+            &display,
+            &displays,
+            &mut workers,
+            state,
+            remaining,
+        )
+        .await?
+        {
+            SessionEnd::Stopped => return Ok(()),
+            SessionEnd::ConnectFailed(message) if deadline.is_none() => return Err(message.into()),
+            SessionEnd::ConnectFailed(message) => last_error = Some(message),
+            SessionEnd::Interrupted => {
+                if deadline.is_none() || started.elapsed() > 10 * SECOND {
+                    deadline = Some(Instant::now() + 60 * SECOND);
+                    delay = Duration::from_millis(250);
+                }
+            }
+        }
+        // Never replay an interrupted transfer or a request made for the old connection.
+        while workers.files.try_recv().is_ok() {}
+        while let Ok(command) = workers.library.try_recv() {
+            let _ = command.reply.send(Err(
+                "Connection interrupted. Try again after reconnecting.".into(),
+            ));
+        }
+        update(state, |s| {
+            s.phase = "connecting".into();
+            s.detail = "Connection interrupted · local input restored · reconnecting".into();
+            s.control = false;
+            s.clipboard = false;
+            s.clipboard_files = false;
+            s.files = false;
+            s.audio = false;
+        });
+        let remaining = deadline
+            .expect("reconnect deadline")
+            .saturating_duration_since(Instant::now());
+        tokio::time::sleep(delay.min(remaining)).await;
+        delay = (delay * 2).min(4 * SECOND);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_once(
+    id: &DeviceIdentity,
+    req: &Request,
+    display: &Display,
+    displays: &[Display],
+    workers: &mut Workers,
+    state: &Shared,
+    reconnect_remaining: Option<Duration>,
+) -> Result<SessionEnd> {
     let host = req.host;
-    let mut channels = tokio::time::timeout(
-        if host { 120 * SECOND } else { 15 * SECOND },
-        wire::connect(&id, &req.peer, req.address, host, |addr| {
+    let connect_timeout = if host { 120 * SECOND } else { 15 * SECOND };
+    let connect_timeout = reconnect_remaining.map_or(connect_timeout, |left| {
+        connect_timeout
+            .min(left)
+            .min(if host { 15 * SECOND } else { 5 * SECOND })
+    });
+    let connection = tokio::time::timeout(
+        connect_timeout,
+        wire::connect(id, &req.peer, req.address, host, |addr| {
             update(state, |s| {
                 s.detail = format!("Waiting for the approved controller on {addr}")
             })
         }),
     )
-    .await
-    .map_err(|_| "Pairing timed out. Check the IP, port and fingerprints.")??;
+    .await;
+    let mut channels = match connection {
+        Ok(Ok(channels)) => channels,
+        Ok(Err(error))
+            if error.is::<wire::PeerMismatch>()
+                || error
+                    .downcast_ref::<relay_transport::TransportError>()
+                    .is_some_and(|e| e.is_identity_change()) =>
+        {
+            return Err(error);
+        }
+        Ok(Err(error)) => return Ok(SessionEnd::ConnectFailed(error.to_string())),
+        Err(_) => {
+            return Ok(SessionEnd::ConnectFailed(
+                "Connection timed out. Check the IP, port and fingerprints.".into(),
+            ));
+        }
+    };
+    let _guard = SessionGuard(channels.connection.clone());
     let hello = Offer {
         version: 4,
         host,
@@ -384,41 +508,57 @@ async fn run(
     });
     let video = async {
         if host {
-            video::publish(channels.video.0, &display, state).await
+            video::publish(channels.video.0, display, state).await
         } else {
-            video::view(channels.video.1, &display, size, active, state).await
+            video::view(channels.video.1, display, size, active, state).await
         }
     };
     let result = tokio::select! {
         r=video=>r,
         r=input::drive(channels.control,input::Context {
-            local:&display, displays, source, req:&req, enabled:control, ready, flow,
+            local:display, displays:displays.to_vec(), source, req, enabled:control, ready, flow:workers.flow.clone(),
         })=>r,
-        r=exchange::clipboard(channels.clipboard,clip,clipboard_files,clipboard_outgoing,id.device_id(),&req.peer,state)=>r,
-        r=resumable::drive(channels.files,channels.receipts,files,resumable::Session {
+        r=exchange::clipboard(channels.clipboard,clip,clipboard_files,workers.clipboard_outgoing.clone(),id.device_id(),&req.peer,state)=>r,
+        r=resumable::drive(channels.files,channels.receipts,&mut workers.files,resumable::Session {
             enabled: exchange, clipboard_files, me: id.device_id(), peer: &req.peer, state,
         })=>r,
         r=audio::stream(channels.audio,host,audio)=>r,
-        r=libraries::drive(channels.library,exchange,library,libraries::Service {
-            host, directory, me:id.device_id(), peer:&req.peer, state,
+        r=libraries::drive(channels.library,exchange,&mut workers.library,libraries::Service {
+            host, directory:workers.directory.clone(), me:id.device_id(), peer:&req.peer, state,
         })=>r,
     };
+    let reason = channels.connection.close_reason();
     let peer_ended = matches!(
-        channels.connection.close_reason(),
+        reason,
         Some(quinn::ConnectionError::ApplicationClosed(ref close)) if close.error_code == 0u32.into()
     );
-    let failed = result.is_err() && !peer_ended;
+    let interrupted = result
+        .as_ref()
+        .err()
+        .is_some_and(|error| retryable(reason.as_ref(), error.as_ref()));
+    let failed = result.is_err() && !peer_ended && !interrupted;
     channels.connection.close(
-        (if failed { 1u32 } else { 0u32 }).into(),
-        if failed {
+        (if interrupted {
+            2u32
+        } else if failed {
+            1u32
+        } else {
+            0u32
+        })
+        .into(),
+        if interrupted {
+            b"Connection interrupted"
+        } else if failed {
             b"Session failed"
         } else {
             b"Session ended"
         },
     );
     if peer_ended {
-        Ok(())
+        Ok(SessionEnd::Stopped)
+    } else if interrupted {
+        Ok(SessionEnd::Interrupted)
     } else {
-        result.map(|_| ())
+        result.map(|_| SessionEnd::Stopped)
     }
 }

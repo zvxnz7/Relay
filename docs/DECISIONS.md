@@ -274,3 +274,51 @@ power and Linux services.
 **Rationale:** pairing establishes identity and should not implicitly authorize
 shell or power access. A pipe-based shell works on headless Linux and Windows
 without requiring a display or an additional listening port.
+
+## D021 — Register Windows switching shortcuts
+
+**Status:** accepted for M6 (2026-12-27)
+
+**Decision:** register configurable next and previous monitor chords through
+the Tauri global shortcut plugin. The single Windows input hook performs the
+switch and releases the previous target. Reserve Ctrl+Alt+Shift+F12 for
+emergency release. Persist the chords locally with atomic replacement.
+
+**Rationale:** one input owner preserves consistent routing across views.
+Linux viewer-side suppression remains unsupported.
+
+## D022 — Share displays and drag downloaded files
+
+**Status:** accepted for M6 (2026-12-27)
+
+**Decision:** share each host display on its own UDP port with the same paired
+controller. Restrict clipboard and audio to one shared display each. Use the
+native drag library for files explicitly downloaded into Relay Inbox.
+
+**Rationale:** distinct endpoints reuse the existing authenticated session
+protocol. Downloading before dragging keeps remote file access scoped and
+avoids exposing host filesystem paths.
+
+## D023 — Recover interrupted foreground sessions
+
+**Status:** accepted for M6 (2026-12-27)
+
+**Decision:** release input on a stalled or lost session and retry for up to
+60 seconds using the same pinned identity and fresh permission negotiation.
+Stop on emergency release, explicit cancellation, identity mismatch or
+protocol failure. Do not replay queued transfers.
+
+**Rationale:** bounded recovery handles temporary network loss while keeping
+the original consent and input-release boundaries intact.
+
+## D024 — Package Windows and Ubuntu builds
+
+**Status:** accepted for M6 (2026-12-27)
+
+**Decision:** produce an unsigned Windows NSIS installer, an Ubuntu desktop
+Debian package and a separate foreground-agent Debian package. Record macOS
+porting requirements in docs/PLATFORMS.md.
+
+**Rationale:** the packages support the current platforms without installing
+services or changing firewall settings. macOS needs native adapters and
+hardware validation before it can be offered.

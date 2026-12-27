@@ -6,6 +6,7 @@ import {
   ArrowDownToLine,
   Folder,
   FolderOpen,
+  GripVertical,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -72,6 +73,7 @@ export function FilesPage() {
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const [downloads, setDownloads] = useState<Record<string, string>>({});
   const dropZone = useRef<HTMLDivElement>(null);
   const sessionId = session?.id;
 
@@ -293,29 +295,64 @@ export function FilesPage() {
                               Open
                             </Button>
                           ) : (
-                            <Button
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                void action(async () => {
-                                  const result = await invoke<Response>(
-                                    "library_request",
-                                    {
-                                      id: session.id,
-                                      request: {
-                                        kind: "download",
-                                        id: library,
-                                        path: entry.path,
+                            <div className="flex shrink-0 gap-2">
+                              {downloads[
+                                `${session.id}:${library}:${entry.path}`
+                              ] &&
+                                isTauri() && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    aria-label={`Drag downloaded ${entry.path}`}
+                                    onPointerDown={(event) => {
+                                      if (event.button !== 0) return;
+                                      event.preventDefault();
+                                      const downloaded =
+                                        downloads[
+                                          `${session.id}:${library}:${entry.path}`
+                                        ];
+                                      if (downloaded) {
+                                        void invoke("drag_downloaded", {
+                                          path: downloaded,
+                                        }).catch((cause: unknown) =>
+                                          setFailure(errorMessage(cause)),
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    <GripVertical /> Drag file
+                                  </Button>
+                                )}
+                              <Button
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  void action(async () => {
+                                    const result = await invoke<Response>(
+                                      "library_request",
+                                      {
+                                        id: session.id,
+                                        request: {
+                                          kind: "download",
+                                          id: library,
+                                          path: entry.path,
+                                        },
                                       },
-                                    },
-                                  );
-                                  if (result.kind === "downloaded")
-                                    setMessage(`Downloaded ${result.path}`);
-                                })
-                              }
-                            >
-                              <ArrowDownToLine /> Download
-                            </Button>
+                                    );
+                                    if (result.kind === "downloaded") {
+                                      setMessage(`Downloaded ${result.path}`);
+                                      setDownloads((current) => ({
+                                        ...current,
+                                        [`${session.id}:${library}:${entry.path}`]:
+                                          result.path,
+                                      }));
+                                    }
+                                  })
+                                }
+                              >
+                                <ArrowDownToLine /> Download
+                              </Button>
+                            </div>
                           )}
                         </div>
                       ))

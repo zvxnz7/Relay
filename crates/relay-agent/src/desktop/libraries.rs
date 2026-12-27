@@ -211,7 +211,7 @@ pub(super) struct Service<'a> {
 pub(super) async fn drive(
     pair: Pair,
     enabled: bool,
-    mut commands: mpsc::Receiver<Command>,
+    commands: &mut mpsc::Receiver<Command>,
     service: Service<'_>,
 ) -> Result<()> {
     let Service {

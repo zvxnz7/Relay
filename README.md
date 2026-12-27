@@ -8,11 +8,11 @@ Relay combines the ideas of AnyDesk (remote desktop), Logitech Flow
 device dashboard — in one application, for your own machines, with no cloud,
 no subscriptions and no accounts.
 
-**Status:** Relay supports foreground discovery, persistent pairing and
-explicitly authorized desktop sessions. Windows can view a Windows or Linux
-host over a reachable IP address with optional input, clipboard, scoped file
-libraries and file exchange. Linux can create a private virtual terminal display
-without a monitor.
+**Status:** Relay supports foreground pairing, desktop sessions, file exchange,
+clipboard, audio and authorized system management. Windows supports input
+routing between assigned monitors. Linux can host an X11 display or a private
+virtual terminal without a monitor. See [PROGRESS.md](PROGRESS.md) for verified
+configurations and remaining hardware checks.
 See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 
 ## Product capabilities
@@ -30,30 +30,51 @@ See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 - Remote terminal access
 - Linux Docker and systemd service management
 
-Discovery, persistent pairing, foreground desktop sessions and the headless
-Linux host are available today. Full file browsing, audio, monitoring and
-power management remain planned. See [TASKS.md](TASKS.md) for the backlog.
+Host permissions are granted locally and independently. Physical multi-monitor
+handoff, GPU latency and audio devices still need validation on real hardware.
+Linux viewer-side input suppression and Wayland capture are unsupported.
+macOS support is evaluated in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Technology stack
 
-| Layer           | Technology                                 |
-| --------------- | ------------------------------------------ |
-| Desktop runtime | Tauri 2                                    |
-| Backend         | Rust (Tokio, SQLite planned)               |
-| Frontend        | React 19, TypeScript, Vite                 |
-| Styling         | Tailwind CSS 4, shadcn/ui, Lucide icons    |
-| State           | Zustand (planned for device/session state) |
-| Tests           | Vitest + Testing Library, `cargo test`     |
+| Layer           | Technology                              |
+| --------------- | --------------------------------------- |
+| Desktop runtime | Tauri 2                                 |
+| Backend         | Rust, Tokio, role-specific JSON storage |
+| Frontend        | React 19, TypeScript, Vite              |
+| Styling         | Tailwind CSS 4, shadcn/ui, Lucide icons |
+| State           | React hooks and shared session context  |
+| Tests           | Vitest + Testing Library, `cargo test`  |
 
 ## Prerequisites
 
-- Windows 10/11 (x86_64 or aarch64) with the WebView2 runtime
+- Windows 10/11 with the WebView2 runtime
   (preinstalled on Windows 11)
 - [Node.js](https://nodejs.org) 22.12+ and npm
 - [Rust](https://rustup.rs) (stable, `x86_64-pc-windows-msvc`)
 - Microsoft C++ Build Tools (Visual Studio Build Tools workload)
 - FFmpeg with an H.264 encoder and decoder on `PATH`, or set
   `RELAY_FFMPEG` to the executable path before starting Relay
+
+The Linux desktop requires the Tauri 2 WebKitGTK and GTK development
+dependencies. On Ubuntu, install the Tauri prerequisites for your release,
+including `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,
+`librsvg2-dev` and `patchelf`. The Linux desktop package depends on FFmpeg.
+
+## Install a package
+
+Build the Windows installer with `npm run tauri build -- --bundles nsis`.
+The installer is written under `target/release/bundle/nsis/`. It is unsigned.
+The provided Linux packages target Ubuntu 24.04 amd64. On Ubuntu, build the desktop package with
+`npm run tauri build -- --bundles deb` and install the generated package
+from `target/release/bundle/deb/` with `sudo apt install ./PACKAGE.deb`.
+Packages do not start a service or change firewall settings.
+
+To package the foreground Linux agent, run
+`cargo build --locked --release -p relay-agent --features desktop`, followed
+by `sh scripts/package-agent-deb.sh target/release/relay-agent target/release/bundle/deb`.
+The package includes dependencies for a private headless display. Optional
+system audio requires PulseAudio utilities and an accessible audio server.
 
 ## Getting started
 
@@ -99,6 +120,16 @@ For an automated, loopback-only Linux check, install `xclip` as well and run
 creates temporary homes and virtual displays, then checks video, a file and
 clipboard exchange. It also verifies pointer movement on the private display.
 
+An additional opt-in recovery test starts a host inside a private Xvfb display,
+interrupts its connection and verifies that the same pinned controller can
+receive video after reconnecting.
+
+```sh
+RELAY_TEST_PRIVATE_XVFB=1 xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp -noreset -fp built-ins' \
+  cargo test --locked -p relay-agent --features desktop --lib \
+  desktop::lan_test::isolated_reconnect -- --ignored --exact --nocapture
+```
+
 ```sh
 npm install          # install frontend dependencies
 npm run tauri dev    # run the desktop app with hot reload
@@ -138,11 +169,20 @@ computer. Select the paired peer and enable only the permissions both
 endpoints should grant. Start the host session before connecting the viewer.
 The viewer fills the selected physical monitor. On Windows, input is routed
 while the pointer is on that monitor. Ctrl+Alt+Shift+F12 ends input routing.
+Use **Shortcuts** to configure next and previous assigned-monitor switching.
+The defaults are Ctrl+Alt+F9 and Ctrl+Alt+F10. These shortcuts require a
+Windows controller.
+
+To share several host displays, start one session per display on distinct UDP
+ports, using the same paired controller. Connect each viewer to its matching
+port. Clipboard and audio can each be enabled on one shared display.
+An interrupted connection releases input and retries for up to 60 seconds
+with the same pinned identity. Stop the session to cancel recovery.
 Linux can host X11 displays, including the private headless display. Linux
 viewer input suppression and Wayland capture are unsupported.
 
-The five native crates share Cargo.lock and target/ with the desktop.
-Native FFmpeg is optional for the standalone renderer demo. See
+The native crates share Cargo.lock and target/ with the desktop. Native
+FFmpeg is optional for the standalone renderer demo. See
 [renderer setup](crates/relay-render/README.md).
 
 ## Workspace scope
@@ -189,6 +229,10 @@ Drop local files onto the Files page during a connected file session, or enter
 an absolute path. Interrupted direct transfers resume when the same file is
 sent again to the same peer. Copied regular files sync only when both sides
 enable **Copied files**, **Shared clipboard**, and **File exchange**.
+
+Download a shared file before dragging it from the Files page into a local
+application. Drag-out is limited to files downloaded by the current Relay
+process. Library downloads restart after interruption.
 
 ## System monitoring and management
 

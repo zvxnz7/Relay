@@ -17,11 +17,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 hostname = { workspace = true }
+dirs = { workspace = true }
 tracing = { workspace = true }
+tempfile = "3"
 
 relay-controller = { path = "../crates/relay-controller" }
 relay-identity = { path = "../crates/relay-identity" }
@@ -30,12 +33,10 @@ relay-protocol = { path = "../crates/relay-protocol" }
 relay-transport = { path = "../crates/relay-transport" }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+drag = "2.2"
 relay-agent = { path = "../crates/relay-agent", features = ["desktop"] }
 relay-input = { path = "../crates/relay-input" }
 relay-media = { path = "../crates/relay-media" }
 relay-render = { path = "../crates/relay-render" }
 relay-files = { path = "../crates/relay-files" }
 relay-clipboard = { path = "../crates/relay-clipboard" }
-
-[dev-dependencies]
-tempfile = "3"

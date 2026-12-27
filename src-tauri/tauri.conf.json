@@ -28,7 +28,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Productivity",
     "shortDescription": "Premium local-first control and management for your personal computers",
+    "longDescription": "Relay connects paired personal computers for remote desktops, file exchange and system management over encrypted local connections.",
+    "linux": {
+      "deb": {
+        "depends": ["ffmpeg", "libc6 (>= 2.39)"]
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

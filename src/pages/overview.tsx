@@ -45,13 +45,18 @@ const MILESTONES: Milestone[] = [
   },
   {
     name: "Files & clipboard",
-    detail: "Single-file transfers and shared text and images",
+    detail: "Scoped libraries, file transfers and opt-in clipboard sync",
     done: true,
   },
   {
     name: "Monitoring & power",
     detail: "System metrics, remote terminal, shutdown / restart / Wake-on-LAN",
-    done: false,
+    done: true,
+  },
+  {
+    name: "Daily use",
+    detail: "Windows shortcuts, bounded recovery and desktop packages",
+    done: true,
   },
 ];
 

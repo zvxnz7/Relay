@@ -242,3 +242,40 @@ transport (see docs/ROADMAP.md M1).
   unverified. The shell has no PTY and does not provide full-screen TUI support.
 - Ubuntu on zvserver passed the agent check and management integration tests
   using a temporary source tree. No firewall or system settings were changed.
+
+## M6 — Daily use and distribution (2026-12-27)
+
+- Added persisted Windows switching shortcuts, branded icons, lazy page
+  loading and a smaller idle input loop. The emergency release chord remains
+  fixed. Linux controllers remain view-only.
+- Finished multi-display host sharing with distinct ports and one paired
+  controller. Added native drag-out for files downloaded from scoped libraries.
+- Added bounded foreground reconnection after transport interruptions.
+  Input is released before retrying, identities are checked again, and queued
+  transfers are discarded. Explicit stops and emergency release do not retry.
+- Built an unsigned Windows NSIS installer and Ubuntu desktop and foreground
+  agent Debian packages. The agent package installs no service. The desktop
+  package declares FFmpeg as a dependency.
+- Windows workspace check, Clippy and tests passed with 146 tests passing and
+  7 ignored. Frontend formatting, type checking, lint, production build and
+  21 Vitest tests passed. The Tauri dev process launched successfully.
+- Ubuntu workspace Clippy passed. The agent suite passed 20 tests with 4
+  ignored. The paired private-Xvfb test verified video, pointer input,
+  clipboard round trip and a 500,000-byte file. A separate private-Xvfb test
+  interrupted a host session, reconnected the pinned controller and verified
+  clean stop. These tests used software H.264 and loopback networking.
+- The Windows installer and both Debian packages were built and their
+  metadata inspected. The installer was not installed. macOS remains
+  unsupported and its porting requirements are in docs/PLATFORMS.md.
+- An extracted Ubuntu desktop smoke test could not start WebKit because the
+  server lacks its system-path WebKitNetworkProcess helper. The isolated
+  sysroot supplied build libraries without installing system packages.
+  Launching the installed Ubuntu GUI remains unverified.
+- Physical multi-monitor handoff, GPU latency, audio devices, native drag-out,
+  power actions and cross-machine discovery still need hardware validation.
+  Windows-to-Ubuntu network validation remains blocked by the server's
+  password-required sudo access for the previously approved temporary
+  firewall rule. No firewall rules were changed.
+- The Windows dev launch reports the existing next-themes React script-tag
+  warning. Tauri also warns about the existing `com.relay.app` identifier for
+  macOS bundles. The identifier was retained to preserve application data.

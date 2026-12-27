@@ -11,6 +11,7 @@ import { errorMessage } from "@/lib/tauri";
 
 export interface Session {
   id: string;
+  listenPort?: number | null;
   phase: "idle" | "connecting" | "connected" | "error";
   fingerprint: string;
   host: boolean;

@@ -41,7 +41,7 @@ release shortcut.
 
 **Remaining validation:** measure latency and hardware encoding with physical
 Windows capture, and verify interactive input across displays. Remote audio
-and simultaneous sessions remain future work.
+and simultaneous sessions are implemented.
 
 **Dependencies:** M1.
 
@@ -69,8 +69,9 @@ settings changes.
 - Shared file libraries
 - Shared clipboard (text, images, files)
 
-**Acceptance:** drag a file from a remote explorer pane into a local
-window; copy text on one machine, paste on another.
+**Acceptance:** download a file from the remote explorer and drag the
+downloaded file into a local window. Copy text on one machine, paste on
+another. Native desktop drag behavior still needs physical validation.
 
 **Dependencies:** M1 (control channel); independent of M2/M3.
 
@@ -95,11 +96,12 @@ user approval where required.
 
 - Configurable global shortcuts (real registration)
 - Final icons/branding
-- Windows installer polish; Ubuntu packaging; macOS targets
+- Windows installer and Ubuntu packaging, plus macOS support evaluation
 - Performance, memory and error-handling review
 
-**Acceptance:** installed build launches at login (optional), survives
-network churn, and all settings persist.
+**Acceptance:** installed builds package successfully, settings persist and
+interrupted sessions recover with bounded retries. Automatic startup remains
+outside the current scope. See docs/PLATFORMS.md for macOS requirements.
 
 **Dependencies:** all previous.
 

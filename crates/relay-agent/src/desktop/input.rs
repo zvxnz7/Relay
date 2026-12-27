@@ -56,7 +56,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
         loop {
             let msg: Control = tokio::time::timeout(2 * SECOND, recv(&mut rx, 256))
                 .await
-                .map_err(|_| "Peer input lease expired")??;
+                .map_err(|_| Interrupted)??;
             authorize(host, enabled, &msg)?;
             if let Some(worker) = &inject {
                 match msg {
@@ -109,7 +109,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
             }
             if let Some((lease, incoming)) = &mut routed {
                 if let Some(reason) = lease.reason() {
-                    return Err(reason.into());
+                    return Err(InputStopped(reason).into());
                 }
                 for _ in 0..64 {
                     let Ok(message) = incoming.try_recv() else {
@@ -157,14 +157,16 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                     };
                     let routing = match notice {
                         CaptureNotice::Ended { reason, .. } => {
-                            return Err(format!("Input stopped: {reason:?}").into());
+                            return Err(InputStopped(format!("Input stopped: {reason:?}")).into());
                         }
                         CaptureNotice::Routing(r) => r,
                     };
                     let routing = map_routing(routing, bounds, bounds, viewport)?;
                     for action in routing.actions {
                         let msg = match action {
-                            RouteAction::Emergency => return Err("Emergency release".into()),
+                            RouteAction::Emergency => {
+                                return Err(InputStopped("Emergency release".into()).into());
+                            }
                             RouteAction::Send { kind, .. } if !host => {
                                 sequence += 1;
                                 Control::Event(InputEvent {

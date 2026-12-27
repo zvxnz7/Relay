@@ -64,7 +64,9 @@ it being `ready` or explicitly approved.
 - [done] Displays page: interactive physical monitor arrangement.
 - [done] Assign a foreground desktop session to one physical monitor.
 - [done] Route Windows input by pointer position with emergency release.
-- [ ] Validate physical monitor handoff and support multiple remote monitors.
+- [done] Support multiple host displays on distinct ports with one paired
+  controller. Clipboard and audio each use one shared display.
+- [ ] Validate physical monitor handoff.
 
 ## M4 — Files & clipboard
 
@@ -76,6 +78,7 @@ in explicitly authorized desktop sessions.
 - [done] Shared file libraries with local revocation.
 - [done] Shared clipboard for text and images.
 - [done] Opt-in clipboard file synchronization, requiring both file and clipboard grants.
+- [done] Native drag-out of files downloaded from a shared library.
 
 ## M5 — Monitoring, terminal & power
 
@@ -86,11 +89,13 @@ in explicitly authorized desktop sessions.
 
 ## M6 — Shortcuts, polish & packaging
 
-- [ ] Configurable global shortcuts page (real registration).
-- [ ] App icons + branding pass.
-- [ ] Windows installer/bundle polish; later: Ubuntu packaging, macOS
-      targets.
-- [ ] Performance and memory pass; crash/error review.
+- [done] Configurable Windows global shortcuts with persisted registration.
+- [done] App icons and branding pass.
+- [done] Windows NSIS and Ubuntu desktop and foreground agent packages.
+- [done] Performance and memory pass, error review and bounded reconnect.
+- [done] macOS support evaluation in docs/PLATFORMS.md.
+- [ ] Validate recovery, shortcuts and native dragging on physical hardware.
+- [ ] Launch the installed Ubuntu desktop with its WebKitGTK runtime.
 
 ## Cross-cutting / backlog ideas (not scheduled)
 

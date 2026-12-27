@@ -25,27 +25,27 @@ PC — without vendor clouds, telemetry or account systems.
 
 ## Feature set
 
-| Feature            | Description                                            | Status                                      |
-| ------------------ | ------------------------------------------------------ | ------------------------------------------- |
-| Discovery          | Automatic detection of devices on the LAN via mDNS     | Foreground discovery and manual IP entry    |
-| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison       |
-| Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                         |
-| Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host            |
-| Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                   |
-| Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending |
-| Global shortcuts   | Configurable switching + emergency local-input restore | Planned (M2/M6)                             |
-| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Host grants and local wake sender           |
-| File explorer      | Browse explicitly shared read-only folders             | Foreground sessions                         |
-| Transfers          | Direct and library downloads to Relay Inbox            | Direct transfers support verified resume    |
-| Shared libraries   | Persistent read-only host folders                      | Implemented                                 |
-| Clipboard          | Shared text, images and opt-in copied files            | Foreground sessions                         |
-| Audio              | Remote audio streamed to the controller                | Opt-in system output streaming              |
-| Monitoring         | CPU, RAM, disk, temperature, network per device        | Local and authorized remote metrics         |
-| Terminal           | Remote shell access                                    | Authorized line-oriented shell              |
-| Linux services     | Docker and systemd management                          | Authorized typed actions                    |
-| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                        |
-| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                        |
-| Monitor layout     | Real local monitor information                         | **Implemented (M0)**                        |
+| Feature            | Description                                            | Status                                          |
+| ------------------ | ------------------------------------------------------ | ----------------------------------------------- |
+| Discovery          | Automatic detection of devices on the LAN via mDNS     | Foreground discovery and manual IP entry        |
+| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison           |
+| Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                             |
+| Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host                |
+| Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                       |
+| Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending     |
+| Global shortcuts   | Configurable switching + emergency local-input restore | Windows controller, hardware validation pending |
+| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Host grants and local wake sender               |
+| File explorer      | Browse explicitly shared read-only folders             | Foreground sessions                             |
+| Transfers          | Direct and library downloads to Relay Inbox            | Direct transfers support verified resume        |
+| Shared libraries   | Persistent read-only host folders                      | Implemented                                     |
+| Clipboard          | Shared text, images and opt-in copied files            | Foreground sessions                             |
+| Audio              | Remote audio streamed to the controller                | Opt-in system output streaming                  |
+| Monitoring         | CPU, RAM, disk, temperature, network per device        | Local and authorized remote metrics             |
+| Terminal           | Remote shell access                                    | Authorized line-oriented shell                  |
+| Linux services     | Docker and systemd management                          | Authorized typed actions                        |
+| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                            |
+| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                            |
+| Monitor layout     | Real local monitor information                         | **Implemented (M0)**                            |
 
 ## Navigation model (implemented)
 
@@ -54,7 +54,7 @@ PC — without vendor clouds, telemetry or account systems.
 - **Remote Desktop** — active and startable sessions
 - **Displays** — physical monitor arrangement and remote assignment
 - **Files** — remote explorer, transfers, shared libraries
-- **Clipboard** — shared clipboard history
+- **Clipboard** — shared clipboard status and consent
 - **System Monitor** — metrics for local and remote machines
 - **Shortcuts** — global shortcut configuration
 - **Settings** — appearance, about, future preferences

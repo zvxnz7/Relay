@@ -14,7 +14,11 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
-        .setup(commands::devices::setup)
+        .setup(|app| {
+            commands::devices::setup(app)?;
+            commands::shortcuts::setup(app);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::session::sessions_list,
@@ -23,9 +27,12 @@ pub fn run() {
             commands::session::session_displays,
             commands::session::session_send_file,
             commands::session::library_request,
+            commands::session::drag_downloaded,
             commands::session::libraries_list,
             commands::session::libraries_add,
             commands::session::libraries_remove,
+            commands::shortcuts::shortcuts_get,
+            commands::shortcuts::shortcuts_set,
             commands::management::local_metrics,
             commands::management::management_request,
             commands::management::management_grants,
@@ -49,6 +56,8 @@ pub fn run() {
             commands::devices::host_pair_respond,
             commands::devices::host_revoke,
         ]);
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     builder
         .run(tauri::generate_context!())
         .expect("error while running Relay");

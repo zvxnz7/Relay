@@ -72,6 +72,8 @@ a cloud in the middle.
 - Direct transfers retain a local checkpoint for up to seven days. The
   authenticated peer, filename, size, full hash and checkpoint prefix are
   checked before resuming. Partial files are never opened automatically.
+- Native drag-out is restricted to regular files downloaded by the current
+  Relay process into Relay Inbox. Paths are rechecked before a drag begins.
 - Clipboard history (when implemented) is stored locally and can be capped
   or cleared by the user.
 
@@ -121,3 +123,10 @@ terminates the shell process, but processes it launched may survive.
 Power and service operations use the host account's existing OS permissions.
 Relay never elevates privileges or requests a sudo password. Wake-on-LAN sends
 a magic packet to the address explicitly entered by the local user.
+
+## Recovery
+
+Interrupted desktop sessions release input before bounded reconnection.
+Each new connection checks the pinned identity and negotiates permissions
+again. Emergency release and explicit stops end the session. Queued file
+requests are discarded on interruption.

@@ -8,6 +8,8 @@ import { NAV_SECTIONS } from "@/lib/nav";
 const fixtures = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
   displayError: false,
+  twoDisplays: false,
+  hostTrusted: [] as { deviceId: string; name: string; os: string }[],
   devices: [] as {
     deviceId: string;
     name: string;
@@ -61,10 +63,11 @@ vi.mock("@tauri-apps/api/core", () => ({
         discoveryError: null,
         controllerId: "c".repeat(64),
         pending: fixtures.pending,
-        trusted: [],
+        trusted: fixtures.hostTrusted,
       });
     if (command === "device_confirm" || command === "host_pair_respond")
       return Promise.resolve();
+    if (command === "session_start") return Promise.resolve();
     if (command === "session_displays" && fixtures.displayError)
       return Promise.reject("Access denied");
     if (command === "session_displays")
@@ -77,6 +80,18 @@ vi.mock("@tauri-apps/api/core", () => ({
           width: 1920,
           height: 1080,
         },
+        ...(fixtures.twoDisplays
+          ? [
+              {
+                id: "right",
+                label: "Right panel",
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+              },
+            ]
+          : []),
       ]);
     if (command === "app_info") {
       return Promise.resolve({
@@ -104,6 +119,8 @@ describe("Relay application shell", () => {
     fixtures.devices.length = 0;
     fixtures.sessions.length = 0;
     fixtures.displayError = false;
+    fixtures.twoDisplays = false;
+    fixtures.hostTrusted.length = 0;
     fixtures.pending.length = 0;
     window.history.replaceState(null, "", "#/overview");
   });
@@ -209,6 +226,43 @@ describe("Relay application shell", () => {
     );
     await user.click(screen.getAllByRole("button", { name: "Disconnect" })[1]!);
     expect(invoke).toHaveBeenCalledWith("session_stop", { id: "view:right" });
+  });
+
+  it("shares another host display on a distinct port with the same controller", async () => {
+    const peer = "b".repeat(64);
+    fixtures.twoDisplays = true;
+    fixtures.hostTrusted.push({
+      deviceId: peer,
+      name: "Controller",
+      os: "windows",
+    });
+    fixtures.sessions.push({
+      id: "host:screen",
+      phase: "connected",
+      host: true,
+      display: "Panel",
+      detail: "Sharing",
+      peer,
+      listenPort: 51821,
+    });
+    window.history.replaceState(null, "", "#/remote-desktop");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("Listen port · 51821")).toBeVisible();
+    await user.click(
+      await screen.findByRole("button", { name: "Display 2 Right panel" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Allow this peer to view my screen" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("session_start", {
+      request: expect.objectContaining({
+        host: true,
+        peer,
+        display: "right",
+        address: "0.0.0.0:51822",
+      }),
+    });
   });
 
   it("opens each sidebar destination and highlights the current link", async () => {

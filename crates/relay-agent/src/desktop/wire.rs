@@ -3,6 +3,10 @@ use bincode::Options;
 use relay_transport::{AgentServer, ClientTransport, ConnectMode};
 use serde::de::DeserializeOwned;
 
+#[derive(Debug, thiserror::Error)]
+#[error("Host fingerprint mismatch")]
+pub(super) struct PeerMismatch;
+
 pub type Pair = (quinn::SendStream, quinn::RecvStream);
 pub struct Channels {
     pub connection: quinn::Connection,
@@ -104,7 +108,7 @@ pub async fn connect(
         // Never send even Hello until TLS proof of the expected key is checked.
         if session.peer_device_id() != peer {
             session.close("Wrong host");
-            return Err("Host fingerprint mismatch".into());
+            return Err(PeerMismatch.into());
         }
         session.handshake(hello).await?;
         client = Some(endpoint);

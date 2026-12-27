@@ -3,7 +3,7 @@
 use super::{Display, Result, input::Control, video};
 use relay_input::{
     Assignment, InputEvent, InputKind, MonitorLayout, Point, Rect, RemoteTarget, RouteAction,
-    Router, Size, denormalize,
+    Router, Size, SwitchShortcut, denormalize,
     platform::{CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
 };
 use relay_render::{ScaleMode, Viewport};
@@ -33,6 +33,7 @@ struct Registry {
     revision: u64,
     next_token: u64,
     entries: HashMap<String, Entry>,
+    shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
 }
 
 #[derive(Clone)]
@@ -80,6 +81,23 @@ impl Flow {
 
     pub fn is_stopped(&self) -> bool {
         self.handle.stopped.load(Ordering::Acquire)
+    }
+
+    /// Rebuild the input hook with the new shortcuts, releasing held input first.
+    pub fn set_switch_shortcuts(
+        &self,
+        shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
+    ) -> Result<()> {
+        let mut registry = self
+            .handle
+            .registry
+            .lock()
+            .map_err(|_| "Input flow unavailable")?;
+        if registry.shortcuts != shortcuts {
+            registry.shortcuts = shortcuts;
+            registry.revision = registry.revision.wrapping_add(1);
+        }
+        Ok(())
     }
 }
 
@@ -295,9 +313,15 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                 .registry
                 .lock()
                 .map_err(|_| "Input flow unavailable")?;
-            (registry.revision != revision).then(|| (registry.revision, registry.entries.clone()))
+            (registry.revision != revision).then(|| {
+                (
+                    registry.revision,
+                    registry.entries.clone(),
+                    registry.shortcuts,
+                )
+            })
         };
-        if let Some((new_revision, new_entries)) = snapshot {
+        if let Some((new_revision, new_entries, shortcuts)) = snapshot {
             // Stop suppression before replacing the native hook.
             drop(capture.take());
             for entry in entries.values() {
@@ -308,7 +332,10 @@ fn drive(handle: &FlowHandle) -> Result<()> {
             if !entries.is_empty() {
                 let displays = relay_input::enumerate_displays()?;
                 let values: Vec<_> = entries.values().cloned().collect();
-                let (router, new_mappings) = layout(displays, &values)?;
+                let (mut router, new_mappings) = layout(displays, &values)?;
+                if let Some((next, previous)) = shortcuts {
+                    router.set_switch_shortcuts(next, previous);
+                }
                 mappings = new_mappings;
                 capture = Some(NativeCapture::start(
                     router,
@@ -333,7 +360,11 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                 }
             }
         }
-        thread::sleep(Duration::from_millis(3));
+        thread::sleep(if capture.is_some() {
+            Duration::from_millis(3)
+        } else {
+            Duration::from_millis(100)
+        });
     }
     Ok(())
 }

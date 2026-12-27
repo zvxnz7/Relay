@@ -83,6 +83,103 @@ pub(super) async fn peers() -> Result<(wire::Channels, wire::Channels, String, S
 }
 
 #[tokio::test]
+async fn interruption_reconnects_to_the_same_pinned_peer() -> Result<()> {
+    let host_id = DeviceIdentity::generate()?;
+    let client_id = DeviceIdentity::generate()?;
+    let mut address: SocketAddr = "127.0.0.1:0".parse()?;
+    let mut first_address = None;
+    for _ in 0..2 {
+        let (ready, mut bound) = mpsc::channel(1);
+        let host = async {
+            loop {
+                let ready = ready.clone();
+                let attempt = wire::connect(
+                    &host_id,
+                    client_id.device_id(),
+                    address,
+                    true,
+                    move |addr| {
+                        let _ = ready.try_send(addr);
+                    },
+                )
+                .await;
+                let busy = attempt.as_ref().err().is_some_and(|error| {
+                    matches!(
+                        error.downcast_ref::<relay_transport::TransportError>(),
+                        Some(relay_transport::TransportError::Endpoint(io))
+                            if io.kind() == std::io::ErrorKind::AddrInUse
+                    )
+                });
+                if !busy {
+                    break attempt;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        };
+        let client = async {
+            let addr = bound.recv().await.ok_or("Host did not bind")?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                addr,
+                wire::connect(&client_id, host_id.device_id(), addr, false, |_| {}).await?,
+            ))
+        };
+        let (host, (addr, client)) =
+            timeout(10 * SECOND, async { tokio::try_join!(host, client) }).await??;
+        if let Some(first) = first_address {
+            assert_eq!(addr, first);
+        } else {
+            first_address = Some(addr);
+        }
+        address = addr;
+        host.connection
+            .close(2u32.into(), b"Connection interrupted");
+        let reason = timeout(5 * SECOND, client.connection.closed()).await?;
+        assert!(retryable(Some(&reason), &Interrupted));
+        assert!(!retryable(
+            Some(&reason),
+            &InputStopped("Emergency release".into())
+        ));
+        drop((host, client));
+    }
+    Ok(())
+}
+
+#[test]
+fn only_transport_interruptions_are_retried() {
+    assert!(retryable(None, &Interrupted));
+    assert!(retryable(
+        Some(&quinn::ConnectionError::TimedOut),
+        &Interrupted
+    ));
+    assert!(retryable(
+        Some(&quinn::ConnectionError::Reset),
+        &Interrupted
+    ));
+    assert!(!retryable(None, &InputStopped("Emergency release".into())));
+    assert!(!retryable(
+        Some(&quinn::ConnectionError::TimedOut),
+        &InputStopped("Emergency release".into())
+    ));
+    assert!(!retryable(
+        Some(&quinn::ConnectionError::LocallyClosed),
+        &Interrupted
+    ));
+}
+
+#[tokio::test]
+async fn stopping_a_session_does_not_trigger_reconnection() -> Result<()> {
+    let (host, client, _, _) = peers().await?;
+    drop(SessionGuard(host.connection.clone()));
+    let reason = timeout(5 * SECOND, client.connection.closed()).await?;
+    assert!(matches!(
+        reason,
+        quinn::ConnectionError::ApplicationClosed(ref close) if close.error_code == 0u32.into()
+    ));
+    assert!(!retryable(Some(&reason), &Interrupted));
+    Ok(())
+}
+
+#[tokio::test]
 async fn pair_and_exchange() -> Result<()> {
     let (mut h, mut c, a, b) = peers().await?;
     let payload = vec![42u8; 300_000];

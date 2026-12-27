@@ -16,6 +16,7 @@ is tracked separately from automated and virtual-display tests.
 
 - [x] Interactive physical display layout with per-monitor session assignment.
 - [x] One input router for simultaneous sessions and emergency recovery.
+- [x] Share several host displays on distinct ports with the same controller.
 - [ ] Verify pointer crossing on physical multi-monitor hardware.
 
 ## M4 — Files and clipboard
@@ -23,6 +24,7 @@ is tracked separately from automated and virtual-display tests.
 - [x] Authorized single-file exchange and text/image clipboard synchronization.
 - [x] Scoped remote file browsing and shared libraries.
 - [x] Drag-and-drop, progress and resumable transfers.
+- [x] Native drag-out of explicitly downloaded library files.
 - [x] Opt-in clipboard file synchronization.
 - [ ] Verify native drag-and-drop and clipboard files on physical Windows and Linux desktops.
 
@@ -36,11 +38,13 @@ is tracked separately from automated and virtual-display tests.
 
 ## M6 — Daily use and distribution
 
-- [ ] Register and persist configurable global shortcuts.
-- [ ] Replace template icons and finish branding.
-- [ ] Validate Windows installer and Linux packaging.
-- [ ] Review performance, resource lifetime and errors.
-- [ ] Evaluate macOS target support and record validation requirements.
+- [x] Register and persist configurable Windows global shortcuts.
+- [x] Replace template icons and finish branding.
+- [x] Build Windows NSIS and Ubuntu desktop and agent packages.
+- [x] Review resource lifetime and errors, and add bounded session recovery.
+- [x] Evaluate macOS target support and record validation requirements.
+- [ ] Validate recovery and shortcuts on physical networks and displays.
+- [ ] Launch the installed Ubuntu desktop on a host with WebKitGTK installed.
 
 ## Validation boundaries
 

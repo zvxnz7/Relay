@@ -89,7 +89,9 @@ pub async fn publish(mut tx: quinn::SendStream, display: &Display, state: &Share
             encoder.submit(frame.clone())?;
         }
         while let Some(frame) = encoder.receive(ZERO)? {
-            tokio::time::timeout(2 * SECOND, write_frame(&mut tx, &frame)).await??;
+            tokio::time::timeout(2 * SECOND, write_frame(&mut tx, &frame))
+                .await
+                .map_err(|_| super::Interrupted)??;
             last_packet = Instant::now();
             update(state, |s| {
                 s.frames += 1;
@@ -116,7 +118,7 @@ pub async fn view(
     config.vsync = false;
     let mut renderer = NativeRenderer::open(config)?;
     let mut decoder = None;
-    let mut tick = interval(Duration::from_millis(3));
+    let mut tick = interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = Instant::now();
     let mut pending = None;
@@ -129,7 +131,7 @@ pub async fn view(
                 _=tick.tick()=>{
                     if !renderer.poll()? {return Ok(())}
                     if renderer.client_bounds()?!=display.bounds{return Err("Display layout changed".into())}
-                    if last.elapsed()>if *active.borrow(){2*SECOND}else{30*SECOND}{return Err("Video stalled. Local input restored.".into())}
+                    if last.elapsed()>if *active.borrow(){2*SECOND}else{30*SECOND}{return Err(super::Interrupted.into())}
                     if let Some(decoder)=&mut decoder {
                         let decoder:&mut Decoder=decoder;
                         let mut newest=None;

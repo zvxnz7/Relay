@@ -214,7 +214,9 @@ with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
         client_key = wait_for(client_lines, r"Test controller ([a-f0-9]{64})").group(1)
         host.stdin.write(client_key + "\n")
         host.stdin.flush()
-        wait_for(host_lines, r"Waiting for the approved controller")
+        # A local controller can connect before the CLI's status poll sees
+        # the listening phase.
+        wait_for(host_lines, r"Waiting for the approved controller|Authenticated · waiting for video|Sharing · H\.264")
         if not paired:
             client.stdin.write(host_key + "\n")
             client.stdin.flush()
@@ -245,7 +247,8 @@ with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
         wait_for(client_lines, r"Clipboard response verified", 15)
         if client.wait(timeout=10) != 0:
             raise RuntimeError("Client test failed")
-        files = list((home / "Relay Inbox").iterdir())
+        # The inbox also contains Relay's private resume checkpoint directory.
+        files = [path for path in (home / "Relay Inbox").iterdir() if path.is_file()]
         assert len(files) == 1 and files[0].read_bytes() == bytes([42]) * 500000
         print("HEADLESS E2E PASS: video, pointer movement, clipboard round trip and file verified")
     finally:

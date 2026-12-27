@@ -375,6 +375,7 @@ fn process(event: crate::CaptureEvent) -> bool {
         }
         ctx.shared.received.fetch_add(1, Ordering::Relaxed);
         let remote_before = ctx.router.active_target().is_some();
+        let position_before = ctx.router.position();
         let event = match event {
             crate::CaptureEvent::Move(p)
                 if ctx.mode == CaptureMode::RouteAndSuppress && remote_before =>
@@ -400,6 +401,18 @@ fn process(event: crate::CaptureEvent) -> bool {
         let remote_after = ctx.router.active_target().is_some();
         let mut warp = false;
         if ctx.mode == CaptureMode::RouteAndSuppress {
+            if matches!(event, crate::CaptureEvent::Key { .. })
+                && ctx.router.position() != position_before
+            {
+                ctx.pending_warp = Some(ctx.router.position());
+                if unsafe { PostThreadMessageW(GetCurrentThreadId(), WARP_MESSAGE, 0, 0) } == 0 {
+                    ctx.shared.end(5);
+                    unsafe {
+                        PostQuitMessage(0);
+                    }
+                    return false;
+                }
+            }
             if let crate::CaptureEvent::Move(p) = event
                 && !remote_after
             {

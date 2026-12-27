@@ -49,6 +49,24 @@ pub struct RoutingConfig {
     pub emergency_modifiers: Modifiers,
 }
 
+/// A physical function-key shortcut. AltGr is deliberately excluded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SwitchShortcut {
+    pub key: KeyCode,
+    pub shift: bool,
+}
+
+impl SwitchShortcut {
+    fn matches(self, key: KeyCode, modifiers: Modifiers) -> bool {
+        self.key == key
+            && modifiers.control
+            && modifiers.alt
+            && modifiers.shift == self.shift
+            && !modifiers.meta
+            && !modifiers.alt_gr
+    }
+}
+
 impl Default for RoutingConfig {
     fn default() -> Self {
         Self {
@@ -124,6 +142,7 @@ pub struct Router {
     passed_buttons: [bool; 5],
     swallowed_buttons: [bool; 5],
     remote_buttons: [bool; 5],
+    switch_shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
     armed: bool,
 }
 
@@ -158,6 +177,7 @@ impl Router {
             passed_buttons: [false; 5],
             swallowed_buttons: [false; 5],
             remote_buttons: [false; 5],
+            switch_shortcuts: None,
             armed: true,
         })
     }
@@ -180,6 +200,58 @@ impl Router {
     }
     pub fn active_target(&self) -> Option<&RemoteTarget> {
         self.active.and_then(|i| self.targets[i].as_deref())
+    }
+
+    /// Configure switching between assigned displays. The emergency chord remains fixed.
+    pub fn set_switch_shortcuts(&mut self, next: SwitchShortcut, previous: SwitchShortcut) {
+        self.switch_shortcuts = Some((next, previous));
+    }
+
+    fn switch_target(&mut self, forward: bool, out: &mut Routing) {
+        let mut displays: Vec<_> = self
+            .layout
+            .displays()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| {
+                self.targets[*i]
+                    .as_ref()
+                    .is_some_and(|target| !self.unavailable.contains(&target.device_id))
+            })
+            .collect();
+        displays.sort_by_key(|(_, display)| (display.bounds.x, display.bounds.y, &display.id.0));
+        if displays.is_empty() || (displays.len() == 1 && self.active.is_some()) {
+            return;
+        }
+        let current = self
+            .active
+            .and_then(|active| displays.iter().position(|(i, _)| *i == active));
+        let index = match (current, forward) {
+            (Some(i), true) => (i + 1) % displays.len(),
+            (Some(i), false) => (i + displays.len() - 1) % displays.len(),
+            (None, true) => 0,
+            (None, false) => displays.len() - 1,
+        };
+        let display = displays[index].1;
+        let region = self
+            .regions
+            .get(&display.id.0)
+            .copied()
+            .unwrap_or(display.bounds);
+        let point = Point {
+            x: region.x.saturating_add((region.width / 2) as i32),
+            y: region.y.saturating_add((region.height / 2) as i32),
+        };
+        // The switching chord must never be mirrored to the new remote desktop.
+        let keys = self.physical_keys;
+        for &key in KeyCode::ALL {
+            if key.is_modifier() {
+                self.physical_keys[key as usize] = false;
+            }
+        }
+        self.pending = None;
+        self.movement(point, out);
+        self.physical_keys = keys;
     }
 
     /// Restrict an assigned monitor to a physical-pixel subregion before
@@ -397,6 +469,26 @@ impl Router {
                         return out;
                     }
                 }
+                if state == State::Down
+                    && let Some((next, previous)) = self.switch_shortcuts
+                {
+                    let mods = Modifiers::from_keys(|k| self.physical_keys[k as usize]);
+                    let direction = if next.matches(key, mods) {
+                        Some(true)
+                    } else if previous.matches(key, mods) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(forward) = direction {
+                        out.suppress_local = true;
+                        if !self.swallowed_keys[n] {
+                            self.swallowed_keys[n] = true;
+                            self.switch_target(forward, &mut out);
+                        }
+                        return out;
+                    }
+                }
                 match state {
                     State::Down if self.active.is_some() => {
                         out.suppress_local = true;
@@ -576,6 +668,73 @@ mod tests {
             !r.handle(CaptureEvent::Move(Point { x: -20, y: 20 }))
                 .suppress_local
         );
+    }
+
+    #[test]
+    fn switching_releases_old_target_and_does_not_send_the_chord() {
+        let target = |id: &str| RemoteTarget {
+            device_id: id.into(),
+            display_id: "screen".into(),
+            size: Size {
+                width: 100,
+                height: 100,
+            },
+        };
+        let layout = MonitorLayout::new(
+            vec![
+                test_display("local", 0, 0, 100, 100),
+                test_display("left", -100, 0, 100, 100),
+                test_display("right", 100, 0, 100, 100),
+            ],
+            vec![
+                Assignment {
+                    local_display_id: "left".into(),
+                    target: target("left"),
+                },
+                Assignment {
+                    local_display_id: "right".into(),
+                    target: target("right"),
+                },
+            ],
+        )
+        .unwrap();
+        let mut router =
+            Router::new(layout, RoutingConfig::default(), Point { x: 50, y: 50 }).unwrap();
+        router.set_switch_shortcuts(
+            SwitchShortcut {
+                key: KeyCode::F9,
+                shift: false,
+            },
+            SwitchShortcut {
+                key: KeyCode::F10,
+                shift: false,
+            },
+        );
+        router.handle(key(KeyCode::ControlLeft, State::Down));
+        router.handle(key(KeyCode::AltLeft, State::Down));
+        let first = router.handle(key(KeyCode::F9, State::Down));
+        assert!(first.suppress_local);
+        assert_eq!(router.active_target().unwrap().device_id, "left");
+        assert!(!first.actions.iter().any(|a| matches!(
+            a,
+            RouteAction::Send {
+                kind: InputKind::Key { .. },
+                ..
+            }
+        )));
+        assert!(
+            router
+                .handle(key(KeyCode::F9, State::Down))
+                .actions
+                .is_empty()
+        );
+        router.handle(key(KeyCode::F9, State::Up));
+        let second = router.handle(key(KeyCode::F9, State::Down));
+        assert!(matches!(&second.actions[0], RouteAction::ReleaseAll(t) if t.device_id == "left"));
+        assert_eq!(router.active_target().unwrap().device_id, "right");
+        router.handle(key(KeyCode::F9, State::Up));
+        router.handle(key(KeyCode::F10, State::Down));
+        assert_eq!(router.active_target().unwrap().device_id, "left");
     }
     #[test]
     fn injected_events_never_route() {

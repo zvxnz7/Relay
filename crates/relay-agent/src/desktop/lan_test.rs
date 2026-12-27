@@ -6,6 +6,101 @@ use relay_clipboard::{Activation, Representation, Snapshot, Update};
 use relay_input::{InputEvent, InputKind, KeyCode, NormalizedPoint, State};
 use tokio::time::{sleep, timeout};
 
+/// Run only inside an explicitly created private Xvfb display.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires an isolated Xvfb display and FFmpeg"]
+async fn isolated_reconnect() -> Result<()> {
+    if std::env::var_os("RELAY_TEST_PRIVATE_XVFB").is_none()
+        || std::env::var_os("XAUTHORITY").is_none()
+    {
+        return Err("Run this test only inside a private Xvfb session".into());
+    }
+    let controller = DeviceIdentity::generate()?;
+    let mut host = Desktop::new()?;
+    let host_id = host.status()?.fingerprint;
+    let display = relay_media::enumerate_displays()?
+        .pop()
+        .ok_or("Missing private display")?;
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let address = socket.local_addr()?;
+    drop(socket);
+    host.start(Request {
+        host: true,
+        address,
+        peer: controller.device_id().into(),
+        display: display.id.0.clone(),
+        control: false,
+        clipboard: false,
+        clipboard_files: false,
+        files: false,
+        audio: false,
+    })?;
+
+    let connect_and_read = || async {
+        let mut channels = wire::connect(&controller, &host_id, address, false, |_| {}).await?;
+        send(
+            &mut channels.control.0,
+            &Offer {
+                version: 4,
+                host: false,
+                control: false,
+                clipboard: false,
+                clipboard_files: false,
+                files: false,
+                audio: false,
+                width: display.size.width,
+                height: display.size.height,
+                display: "test".into(),
+            },
+            4096,
+        )
+        .await?;
+        let offer: Offer = recv(&mut channels.control.1, 4096).await?;
+        assert!(offer.host && offer.version == 4);
+        let size = relay_media::Size::new(offer.width, offer.height)?;
+        {
+            let frame = video::read_frame(&mut channels.video.1, video::coded(size)?);
+            tokio::pin!(frame);
+            let mut pulse = tokio::time::interval(Duration::from_millis(250));
+            loop {
+                tokio::select! {
+                    frame = &mut frame => {
+                        assert!(frame?.keyframe);
+                        break;
+                    }
+                    _ = pulse.tick() => send(&mut channels.control.0, &Control::Pulse, 256).await?,
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(channels)
+    };
+    let first = timeout(20 * SECOND, connect_and_read()).await??;
+    first
+        .connection
+        .close(2u32.into(), b"Connection interrupted");
+    drop(first);
+    let second = timeout(45 * SECOND, async {
+        loop {
+            match timeout(3 * SECOND, connect_and_read()).await {
+                Ok(Ok(channels)) => {
+                    break Ok::<_, Box<dyn std::error::Error + Send + Sync>>(channels);
+                }
+                _ => sleep(Duration::from_millis(250)).await,
+            }
+        }
+    })
+    .await??;
+    host.stop()?;
+    let reason = timeout(5 * SECOND, second.connection.closed()).await?;
+    assert!(matches!(
+        reason,
+        quinn::ConnectionError::ApplicationClosed(ref close) if close.error_code == 0u32.into()
+    ));
+    println!("Private Xvfb session recovered and stopped cleanly");
+    Ok(())
+}
+
 async fn paired_identity() -> Result<DeviceIdentity> {
     use relay_controller::{ControllerConfig, ControllerRuntime, DeviceCommand};
 

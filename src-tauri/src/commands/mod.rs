@@ -9,3 +9,4 @@ pub mod devices;
 pub mod management;
 pub mod native;
 pub mod session;
+pub mod shortcuts;

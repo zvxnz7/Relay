@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   errorMessage,
@@ -117,7 +118,7 @@ function AboutSection() {
 
 /**
  * Settings: working preferences (appearance) and real application
- * information. Further settings appear with their milestones.
+ * information.
  */
 export function SettingsPage() {
   return (
@@ -156,8 +157,19 @@ export function SettingsPage() {
         <NativeCheck />
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
           <Info className="size-3.5" aria-hidden />
-          Pairing, shortcuts, monitoring and power settings appear here as their
-          milestones land.
+          Manage paired computers, shortcuts and host permissions in{" "}
+          <Link className="underline" to="/devices">
+            Devices
+          </Link>
+          ,{" "}
+          <Link className="underline" to="/shortcuts">
+            Shortcuts
+          </Link>{" "}
+          and{" "}
+          <Link className="underline" to="/system-monitor">
+            System Monitor
+          </Link>
+          .
         </p>
       </div>
     </div>

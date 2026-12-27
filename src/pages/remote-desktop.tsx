@@ -26,6 +26,17 @@ function desktopAddress(endpoint: string): string {
   return `${endpoint.slice(0, separator)}:${port + 1}`;
 }
 
+function hostAddress(
+  endpoint: string,
+  used: (number | null | undefined)[],
+): string {
+  const initial = desktopAddress(endpoint) || "0.0.0.0:51821";
+  const separator = initial.lastIndexOf(":");
+  let port = Number(initial.slice(separator + 1));
+  while (used.includes(port) && port < 65535) port++;
+  return used.includes(port) ? "" : `${initial.slice(0, separator)}:${port}`;
+}
+
 const permissions = [
   [
     "control",
@@ -60,8 +71,10 @@ function PairForm() {
   const hostStatus = useHost();
   const [params] = useSearchParams();
   const requested = params.get("device");
-  const [host, setHost] = useState(false);
-  const [selectedPeer, setPeer] = useState<string | null>(null);
+  const [host, setHost] = useState(() => live.some((s) => s.host));
+  const [selectedPeer, setPeer] = useState<string | null>(
+    () => live.find((s) => s.host)?.peer ?? null,
+  );
   const [addressOverride, setAddress] = useState<string | null>(null);
   const [display, choose] = useState(() => params.get("display") ?? "");
   const [grants, setGrants] = useState({
@@ -90,9 +103,10 @@ function PairForm() {
   const address =
     addressOverride ??
     (host
-      ? (hostStatus.status === "ready" &&
-          desktopAddress(hostStatus.data.address ?? "")) ||
-        "0.0.0.0:51821"
+      ? hostAddress(
+          hostStatus.status === "ready" ? (hostStatus.data.address ?? "") : "",
+          live.filter((s) => s.host).map((s) => s.listenPort),
+        )
       : desktopAddress(remote?.endpoint ?? ""));
   const valid =
     trusted.some((device) => device.deviceId === peer) &&
@@ -100,7 +114,8 @@ function PairForm() {
       address.trim() &&
       displays.status === "ready" &&
       displays.data.some((d) => d.id === display) &&
-      !live.some((s) => s.id === `view:${display}`),
+      !live.some((s) => s.id === `${host ? "host" : "view"}:${display}`) &&
+      (!host || live.every((s) => !s.host || s.peer === peer)),
     );
   return (
     <form
@@ -133,13 +148,15 @@ function PairForm() {
               <Button
                 type="button"
                 key={String(value)}
-                disabled={value ? live.length > 0 : live.some((s) => s.host)}
+                disabled={live.some((s) => s.host !== value)}
                 variant={host === value ? "default" : "outline"}
                 aria-pressed={host === value}
                 onClick={() => {
                   setHost(value);
                   setAddress(null);
-                  setPeer(value ? "" : null);
+                  setPeer(
+                    value ? (live.find((s) => s.host)?.peer ?? "") : null,
+                  );
                   setGrants({
                     control: false,
                     clipboard: false,
@@ -204,8 +221,8 @@ function PairForm() {
           </label>
           <p className="text-xs text-muted-foreground">
             {host
-              ? "0.0.0.0 listens on all IPv4 interfaces for two minutes. Use a specific local IP to restrict the listener."
-              : "The default is the pairing port plus one. Edit for a reachable LAN or VPN address, such as [address]:port."}
+              ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
+              : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection."}
           </p>
           <div className="space-y-3 border-t pt-4">
             {permissions.map(([key, title, description]) => (
@@ -255,8 +272,12 @@ function PairForm() {
               displays={displays.data}
               selected={display}
               onSelect={choose}
-              assigned={live.filter((s) => !s.host).map((s) => s.id.slice(5))}
-              disabled={live.filter((s) => !s.host).map((s) => s.id.slice(5))}
+              assigned={live
+                .filter((s) => s.host === host)
+                .map((s) => s.id.slice(5))}
+              disabled={live
+                .filter((s) => s.host === host)
+                .map((s) => s.id.slice(5))}
             />
           ) : (
             <p>
@@ -295,8 +316,7 @@ function PairForm() {
   );
 }
 export function RemoteDesktopPage() {
-  const { session, sessions, live, selectSession, error, run, busy } =
-    useSession();
+  const { session, sessions, selectSession, error, run, busy } = useSession();
   return (
     <div>
       <PageHeader
@@ -319,6 +339,11 @@ export function RemoteDesktopPage() {
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               <p className="break-all font-mono text-xs">{s.peer}</p>
+              {s.host && s.listenPort && (
+                <p className="text-xs text-muted-foreground">
+                  Listen port · {s.listenPort}
+                </p>
+              )}
               {s.phase === "connected" && (
                 <>
                   <p>
@@ -361,11 +386,7 @@ export function RemoteDesktopPage() {
             </CardContent>
           </Card>
         ))}
-        {session && !live.some((s) => s.host) ? (
-          <PairForm />
-        ) : !session && !error ? (
-          "Loading…"
-        ) : null}
+        {session ? <PairForm /> : !session && !error ? "Loading…" : null}
       </div>
     </div>
   );

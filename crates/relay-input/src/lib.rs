@@ -17,7 +17,7 @@ pub use injection::{
     InjectionBackend, InjectionConfig, InjectionSession, ManagedInjection, SessionStats,
 };
 pub use relay_media::{Display, DisplayId, Rect, Size, enumerate_displays};
-pub use routing::{CaptureEvent, RouteAction, Router, Routing, RoutingConfig};
+pub use routing::{CaptureEvent, RouteAction, Router, Routing, RoutingConfig, SwitchShortcut};
 
 #[derive(Debug, thiserror::Error)]
 pub enum InputError {

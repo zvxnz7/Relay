@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { SessionContext, useSessionManager } from "@/hooks/use-session";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -19,7 +20,15 @@ export function AppShell() {
           key={location.pathname}
           className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
         >
-          <Outlet />
+          <Suspense
+            fallback={
+              <div role="status" className="p-6 text-sm text-muted-foreground">
+                Loading page…
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </SessionContext.Provider>

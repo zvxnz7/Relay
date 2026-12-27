@@ -3,8 +3,13 @@ use crate::{AppError, Result};
 use relay_agent::desktop::{Desktop, Flow, Request, Status, libraries};
 use relay_files::libraries::{Library, LibraryStore};
 use relay_identity::{DataRole, default_data_dir};
+use relay_input::SwitchShortcut;
 use serde::Serialize;
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 use tauri::State;
 
 #[derive(Default)]
@@ -13,7 +18,75 @@ pub struct Session(Mutex<Pool>);
 #[derive(Default)]
 struct Pool {
     desktops: BTreeMap<String, Desktop>,
+    host_bindings: BTreeMap<String, HostBinding>,
+    downloads: BTreeSet<PathBuf>,
     flow: Option<Flow>,
+    shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
+}
+
+#[derive(Clone, Copy)]
+struct HostBinding {
+    port: u16,
+    clipboard: bool,
+    audio: bool,
+}
+
+impl Session {
+    /// Apply registered shortcuts to the shared input hook.
+    pub fn set_shortcuts(&self, shortcuts: Option<(SwitchShortcut, SwitchShortcut)>) -> Result<()> {
+        let mut pool = self.0.lock().map_err(error)?;
+        if let Some(flow) = &pool.flow {
+            flow.set_switch_shortcuts(shortcuts).map_err(error)?;
+        }
+        pool.shortcuts = shortcuts;
+        Ok(())
+    }
+
+    fn remember_download(&self, path: &str) -> Result<()> {
+        let root = dirs::home_dir()
+            .ok_or_else(|| error("Home directory unavailable"))?
+            .join("Relay Inbox");
+        let path = checked_download(Path::new(path), &root)?;
+        let mut pool = self.0.lock().map_err(error)?;
+        if pool.downloads.len() >= 256 {
+            pool.downloads.pop_first();
+        }
+        pool.downloads.insert(path);
+        Ok(())
+    }
+
+    fn drag_path(&self, path: &Path) -> Result<PathBuf> {
+        let root = dirs::home_dir()
+            .ok_or_else(|| error("Home directory unavailable"))?
+            .join("Relay Inbox");
+        let path = checked_download(path, &root)?;
+        if !self.0.lock().map_err(error)?.downloads.contains(&path) {
+            return Err(error(
+                "Only files downloaded by this Relay session can be dragged",
+            ));
+        }
+        Ok(path)
+    }
+}
+
+fn checked_download(path: &Path, root: &Path) -> Result<PathBuf> {
+    if !root.symlink_metadata().map_err(error)?.file_type().is_dir() {
+        return Err(error("Relay Inbox is not a regular directory"));
+    }
+    if !path
+        .symlink_metadata()
+        .map_err(error)?
+        .file_type()
+        .is_file()
+    {
+        return Err(error("Downloaded item is not a regular file"));
+    }
+    let path = path.canonicalize().map_err(error)?;
+    let root = root.canonicalize().map_err(error)?;
+    if !path.starts_with(root) {
+        return Err(error("Downloaded file is outside Relay Inbox"));
+    }
+    Ok(path)
 }
 
 fn error(e: impl ToString) -> AppError {
@@ -27,11 +100,38 @@ fn running(status: &Status) -> bool {
 #[derive(Serialize)]
 pub struct SessionInfo {
     id: String,
+    #[serde(rename = "listenPort")]
+    listen_port: Option<u16>,
     #[serde(flatten)]
     status: Status,
 }
 
 impl Pool {
+    fn validate_host_shares(&self, active: &[&SessionInfo], request: &Request) -> Result<()> {
+        for session in active {
+            let binding = self
+                .host_bindings
+                .get(&session.id)
+                .ok_or_else(|| error("Host session binding unavailable"))?;
+            if session.status.peer != request.peer {
+                return Err(error(
+                    "All shared displays must use the same paired controller",
+                ));
+            }
+            if binding.port == request.address.port() {
+                return Err(error(
+                    "Choose a different listen port for each shared display",
+                ));
+            }
+            if (binding.clipboard && request.clipboard) || (binding.audio && request.audio) {
+                return Err(error(
+                    "Clipboard and audio can each be enabled on one shared display",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn list(&mut self) -> Result<Vec<SessionInfo>> {
         let mut result = Vec::new();
         let mut idle = Vec::new();
@@ -42,12 +142,20 @@ impl Pool {
             } else {
                 result.push(SessionInfo {
                     id: id.clone(),
+                    listen_port: self.host_bindings.get(id).map(|binding| binding.port),
                     status,
                 });
             }
         }
         for id in idle {
             self.desktops.remove(&id);
+            self.host_bindings.remove(&id);
+        }
+        if !result
+            .iter()
+            .any(|session| !session.status.host && running(&session.status))
+        {
+            self.flow.take();
         }
         Ok(result)
     }
@@ -55,16 +163,16 @@ impl Pool {
     fn start(&mut self, request: Request) -> Result<()> {
         let statuses = self.list()?;
         let active: Vec<_> = statuses.iter().filter(|s| running(&s.status)).collect();
-        if active.len() >= 16
-            || (request.host && !active.is_empty())
-            || active.iter().any(|s| s.status.host)
-        {
+        if active.len() >= 16 || active.iter().any(|s| s.status.host != request.host) {
             return Err(error(
-                "Sharing requires an exclusive session, and at most 16 views can be open",
+                "Sharing and viewing cannot run together, and at most 16 sessions can be open",
             ));
         }
+        if request.host {
+            self.validate_host_shares(&active, &request)?;
+        }
         let id = if request.host {
-            "host".to_owned()
+            format!("host:{}", request.display)
         } else {
             format!("view:{}", request.display)
         };
@@ -73,15 +181,24 @@ impl Pool {
         }
         self.desktops
             .retain(|id, _| active.iter().any(|session| &session.id == id));
+        self.host_bindings
+            .retain(|id, _| active.iter().any(|session| &session.id == id));
         let role = if request.host {
             DataRole::Agent
         } else {
             DataRole::Controller
         };
         let mut desktop = Desktop::for_role(role).map_err(error)?;
+        let binding = request.host.then_some(HostBinding {
+            port: request.address.port(),
+            clipboard: request.clipboard,
+            audio: request.audio,
+        });
         if !request.host && request.control {
             if self.flow.as_ref().is_none_or(Flow::is_stopped) {
-                self.flow = Some(Flow::new().map_err(error)?);
+                let flow = Flow::new().map_err(error)?;
+                flow.set_switch_shortcuts(self.shortcuts).map_err(error)?;
+                self.flow = Some(flow);
             }
             let flow = self
                 .flow
@@ -91,6 +208,9 @@ impl Pool {
             desktop.start_with_flow(request, flow).map_err(error)?;
         } else {
             desktop.start(request).map_err(error)?;
+        }
+        if let Some(binding) = binding {
+            self.host_bindings.insert(id.clone(), binding);
         }
         self.desktops.insert(id, desktop);
         Ok(())
@@ -107,6 +227,7 @@ impl Pool {
             for desktop in self.desktops.values_mut() {
                 desktop.stop().map_err(error)?;
             }
+            self.flow.take();
         }
         Ok(())
     }
@@ -191,9 +312,35 @@ pub async fn library_request(
         .lock()
         .map_err(error)?
         .library_request(&id, request)?;
-    reply.await.map_err(error)?.map_err(error)
+    let response = reply.await.map_err(error)?.map_err(error)?;
+    if let libraries::Response::Downloaded { path } = &response {
+        state.remember_download(path)?;
+    }
+    Ok(response)
 }
 
+/// Start a native file drag for a previously downloaded library file.
+#[tauri::command]
+pub fn drag_downloaded(
+    window: tauri::Window,
+    state: State<'_, Session>,
+    path: PathBuf,
+) -> Result<()> {
+    let path = state.drag_path(&path)?;
+    let item = drag::DragItem::Files(vec![path]);
+    let image = drag::Image::Raw(include_bytes!("../../icons/32x32.png").to_vec());
+    drag::start_drag(
+        #[cfg(target_os = "linux")]
+        &window.gtk_window().map_err(error)?,
+        #[cfg(windows)]
+        &window,
+        item,
+        image,
+        |result, _| tracing::debug!(?result, "Native file drag ended"),
+        Default::default(),
+    )
+    .map_err(error)
+}
 fn library_store() -> LibraryStore {
     LibraryStore::new(default_data_dir(DataRole::Agent))
 }
@@ -256,5 +403,62 @@ mod tests {
         assert!(pool.send_file(None, "test".into()).is_err());
         assert!(pool.send_file(Some("missing"), "test".into()).is_err());
         pool.stop(None).unwrap();
+    }
+
+    #[test]
+    fn shared_displays_require_one_controller_and_distinct_ports() {
+        let mut pool = Pool::default();
+        pool.host_bindings.insert(
+            "host:left".into(),
+            HostBinding {
+                port: 51821,
+                clipboard: true,
+                audio: false,
+            },
+        );
+        let existing = SessionInfo {
+            id: "host:left".into(),
+            listen_port: Some(51821),
+            status: Status {
+                host: true,
+                peer: "controller".into(),
+                phase: "connected".into(),
+                ..Default::default()
+            },
+        };
+        let mut request = Request {
+            host: true,
+            address: "127.0.0.1:51822".parse().unwrap(),
+            peer: "controller".into(),
+            display: "right".into(),
+            control: true,
+            clipboard: false,
+            files: false,
+            clipboard_files: false,
+            audio: true,
+        };
+        assert!(pool.validate_host_shares(&[&existing], &request).is_ok());
+        request.address.set_port(51821);
+        assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+        request.address.set_port(51822);
+        request.peer = "other".into();
+        assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+        request.peer = "controller".into();
+        request.clipboard = true;
+        assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+    }
+
+    #[test]
+    fn drag_paths_must_be_regular_files_inside_the_inbox() {
+        let directory = tempfile::tempdir().unwrap();
+        let inbox = directory.path().join("inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        let file = inbox.join("file.txt");
+        let outside = directory.path().join("outside.txt");
+        std::fs::write(&file, b"file").unwrap();
+        std::fs::write(&outside, b"outside").unwrap();
+        assert!(checked_download(&file, &inbox).is_ok());
+        assert!(checked_download(&outside, &inbox).is_err());
+        assert!(checked_download(&inbox, &inbox).is_err());
     }
 }

@@ -1,17 +1,39 @@
+import { lazy } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { OverviewPage } from "@/pages/overview";
-import { DevicesPage } from "@/pages/devices";
-import { RemoteDesktopPage } from "@/pages/remote-desktop";
-import { DisplaysPage } from "@/pages/displays";
-import { FilesPage } from "@/pages/files";
-import { ClipboardPage } from "@/pages/clipboard";
-import { SystemMonitorPage } from "@/pages/system-monitor";
-import { ShortcutsPage } from "@/pages/shortcuts";
-import { SettingsPage } from "@/pages/settings";
 import { NotFoundPage } from "@/pages/not-found";
+
+const DevicesPage = lazy(() =>
+  import("@/pages/devices").then((m) => ({ default: m.DevicesPage })),
+);
+const RemoteDesktopPage = lazy(() =>
+  import("@/pages/remote-desktop").then((m) => ({
+    default: m.RemoteDesktopPage,
+  })),
+);
+const DisplaysPage = lazy(() =>
+  import("@/pages/displays").then((m) => ({ default: m.DisplaysPage })),
+);
+const FilesPage = lazy(() =>
+  import("@/pages/files").then((m) => ({ default: m.FilesPage })),
+);
+const ClipboardPage = lazy(() =>
+  import("@/pages/clipboard").then((m) => ({ default: m.ClipboardPage })),
+);
+const SystemMonitorPage = lazy(() =>
+  import("@/pages/system-monitor").then((m) => ({
+    default: m.SystemMonitorPage,
+  })),
+);
+const ShortcutsPage = lazy(() =>
+  import("@/pages/shortcuts").then((m) => ({ default: m.ShortcutsPage })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/settings").then((m) => ({ default: m.SettingsPage })),
+);
 
 /**
  * Application root: theme provider, hash-based routing (robust inside the
