@@ -4,8 +4,8 @@ use relay_pairing::TrustStore;
 use relay_protocol::{
     Message,
     management::{
-        Disk, Grants, Metrics, Network, PowerAction, Request, Response, ServiceAction,
-        ServiceEngine, Temperature,
+        Disk, Grants, Metrics, Network, PowerAction, PowerCapability, Request, Response,
+        ServiceAction, ServiceEngine, Temperature, TerminalShell,
     },
 };
 use relay_transport::{AgentSession, ClientTransport, ConnectMode, RelayConnection};
@@ -156,9 +156,16 @@ pub fn metrics() -> Metrics {
 fn allowed(grants: &Grants, request: &Request) -> bool {
     match request {
         Request::Metrics => grants.metrics,
-        Request::Terminal => grants.terminal,
+        Request::Monitor => grants.metrics,
+        Request::Terminal | Request::InteractiveTerminal { .. } => grants.terminal,
         Request::Power { .. } => grants.power,
+        Request::PowerCapabilities
+        | Request::SchedulePower { .. }
+        | Request::ScheduledPower
+        | Request::CancelPower { .. } => grants.power,
         Request::Services { .. } => grants.services,
+        Request::Processes => grants.processes,
+        Request::TerminateProcess { .. } => grants.terminate_processes,
     }
 }
 
@@ -226,7 +233,10 @@ pub async fn request(
     address: SocketAddr,
     request: Request,
 ) -> Result<Response> {
-    if matches!(request, Request::Terminal) {
+    if matches!(
+        request,
+        Request::Terminal | Request::InteractiveTerminal { .. }
+    ) {
         return Err("Use a terminal session".into());
     }
     let mut connection =
@@ -241,6 +251,7 @@ pub async fn request(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn serve(
     mut session: AgentSession,
     request: Request,
@@ -248,6 +259,9 @@ pub(crate) async fn serve(
     peer: &str,
     trust: Arc<TrustStore>,
     shutdown: watch::Receiver<bool>,
+    terminal_permits: Arc<tokio::sync::Semaphore>,
+    monitor: crate::monitoring::Monitor,
+    scheduler: crate::power_schedule::PowerScheduler,
 ) -> Result<()> {
     let store = GrantStore::new(directory);
     trust.refresh()?;
@@ -265,9 +279,70 @@ pub(crate) async fn serve(
             let sample = tokio::task::spawn_blocking(metrics).await?;
             finish_response(&mut session, Response::Metrics { sample }).await
         }
+        Request::Monitor => {
+            let sample = tokio::task::spawn_blocking(move || monitor.sample())
+                .await?
+                .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })?;
+            finish_response(&mut session, Response::Monitor { sample }).await
+        }
+        Request::Processes => {
+            let (processes, truncated) =
+                tokio::task::spawn_blocking(crate::processes::list).await?;
+            finish_response(
+                &mut session,
+                Response::Processes {
+                    processes,
+                    truncated,
+                },
+            )
+            .await
+        }
+        Request::TerminateProcess { pid, started } => {
+            let result =
+                tokio::task::spawn_blocking(move || crate::processes::terminate(pid, &started))
+                    .await?;
+            let response = match result {
+                Ok(()) => Response::Completed,
+                Err(error) => Response::Error {
+                    message: error.to_string(),
+                },
+            };
+            finish_response(&mut session, response).await
+        }
         Request::Terminal => {
+            let Ok(_permit) = terminal_permits.try_acquire_owned() else {
+                return finish_response(
+                    &mut session,
+                    Response::Error {
+                        message: "Too many terminal sessions".into(),
+                    },
+                )
+                .await;
+            };
             terminal(
                 session,
+                directory.to_owned(),
+                peer.to_owned(),
+                trust,
+                shutdown,
+            )
+            .await
+        }
+        Request::InteractiveTerminal { shell, rows, cols } => {
+            let Ok(_permit) = terminal_permits.try_acquire_owned() else {
+                return finish_response(
+                    &mut session,
+                    Response::Error {
+                        message: "Too many terminal sessions".into(),
+                    },
+                )
+                .await;
+            };
+            interactive_terminal(
+                session,
+                shell,
+                rows,
+                cols,
                 directory.to_owned(),
                 peer.to_owned(),
                 trust,
@@ -287,6 +362,40 @@ pub(crate) async fn serve(
                 .await
             }
         },
+        Request::PowerCapabilities => {
+            let capabilities = power_capabilities().await;
+            finish_response(&mut session, Response::PowerCapabilities { capabilities }).await
+        }
+        Request::SchedulePower {
+            action,
+            delay_seconds,
+        } => {
+            let auth = crate::power_schedule::Authorization {
+                directory: directory.to_owned(),
+                peer: peer.to_owned(),
+                trust,
+                shutdown,
+            };
+            let response = match scheduler.schedule(action, delay_seconds, auth) {
+                Ok(operation) => Response::PowerScheduled { operation },
+                Err(message) => Response::Error { message },
+            };
+            finish_response(&mut session, response).await
+        }
+        Request::ScheduledPower => {
+            let response = match scheduler.list(peer) {
+                Ok(operations) => Response::ScheduledPower { operations },
+                Err(message) => Response::Error { message },
+            };
+            finish_response(&mut session, response).await
+        }
+        Request::CancelPower { id } => {
+            let response = match scheduler.cancel(peer, id) {
+                Ok(()) => Response::Completed,
+                Err(message) => Response::Error { message },
+            };
+            finish_response(&mut session, response).await
+        }
         Request::Services {
             engine,
             action,
@@ -301,6 +410,90 @@ pub(crate) async fn serve(
             finish_response(&mut session, response).await
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn interactive_terminal(
+    mut session: AgentSession,
+    shell: TerminalShell,
+    rows: u16,
+    cols: u16,
+    directory: PathBuf,
+    peer: String,
+    trust: Arc<TrustStore>,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    use crate::terminal::{Output, Terminal};
+    let opened = tokio::task::spawn_blocking(move || Terminal::open(shell, rows, cols)).await?;
+    let (terminal, mut output) = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            return finish_response(
+                &mut session,
+                Response::Error {
+                    message: format!("Cannot open terminal: {error}"),
+                },
+            )
+            .await;
+        }
+    };
+    respond(&mut session, Response::TerminalReady).await?;
+    let (_connection, mut tx, mut rx) = session.into_streams();
+    let input = async {
+        loop {
+            match relay_transport::connection::recv_message(&mut rx).await? {
+                Message::TerminalInput { data } => terminal.input(data)?,
+                Message::TerminalResize { rows, cols } => terminal.resize(rows, cols)?,
+                Message::TerminalClose => {
+                    return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(());
+                }
+                _ => return Err("Invalid terminal message".into()),
+            }
+        }
+    };
+    let forward = async {
+        while let Some(message) = output.recv().await {
+            match message {
+                Output::Data(data) => {
+                    tokio::time::timeout(
+                        Duration::from_secs(3),
+                        relay_transport::connection::send_message(
+                            &mut tx,
+                            &Message::TerminalOutputBytes { data },
+                        ),
+                    )
+                    .await??;
+                }
+                Output::Closed => return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(()),
+                Output::Error(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    };
+    let policy = async {
+        let store = GrantStore::new(directory);
+        let mut tick = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {
+                    trust.refresh()?;
+                    if !trust.contains(&peer) || !store.get(&peer)?.terminal {
+                        return Err("Terminal authorization revoked".into());
+                    }
+                }
+                _ = shutdown.changed() => return Err("Agent stopped".into()),
+            }
+        }
+    };
+    let result = tokio::select! {
+        result = input => result,
+        result = forward => result,
+        result = policy => result,
+        _ = tokio::time::sleep(Duration::from_secs(15 * 60)) => Err("Terminal session expired".into()),
+    };
+    // The guard terminates and reaps the shell on every exit path.
+    drop(terminal);
+    result
 }
 
 async fn pump<R: tokio::io::AsyncRead + Unpin>(
@@ -450,7 +643,7 @@ async fn command_output(program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
-async fn power(action: PowerAction) -> Result<()> {
+pub(crate) async fn power(action: PowerAction) -> Result<()> {
     #[cfg(windows)]
     {
         match action {
@@ -460,11 +653,14 @@ async fn power(action: PowerAction) -> Result<()> {
             PowerAction::Restart => {
                 command_output("shutdown.exe", &["/r", "/t", "0"]).await?;
             }
-            PowerAction::Sleep => {
-                tokio::task::spawn_blocking(|| {
-                    // SetSuspendState uses the current user's OS privileges.
+            PowerAction::Sleep | PowerAction::Hibernate => {
+                tokio::task::spawn_blocking(move || {
                     if unsafe {
-                        windows_sys::Win32::System::Power::SetSuspendState(false, false, false)
+                        windows_sys::Win32::System::Power::SetSuspendState(
+                            matches!(action, PowerAction::Hibernate),
+                            false,
+                            false,
+                        )
                     } {
                         Ok(())
                     } else {
@@ -473,15 +669,26 @@ async fn power(action: PowerAction) -> Result<()> {
                 })
                 .await??;
             }
+            PowerAction::Lock => {
+                if unsafe { windows_sys::Win32::System::Shutdown::LockWorkStation() } == 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+            }
         }
         Ok(())
     }
     #[cfg(target_os = "linux")]
     {
+        if matches!(action, PowerAction::Lock) {
+            command_output("loginctl", &["--no-ask-password", "lock-session"]).await?;
+            return Ok(());
+        }
         let verb = match action {
             PowerAction::Shutdown => "poweroff",
             PowerAction::Restart => "reboot",
             PowerAction::Sleep => "suspend",
+            PowerAction::Hibernate => "hibernate",
+            PowerAction::Lock => unreachable!(),
         };
         command_output("systemctl", &["--no-ask-password", verb]).await?;
         Ok(())
@@ -490,6 +697,89 @@ async fn power(action: PowerAction) -> Result<()> {
     {
         let _ = action;
         Err("Power control is unavailable on this platform".into())
+    }
+}
+
+async fn power_capabilities() -> Vec<PowerCapability> {
+    let actions = [
+        PowerAction::Shutdown,
+        PowerAction::Restart,
+        PowerAction::Sleep,
+        PowerAction::Hibernate,
+        PowerAction::Lock,
+    ];
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+        let mut capabilities = SYSTEM_POWER_CAPABILITIES::default();
+        let known = unsafe { GetPwrCapabilities(&mut capabilities) };
+        actions.into_iter().map(|action| {
+            let available = match action {
+                PowerAction::Sleep if known => Some(capabilities.SystemS1 || capabilities.SystemS2 || capabilities.SystemS3 || capabilities.AoAc),
+                PowerAction::Hibernate if known => Some(capabilities.SystemS4 && capabilities.HiberFilePresent),
+                _ => None,
+            };
+            PowerCapability { action, available, detail: "Windows checks account privileges and the interactive session when the action is requested".into() }
+        }).collect()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut result = Vec::new();
+        for action in actions {
+            let method = match action {
+                PowerAction::Shutdown => Some("CanPowerOff"),
+                PowerAction::Restart => Some("CanReboot"),
+                PowerAction::Sleep => Some("CanSuspend"),
+                PowerAction::Hibernate => Some("CanHibernate"),
+                PowerAction::Lock => None,
+            };
+            let (available, detail) = if let Some(method) = method {
+                match tokio::time::timeout(
+                    Duration::from_secs(2),
+                    command_output(
+                        "busctl",
+                        &[
+                            "--system",
+                            "call",
+                            "org.freedesktop.login1",
+                            "/org/freedesktop/login1",
+                            "org.freedesktop.login1.Manager",
+                            method,
+                        ],
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(reply)) if reply.trim() == "s \"yes\"" => {
+                        (Some(true), "logind reports permission")
+                    }
+                    Ok(Ok(_)) => (
+                        Some(false),
+                        "logind requires authorization or does not support this action",
+                    ),
+                    _ => (None, "logind capability could not be queried"),
+                }
+            } else {
+                (None, "Locking requires a graphical login session")
+            };
+            result.push(PowerCapability {
+                action,
+                available,
+                detail: detail.into(),
+            });
+        }
+        result
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        actions
+            .into_iter()
+            .map(|action| PowerCapability {
+                action,
+                available: Some(false),
+                detail: "Unsupported platform".into(),
+            })
+            .collect()
     }
 }
 
@@ -597,6 +887,13 @@ mod tests {
     use relay_pairing::TrustedDevice;
     use relay_protocol::PROTOCOL_VERSION;
 
+    #[tokio::test]
+    async fn power_capabilities_are_read_only() {
+        let capabilities = power_capabilities().await;
+        assert_eq!(capabilities.len(), 5);
+        assert!(capabilities.iter().all(|c| !c.detail.is_empty()));
+    }
+
     fn pair(store: &TrustStore, identity: &DeviceIdentity) -> Result<()> {
         store.add(TrustedDevice {
             device_id: identity.device_id().into(),
@@ -684,7 +981,11 @@ mod tests {
         connection
             .session
             .send(&Message::ManagementRequest {
-                request: Request::Terminal,
+                request: Request::InteractiveTerminal {
+                    shell: TerminalShell::Default,
+                    rows: 24,
+                    cols: 80,
+                },
             })
             .await?;
         assert!(matches!(
@@ -695,16 +996,47 @@ mod tests {
         ));
         connection
             .session
+            .send(&Message::TerminalResize {
+                rows: 32,
+                cols: 100,
+            })
+            .await?;
+        #[cfg(target_os = "linux")]
+        connection
+            .session
             .send(&Message::TerminalInput {
-                data: "echo relay-terminal-check\n".into(),
+                data: "echo relay-terminal-$((2+2))\r".into(),
             })
             .await?;
         let output = tokio::time::timeout(Duration::from_secs(8), async {
+            let mut bytes = Vec::new();
+            #[cfg(windows)]
+            let mut replied = false;
             loop {
-                if let Message::TerminalOutput { data } = connection.session.recv().await?
-                    && data.contains("relay-terminal-check")
-                {
-                    return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(());
+                if let Message::TerminalOutputBytes { data } = connection.session.recv().await? {
+                    bytes.extend(data);
+                    #[cfg(windows)]
+                    if !replied && bytes.windows(4).any(|s| s == b"\x1b[6n") {
+                        connection
+                            .session
+                            .send(&Message::TerminalInput {
+                                data: "\x1b[1;1R".into(),
+                            })
+                            .await?;
+                        connection
+                            .session
+                            .send(&Message::TerminalInput {
+                                data: "Write-Output (\"relay-terminal-\" + (2+2))\r".into(),
+                            })
+                            .await?;
+                        replied = true;
+                    }
+                    if String::from_utf8_lossy(&bytes).contains("relay-terminal-4") {
+                        return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(());
+                    }
+                    if bytes.len() > 64 * 1024 {
+                        return Err("Terminal output exceeded test limit".into());
+                    }
                 }
             }
         })

@@ -410,3 +410,27 @@ advertising for loopback listeners.
 **Rationale** - Discovery is unauthenticated input. A bounded registry limits
 the number of device tasks, and interface selection prevents announcing
 unreachable listeners on other networks.
+
+## D032 - Use native terminals and identity-bound process control
+
+**Status** - Accepted for Task 008 (2026-12-27)
+
+**Decision** - Use portable-pty for interactive terminals and separate host
+grants for process listing and termination. Bind termination to the process
+creation identity. Cache telemetry for one second and recheck power permission
+when a scheduled operation runs.
+
+**Rationale** - Native PTYs support interactive programs and terminal resizing.
+Process identities reduce the risk of terminating a reused PID. Bounded
+sampling and schedules limit background resource use.
+
+## D033 - Limit desktop platforms and plan mobile controllers
+
+**Status** - Accepted (2026-12-27)
+
+**Decision** - Support Windows and Linux desktops. Plan iOS and Android
+controller applications and self-hosted internet connectivity in their
+respective milestones.
+
+**Rationale** - The project does not include a macOS desktop port. An iOS
+controller still needs Apple's supported build toolchain.

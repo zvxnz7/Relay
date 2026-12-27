@@ -121,10 +121,19 @@ when testing. Firewall changes require explicit approval.
 ## Management permissions
 
 Pairing alone grants no management access. The host locally grants metrics,
-shell, power and Linux service permissions independently. The agent checks
+shell, power, process listing, process termination and Linux service permissions
+independently. The agent checks
 trust and policy on each request and while a shell is open. Shell access runs
-as the agent account and can execute arbitrary commands. Ending the session
-terminates the shell process, but processes it launched may survive.
+as the agent account and can execute arbitrary commands. Windows terminals
+use a kill-on-close job. Linux terminals hang up the shell's process group
+and close the PTY, but detached descendants may survive. Terminal sessions
+expire after 15 minutes.
+
+Process termination requires a creation token and targets the same native
+process handle or pidfd after verification. Linux systems without pidfd support
+reject termination. Scheduled power actions recheck the peer's current trust
+and power grant before execution. They are held in memory and disappear when
+the agent stops.
 
 Power and service operations use the host account's existing OS permissions.
 Relay never elevates privileges or requests a sudo password. Wake-on-LAN sends

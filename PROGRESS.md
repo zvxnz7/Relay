@@ -403,3 +403,18 @@ transport (see docs/ROADMAP.md M1).
 - Windows workspace checks, Clippy and tests passed, including a loopback QUIC
   transfer of two files and rejection of an invalid selection. Frontend checks,
   23 tests and the production build passed. Physical drag gestures remain untested.
+
+### Task 008 remote system management
+
+- Added cached system telemetry, bounded chart history, available GPU and battery
+  counters, process filtering and identity-bound process termination.
+- Added authenticated interactive ConPTY and Unix PTY terminals with resizing,
+  multiple tabs, bounded queues and ongoing permission checks.
+- Added typed power actions, read-only capability queries and cancellable,
+  host-local schedules that recheck authorization before execution.
+- Windows workspace compilation, Clippy and tests passed. Private Windows
+  PowerShell and CMD PTY tests, authenticated terminal revocation, and child
+  process identity tests passed. The desktop launched on a private window station.
+- Ubuntu agent tests and Clippy passed in an isolated source snapshot. Physical
+  GPU counters, real power transitions and two-computer interaction remain
+  unverified. No physical input or power controls were exercised.

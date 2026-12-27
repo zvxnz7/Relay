@@ -17,6 +17,10 @@
 pub mod desktop;
 pub mod info;
 pub mod management;
+pub mod monitoring;
+mod power_schedule;
+mod processes;
+mod terminal;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -104,6 +108,9 @@ struct SessionContext {
     started: Instant,
     shutdown: watch::Receiver<bool>,
     data_dir: PathBuf,
+    terminal_permits: Arc<tokio::sync::Semaphore>,
+    monitor: monitoring::Monitor,
+    power_schedule: power_schedule::PowerScheduler,
 }
 
 impl SessionContext {
@@ -190,6 +197,9 @@ impl AgentRuntime {
             started: Instant::now(),
             shutdown: shutdown_rx,
             data_dir: config.data_dir,
+            terminal_permits: Arc::new(tokio::sync::Semaphore::new(8)),
+            monitor: monitoring::Monitor::default(),
+            power_schedule: power_schedule::PowerScheduler::default(),
         };
 
         let tasks = vec![
@@ -433,6 +443,9 @@ async fn trusted_session(
                     if let Err(error) = management::serve(
                         session, request, &context.data_dir, &controller.device_id,
                         Arc::clone(&context.trust), context.shutdown.clone(),
+                        Arc::clone(&context.terminal_permits),
+                        context.monitor.clone(),
+                        context.power_schedule.clone(),
                     ).await {
                         tracing::warn!(%error, "management session ended");
                     }

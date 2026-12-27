@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/card";
 import { useDevices } from "@/hooks/use-devices";
 import { errorMessage } from "@/lib/tauri";
+import { ProcessPanel } from "@/components/process-panel";
 import {
   ManagementPanel,
   HostPermissions,
@@ -30,8 +31,30 @@ interface Metrics {
   }[];
   temperatures: { name: string; celsius: number }[];
 }
+interface MonitorSnapshot {
+  metrics: Metrics;
+  cpuModel: string | null;
+  cpuFrequencyMhz: number | null;
+  logicalCores: number;
+  physicalCores: number | null;
+  operatingSystem: string | null;
+  disks: {
+    mount: string;
+    readPerSecond: number | null;
+    writePerSecond: number | null;
+  }[];
+  gpus: {
+    name: string;
+    utilizationPercent: number | null;
+    temperatureCelsius: number | null;
+    memoryUsed: number | null;
+    memoryTotal: number | null;
+    powerWatts: number | null;
+  }[];
+  batteries: { name: string; percent: number; charging: boolean | null }[];
+}
 type Response =
-  { metrics: { sample: Metrics } } | { error: { message: string } };
+  { monitor: { sample: MonitorSnapshot } } | { error: { message: string } };
 
 function bytes(n: number) {
   if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GiB`;
@@ -57,6 +80,38 @@ function Meter({ value }: { value: number }) {
     </div>
   );
 }
+function Chart({ values, label }: { values: number[]; label: string }) {
+  const points = values
+    .map(
+      (value, i) =>
+        `${values.length < 2 ? 0 : (i / (values.length - 1)) * 100},${100 - Math.max(0, Math.min(100, value))}`,
+    )
+    .join(" ");
+  return (
+    <svg
+      role="img"
+      aria-label={label}
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      className="h-16 w-full text-primary"
+    >
+      <path
+        d="M0 50 H100"
+        stroke="currentColor"
+        strokeOpacity=".2"
+        strokeWidth="1"
+        vectorEffect="non-scaling-stroke"
+      />
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
 function MetricsPanel({
   peer,
   endpoint,
@@ -64,7 +119,10 @@ function MetricsPanel({
   peer?: string;
   endpoint?: string;
 }) {
-  const [sample, setSample] = useState<Metrics>();
+  const [snapshot, setSnapshot] = useState<MonitorSnapshot>();
+  const [history, setHistory] = useState<{ cpu: number; memory: number }[]>([]);
+  const [interval, setIntervalSeconds] = useState(3);
+  const sample = snapshot?.metrics;
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -72,36 +130,49 @@ function MetricsPanel({
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        let next: Metrics;
-        if (!peer) next = await invoke<Metrics>("local_metrics");
+        let next: MonitorSnapshot;
+        if (!peer) next = await invoke<MonitorSnapshot>("local_monitor");
         else {
           if (!endpoint?.trim())
             throw new Error("Enter the host's pairing address");
           const response = await invoke<Response>("management_request", {
             peer,
             endpoint: endpoint.trim(),
-            request: "metrics",
+            request: "monitor",
           });
           if ("error" in response) throw new Error(response.error.message);
-          if (!("metrics" in response))
+          if (!("monitor" in response))
             throw new Error("Unexpected metrics response");
-          next = response.metrics.sample;
+          next = response.monitor.sample;
         }
         if (active) {
-          setSample(next);
+          setSnapshot(next);
+          setHistory((old) =>
+            [
+              ...old,
+              {
+                cpu: next.metrics.cpuPercent,
+                memory: percent(
+                  next.metrics.memoryUsed,
+                  next.metrics.memoryTotal,
+                ),
+              },
+            ].slice(-60),
+          );
           setFailure("");
-          timer = setTimeout(() => void refresh(), 3000);
+          timer = setTimeout(() => void refresh(), interval * 1000);
         }
       } catch (e) {
         if (active) {
-          setSample(undefined);
+          setSnapshot(undefined);
           setFailure(errorMessage(e));
         }
       }
     }
     timer = setTimeout(
       () => {
-        setSample(undefined);
+        setSnapshot(undefined);
+        setHistory([]);
         setFailure("");
         void refresh();
       },
@@ -111,11 +182,26 @@ function MetricsPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [peer, endpoint, retry]);
+  }, [peer, endpoint, retry, interval]);
   return (
     <Card>
       <CardHeader>
         <CardTitle>{peer ? "Remote metrics" : "This computer"}</CardTitle>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          Sample interval
+          <select
+            aria-label="Sample interval"
+            className="rounded-md border bg-background p-1"
+            value={interval}
+            onChange={(e) => setIntervalSeconds(Number(e.target.value))}
+          >
+            {[2, 3, 5, 10, 30].map((n) => (
+              <option key={n} value={n}>
+                {n}s
+              </option>
+            ))}
+          </select>
+        </label>
       </CardHeader>
       <CardContent className="space-y-3">
         {failure && (
@@ -143,6 +229,15 @@ function MetricsPanel({
                 CPU · {sample.cpuPercent.toFixed(1)}%
               </p>
               <Meter value={sample.cpuPercent} />
+              <Chart
+                label="Recent CPU utilization"
+                values={history.map((h) => h.cpu)}
+              />
+              {snapshot?.cpuFrequencyMhz && (
+                <p className="text-xs text-muted-foreground">
+                  {snapshot.cpuFrequencyMhz} MHz average
+                </p>
+              )}
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">
@@ -150,6 +245,10 @@ function MetricsPanel({
                 {bytes(sample.memoryTotal)}
               </p>
               <Meter value={percent(sample.memoryUsed, sample.memoryTotal)} />
+              <Chart
+                label="Recent memory utilization"
+                values={history.map((h) => h.memory)}
+              />
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">
@@ -166,6 +265,24 @@ function MetricsPanel({
                   {bytes(d.available)} free of {bytes(d.total)}
                 </p>
                 <Meter value={percent(d.total - d.available, d.total)} />
+                {snapshot?.disks.find((a) => a.mount === d.mount) &&
+                  (() => {
+                    const activity = snapshot.disks.find(
+                      (a) => a.mount === d.mount,
+                    )!;
+                    return (
+                      <p className="text-xs text-muted-foreground">
+                        Read{" "}
+                        {activity.readPerSecond === null
+                          ? "unavailable"
+                          : bytes(activity.readPerSecond) + "/s"}{" "}
+                        · Write{" "}
+                        {activity.writePerSecond === null
+                          ? "unavailable"
+                          : bytes(activity.writePerSecond) + "/s"}
+                      </p>
+                    );
+                  })()}
               </div>
             ))}
             {sample.networks.map((n) => (
@@ -189,6 +306,51 @@ function MetricsPanel({
                 Temperature sensors are unavailable on this system.
               </p>
             )}
+            {snapshot?.gpus.map((gpu, i) => (
+              <div key={i} className="space-y-1 rounded-lg border p-3">
+                <p className="text-sm font-medium">{gpu.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {gpu.utilizationPercent === null
+                    ? "Utilization unavailable"
+                    : `${gpu.utilizationPercent}%`}
+                  {gpu.temperatureCelsius !== null &&
+                    ` · ${gpu.temperatureCelsius} °C`}
+                  {gpu.powerWatts !== null &&
+                    ` · ${gpu.powerWatts.toFixed(1)} W`}
+                </p>
+                {gpu.memoryUsed !== null && gpu.memoryTotal !== null && (
+                  <p className="text-xs text-muted-foreground">
+                    VRAM {bytes(gpu.memoryUsed)} / {bytes(gpu.memoryTotal)}
+                  </p>
+                )}
+              </div>
+            ))}
+            {!snapshot?.gpus.length && (
+              <p className="text-xs text-muted-foreground">
+                GPU telemetry is unavailable on this host.
+              </p>
+            )}
+            {snapshot?.batteries.map((battery) => (
+              <div
+                key={battery.name}
+                className="space-y-2 rounded-lg border p-3"
+              >
+                <p className="text-sm font-medium">
+                  {battery.name} · {battery.percent.toFixed(0)}%
+                  {battery.charging ? " · Charging" : ""}
+                </p>
+                <Meter value={battery.percent} />
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              {snapshot?.cpuModel} · {snapshot?.logicalCores} logical cores
+              {snapshot?.physicalCores
+                ? ` · ${snapshot.physicalCores} physical cores`
+                : ""}
+              {snapshot?.operatingSystem
+                ? ` · ${snapshot.operatingSystem}`
+                : ""}
+            </p>
             <p className="text-xs text-muted-foreground">
               Uptime · {Math.floor(sample.uptimeSeconds / 3600)} h
             </p>
@@ -264,10 +426,18 @@ export function SystemMonitorPage() {
             endpoint={endpoint}
           />
         )}
+        {peer && (
+          <ProcessPanel
+            key={`${peer.deviceId}:${endpoint}`}
+            peer={peer.deviceId}
+            endpoint={endpoint.trim()}
+          />
+        )}
         <ManagementPanel
           key={`${peer?.deviceId ?? ""}:${endpoint}`}
           peer={peer?.deviceId}
           endpoint={endpoint}
+          os={peer?.os}
         />
         <HostPermissions />
       </div>

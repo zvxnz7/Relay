@@ -92,6 +92,10 @@ enum ManagementCommand {
         power: bool,
         #[arg(long)]
         services: bool,
+        #[arg(long)]
+        processes: bool,
+        #[arg(long)]
+        terminate_processes: bool,
     },
     Revoke {
         peer: String,
@@ -251,6 +255,8 @@ fn management_command(command: ManagementCommand, directory: &std::path::Path) -
                         terminal,
                         power,
                         services,
+                        processes,
+                        terminate_processes,
                     } => (
                         peer,
                         Grants {
@@ -258,6 +264,8 @@ fn management_command(command: ManagementCommand, directory: &std::path::Path) -
                             terminal,
                             power,
                             services,
+                            processes,
+                            terminate_processes,
                         },
                     ),
                     ManagementCommand::Revoke { peer } => (peer, Grants::default()),

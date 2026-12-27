@@ -33,7 +33,8 @@ See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 Host permissions are granted locally and independently. Physical multi-monitor
 handoff, GPU latency and audio devices still need validation on real hardware.
 Linux viewer-side input suppression and Wayland capture are unsupported.
-macOS support is evaluated in [docs/PLATFORMS.md](docs/PLATFORMS.md).
+Desktop support is limited to Windows and Linux. See
+[docs/PLATFORMS.md](docs/PLATFORMS.md) for platform limitations.
 
 ## Technology stack
 
@@ -242,13 +243,19 @@ process. Library downloads restart after interruption.
 Start the host in **Devices** and pair the controller. On the host, open
 **System Monitor** and save the desired permissions for that controller.
 Select the host on the controller's System Monitor page and enter its pairing
-address. Metrics, shell, power and Linux service permissions are independent.
+address. Metrics, shell, power, process listing, process termination and Linux
+service permissions are independent.
 The Devices page also offers confirmed sleep and a locally saved wake profile
 for one-click Wake-on-LAN.
 
 On a headless host, use `relay-agent management grant <fingerprint> --metrics
 --terminal` with the same data directory as the running agent. Add
-`--power` or `--services` only when needed. Use `management revoke
-<fingerprint>` to remove the grant. The shell uses the host account's
-privileges and supports line-oriented commands. Full-screen terminal programs
-require a PTY and are unsupported.
+`--power`, `--services`, `--processes` or `--terminate-processes` only when
+needed. Use `management revoke <fingerprint>` to remove the grant. Interactive
+terminals use the host account's privileges and support PowerShell, Command
+Prompt or Bash where available. Each tab has an independent session.
+
+The monitor samples at a configurable interval and keeps a bounded chart
+history. GPU and battery readings appear when supported by the host. Process
+termination requires a separate permission and checks the process creation
+identity before acting. Power schedules are cancelled when the agent stops.

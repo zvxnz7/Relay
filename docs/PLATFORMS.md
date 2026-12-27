@@ -35,16 +35,9 @@ available. Set `RELAY_DESKTOP_BIN` to test an extracted executable instead of
 keeps WebKit sandboxing enabled, and checks for a window and web process.
 It does not validate physical display behavior or GPU acceleration.
 
-## macOS evaluation
+## Platform scope
 
-macOS is not a supported build target. The current media, input and rendering
-crates require Windows or Linux platform adapters. A macOS port needs
-ScreenCaptureKit capture, VideoToolbox integration, native rendering and
-input capture/injection, plus permission handling for Screen Recording,
-Accessibility and Input Monitoring. Audio capture and clipboard file
-behavior also need platform-specific validation.
-
-Before shipping, validate both Apple Silicon and Intel targets as applicable,
-test emergency input release and multi-display coordinates on real hardware,
-and decide on signing and notarization. The current bundle identifier should
-be reviewed before producing a macOS application bundle.
+Relay supports Windows and Linux desktops. A macOS desktop port is outside the
+project scope. Internet connectivity and iOS and Android controller apps are
+planned in Tasks 011 and 014. Building an iOS controller will require Apple's
+macOS and Xcode toolchain.

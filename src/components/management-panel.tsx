@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,25 +12,38 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useHost } from "@/hooks/use-host";
+import { PowerPanel } from "@/components/power-panel";
 import { errorMessage } from "@/lib/tauri";
+
+const TerminalWorkspace = lazy(() =>
+  import("@/components/terminal-workspace").then((m) => ({
+    default: m.TerminalWorkspace,
+  })),
+);
 
 interface Grants {
   metrics: boolean;
   terminal: boolean;
   power: boolean;
   services: boolean;
+  processes: boolean;
+  terminateProcesses: boolean;
 }
 const none: Grants = {
   metrics: false,
   terminal: false,
   power: false,
   services: false,
+  processes: false,
+  terminateProcesses: false,
 };
 const grantLabels = [
   ["metrics", "System metrics"],
   ["terminal", "Shell access"],
   ["power", "Power actions"],
   ["services", "Linux services and containers"],
+  ["processes", "Process list"],
+  ["terminateProcesses", "Process termination"],
 ] as const;
 
 export function HostPermissions() {
@@ -137,7 +149,6 @@ export function HostPermissions() {
   );
 }
 
-type Power = "shutdown" | "restart" | "sleep";
 type Engine = "docker" | "systemd";
 type ServiceAction = "list" | "start" | "stop" | "restart";
 type Response =
@@ -148,63 +159,21 @@ type Response =
 export function ManagementPanel({
   peer,
   endpoint,
+  os,
 }: {
   peer?: string;
   endpoint: string;
+  os?: string;
 }) {
-  const [terminal, setTerminal] = useState(false);
-  const [line, setLine] = useState("");
   const [output, setOutput] = useState("");
   const [message, setMessage] = useState("");
-  const [power, setPower] = useState<Power>();
   const [engine, setEngine] = useState<Engine>("systemd");
   const [service, setService] = useState("");
   const [pendingService, setPendingService] =
     useState<Exclude<ServiceAction, "list">>();
   const [mac, setMac] = useState("");
   const [wakeAddress, setWakeAddress] = useState("");
-  const opened = useRef(false);
-  const mounted = useRef(false);
   const ready = Boolean(peer && endpoint.trim());
-
-  useEffect(() => {
-    mounted.current = true;
-    let disposed = false;
-    const stops: (() => void)[] = [];
-    for (const [event, handler] of [
-      [
-        "terminal-output",
-        (data: string) => setOutput((old) => (old + data).slice(-32768)),
-      ],
-      [
-        "terminal-ended",
-        (data: string) => {
-          opened.current = false;
-          setTerminal(false);
-          setMessage(data);
-        },
-      ],
-    ] as const) {
-      listen<string>(event, (e) => handler(e.payload)).then(
-        (stop) => {
-          if (disposed) stop();
-          else stops.push(stop);
-        },
-        (e) => {
-          if (!disposed) setMessage(errorMessage(e));
-        },
-      );
-    }
-    return () => {
-      mounted.current = false;
-      disposed = true;
-      stops.forEach((stop) => stop());
-      if (opened.current) {
-        opened.current = false;
-        void invoke("terminal_stop");
-      }
-    };
-  }, []);
 
   async function request(request: unknown) {
     if (!peer || !endpoint.trim()) return;
@@ -224,40 +193,6 @@ export function ManagementPanel({
       setMessage(errorMessage(e));
     }
   }
-  async function startTerminal() {
-    if (!peer) return;
-    setMessage("");
-    try {
-      await invoke("terminal_start", { peer, endpoint: endpoint.trim() });
-      opened.current = true;
-      if (!mounted.current) {
-        await invoke("terminal_stop");
-        return;
-      }
-      setOutput("");
-      setTerminal(true);
-    } catch (e) {
-      setMessage(errorMessage(e));
-    }
-  }
-  async function sendLine(e: FormEvent) {
-    e.preventDefault();
-    if (!line.trim()) return;
-    try {
-      await invoke("terminal_send", { data: line + "\n" });
-      setOutput((old) => (old + "\n> " + line + "\n").slice(-32768));
-      setLine("");
-    } catch (error) {
-      setMessage(errorMessage(error));
-    }
-  }
-  async function stopTerminal() {
-    try {
-      await invoke("terminal_stop");
-    } catch (e) {
-      setMessage(errorMessage(e));
-    }
-  }
   return (
     <>
       <Card>
@@ -273,46 +208,6 @@ export function ManagementPanel({
             <p className="text-sm text-muted-foreground">
               Select a remote host to enable management.
             </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={!ready || terminal}
-              onClick={() => void startTerminal()}
-            >
-              Open terminal
-            </Button>
-            {terminal && (
-              <Button variant="outline" onClick={() => void stopTerminal()}>
-                Close terminal
-              </Button>
-            )}
-            {(["shutdown", "restart", "sleep"] as const).map((a) => (
-              <Button
-                key={a}
-                variant="outline"
-                disabled={!ready || terminal}
-                onClick={() => setPower(a)}
-              >
-                {a[0]!.toUpperCase() + a.slice(1)}
-              </Button>
-            ))}
-          </div>
-          {power && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
-              <span>Confirm {power} on the selected host?</span>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  void request({ power: { action: power } });
-                  setPower(undefined);
-                }}
-              >
-                Confirm
-              </Button>
-              <Button variant="outline" onClick={() => setPower(undefined)}>
-                Cancel
-              </Button>
-            </div>
           )}
           <div className="space-y-2 border-t pt-4">
             <p className="text-sm font-medium">Linux services and containers</p>
@@ -334,7 +229,7 @@ export function ManagementPanel({
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                disabled={!ready || terminal}
+                disabled={!ready}
                 onClick={() =>
                   void request({
                     services: { engine, action: "list", name: null },
@@ -347,7 +242,7 @@ export function ManagementPanel({
                 <Button
                   key={action}
                   variant="outline"
-                  disabled={!ready || !service.trim() || terminal}
+                  disabled={!ready || !service.trim()}
                   onClick={() => setPendingService(action)}
                 >
                   {action[0]!.toUpperCase() + action.slice(1)}
@@ -380,30 +275,32 @@ export function ManagementPanel({
               </div>
             )}
           </div>
-          {(terminal || output) && (
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted p-3 font-mono text-xs">
-              {output || "Terminal connected"}
-            </pre>
-          )}
-          {terminal && (
-            <form className="flex gap-2" onSubmit={(e) => void sendLine(e)}>
-              <Input
-                aria-label="Shell command"
-                placeholder="Enter a shell command"
-                maxLength={4000}
-                value={line}
-                onChange={(e) => setLine(e.target.value)}
+          {ready && peer && (
+            <Suspense
+              fallback={
+                <p className="text-sm text-muted-foreground">
+                  Loading terminal…
+                </p>
+              }
+            >
+              <TerminalWorkspace
+                peer={peer}
+                endpoint={endpoint.trim()}
+                os={os}
               />
-              <Button type="submit" disabled={!line.trim()}>
-                Send
-              </Button>
-            </form>
+            </Suspense>
+          )}
+          {output && (
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted p-3 font-mono text-xs">
+              {output}
+            </pre>
           )}
           <p role="status" className="text-sm text-muted-foreground">
             {message}
           </p>
         </CardContent>
       </Card>
+      {ready && peer && <PowerPanel peer={peer} endpoint={endpoint.trim()} />}
       <Card>
         <CardHeader>
           <CardTitle>Wake-on-LAN</CardTitle>

@@ -43,7 +43,7 @@ it being `ready` or explicitly approved.
 - [done] .gitignore
 - [done] Launch verification (`npm run tauri dev`)
 
-## Task 008 — Device discovery and persistent pairing
+## Earlier Task 008 — Device discovery and persistent pairing
 
 - [done] Integrate the mDNS and direct-address controller with the Devices
   page and a foreground pairing service.
@@ -56,6 +56,17 @@ it being `ready` or explicitly approved.
   and advertise only the bound interface for a specific listener address.
 - [ ] Validate discovery and desktop input across physical Windows and Linux
       machines on a reachable network. Obtain approval before firewall changes.
+
+## Task 008 — Remote system management
+
+- [done] Cached system telemetry, adjustable sampling and bounded charts.
+- [done] Remote process listing, filtering, sorting and identity-bound termination.
+- [done] Native interactive terminals with resizing, shell selection, tabs and
+  host-local permission revocation.
+- [done] Typed power actions, capability queries and cancellable host-local
+  schedules. Actual power transitions require authorized hardware testing.
+- [blocked] Validate GPU counters on physical supported hardware and actual
+  power transitions. No physical power actions have been authorized.
 
 ## M1 — Discovery & pairing
 
@@ -109,7 +120,7 @@ in explicitly authorized desktop sessions.
 - [done] App icons and branding pass.
 - [done] Windows NSIS and Ubuntu desktop and foreground agent packages.
 - [done] Performance and memory pass, error review and bounded reconnect.
-- [done] macOS support evaluation in docs/PLATFORMS.md.
+- [done] Windows and Linux desktop scope recorded in docs/PLATFORMS.md.
 - [ ] Validate recovery, shortcuts and native dragging on physical hardware.
 - [ ] Launch the installed Ubuntu desktop with its WebKitGTK runtime.
       The private package smoke test is available, but the test server lacks an

@@ -5,7 +5,7 @@ use relay_identity::{DataRole, default_data_dir};
 use relay_pairing::TrustStore;
 use relay_protocol::{
     Message,
-    management::{Grants, Metrics, Request, Response},
+    management::{Grants, Metrics, MonitorSnapshot, Request, Response},
 };
 use std::{
     collections::BTreeMap,
@@ -30,6 +30,18 @@ fn address(value: &str) -> Result<SocketAddr> {
 pub async fn local_metrics() -> Result<Metrics> {
     tokio::task::spawn_blocking(management::metrics)
         .await
+        .map_err(error)
+}
+
+/// Sample the local system using the shared, bounded monitoring cache.
+#[tauri::command]
+pub async fn local_monitor(
+    state: tauri::State<'_, relay_agent::monitoring::Monitor>,
+) -> Result<MonitorSnapshot> {
+    let monitor = state.inner().clone();
+    tokio::task::spawn_blocking(move || monitor.sample())
+        .await
+        .map_err(error)?
         .map_err(error)
 }
 
@@ -77,29 +89,50 @@ pub async fn wake_device(mac: String, endpoint: String) -> Result<()> {
 
 enum TerminalCommand {
     Input(String),
+    Resize { rows: u16, cols: u16 },
     Stop,
-}
-struct Running {
-    id: u64,
-    sender: mpsc::Sender<TerminalCommand>,
 }
 #[derive(Default)]
 pub struct TerminalState {
-    running: Mutex<Option<Running>>,
+    running: Mutex<BTreeMap<u64, mpsc::Sender<TerminalCommand>>>,
     next: AtomicU64,
 }
 
-/// Open a shell only after the remote host confirms its local terminal grant.
+#[derive(Clone, serde::Serialize)]
+struct TerminalOutput {
+    id: u64,
+    data: Vec<u8>,
+}
+#[derive(Clone, serde::Serialize)]
+struct TerminalEnded {
+    id: u64,
+    message: String,
+}
+
+fn dimensions(rows: u16, cols: u16) -> Result<()> {
+    if !(1..=300).contains(&rows) || !(1..=500).contains(&cols) {
+        return Err(error(
+            "Terminal dimensions must be 1–300 rows and 1–500 columns",
+        ));
+    }
+    Ok(())
+}
+
+/// Open a host-authorized native terminal. Each tab has an independent session.
 #[tauri::command]
 pub async fn terminal_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, TerminalState>,
     peer: String,
     endpoint: String,
-) -> Result<()> {
+    shell: relay_protocol::management::TerminalShell,
+    rows: u16,
+    cols: u16,
+) -> Result<u64> {
+    dimensions(rows, cols)?;
     let mut running = state.running.lock().await;
-    if running.is_some() {
-        return Err(error("A terminal is already open"));
+    if running.len() >= 8 {
+        return Err(error("At most eight terminals may be open"));
     }
     let ManagementConnection {
         endpoint: transport,
@@ -117,7 +150,7 @@ pub async fn terminal_start(
     .map_err(error)?;
     session
         .send(&Message::ManagementRequest {
-            request: Request::Terminal,
+            request: Request::InteractiveTerminal { shell, rows, cols },
         })
         .await
         .map_err(error)?;
@@ -137,7 +170,7 @@ pub async fn terminal_start(
     let (connection, mut tx, mut rx) = session.into_streams();
     let (sender, mut commands) = mpsc::channel::<TerminalCommand>(32);
     let id = state.next.fetch_add(1, Ordering::Relaxed);
-    *running = Some(Running { id, sender });
+    running.insert(id, sender);
     drop(running);
     tauri::async_runtime::spawn(async move {
         let _transport = transport;
@@ -147,8 +180,9 @@ pub async fn terminal_start(
                     .await
                     .map_err(error)?
                 {
-                    Message::TerminalOutput { data } if data.len() <= 4096 => {
-                        app.emit("terminal-output", data).map_err(error)?;
+                    Message::TerminalOutputBytes { data } if data.len() <= 4096 => {
+                        app.emit("terminal-output", TerminalOutput { id, data })
+                            .map_err(error)?;
                     }
                     _ => return Err(error("Unexpected terminal output")),
                 }
@@ -156,67 +190,72 @@ pub async fn terminal_start(
         };
         let write = async {
             while let Some(command) = commands.recv().await {
-                let message = match command {
-                    TerminalCommand::Input(data) => Message::TerminalInput { data },
-                    TerminalCommand::Stop => {
-                        relay_transport::connection::send_message(&mut tx, &Message::TerminalClose)
-                            .await
-                            .map_err(error)?;
-                        return Ok(());
+                let (message, stop) = match command {
+                    TerminalCommand::Input(data) => (Message::TerminalInput { data }, false),
+                    TerminalCommand::Resize { rows, cols } => {
+                        (Message::TerminalResize { rows, cols }, false)
                     }
+                    TerminalCommand::Stop => (Message::TerminalClose, true),
                 };
                 relay_transport::connection::send_message(&mut tx, &message)
                     .await
                     .map_err(error)?;
+                if stop {
+                    break;
+                }
             }
             Ok::<(), AppError>(())
         };
         let result: Result<()> = tokio::select! { r = read => r, r = write => r };
         connection.close(0u32.into(), b"Terminal closed");
         let state = app.state::<TerminalState>();
-        let mut running = state.running.lock().await;
-        if running.as_ref().is_some_and(|r| r.id == id) {
-            *running = None;
-        }
-        let detail = result
+        state.running.lock().await.remove(&id);
+        let message = result
             .err()
             .map(|e| e.to_string())
             .unwrap_or_else(|| "Terminal closed".into());
-        if let Err(e) = app.emit("terminal-ended", detail) {
+        if let Err(e) = app.emit("terminal-ended", TerminalEnded { id, message }) {
             tracing::warn!(%e, "Could not report terminal closure");
         }
     });
-    Ok(())
+    Ok(id)
+}
+
+async fn terminal_command(state: &TerminalState, id: u64, command: TerminalCommand) -> Result<()> {
+    let sender = state
+        .running
+        .lock()
+        .await
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| error("Terminal is no longer open"))?;
+    sender.send(command).await.map_err(error)
 }
 
 #[tauri::command]
-pub async fn terminal_send(state: tauri::State<'_, TerminalState>, data: String) -> Result<()> {
-    if data.is_empty() || data.len() > 4096 || data.contains('\0') {
+pub async fn terminal_send(
+    state: tauri::State<'_, TerminalState>,
+    id: u64,
+    data: String,
+) -> Result<()> {
+    if data.is_empty() || data.len() > 4096 {
         return Err(error("Invalid terminal input"));
     }
-    let sender = state
-        .running
-        .lock()
-        .await
-        .as_ref()
-        .map(|r| r.sender.clone())
-        .ok_or_else(|| error("No terminal is open"))?;
-    sender
-        .send(TerminalCommand::Input(data))
-        .await
-        .map_err(error)
+    terminal_command(&state, id, TerminalCommand::Input(data)).await
 }
 
 #[tauri::command]
-pub async fn terminal_stop(state: tauri::State<'_, TerminalState>) -> Result<()> {
-    let sender = state
-        .running
-        .lock()
-        .await
-        .as_ref()
-        .map(|r| r.sender.clone());
-    if let Some(sender) = sender {
-        sender.send(TerminalCommand::Stop).await.map_err(error)?;
-    }
-    Ok(())
+pub async fn terminal_resize(
+    state: tauri::State<'_, TerminalState>,
+    id: u64,
+    rows: u16,
+    cols: u16,
+) -> Result<()> {
+    dimensions(rows, cols)?;
+    terminal_command(&state, id, TerminalCommand::Resize { rows, cols }).await
+}
+
+#[tauri::command]
+pub async fn terminal_stop(state: tauri::State<'_, TerminalState>, id: u64) -> Result<()> {
+    terminal_command(&state, id, TerminalCommand::Stop).await
 }

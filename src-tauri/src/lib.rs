@@ -14,6 +14,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
+        .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
             commands::devices::setup(app)?;
             commands::shortcuts::setup(app);
@@ -35,12 +36,14 @@ pub fn run() {
             commands::shortcuts::shortcuts_get,
             commands::shortcuts::shortcuts_set,
             commands::management::local_metrics,
+            commands::management::local_monitor,
             commands::management::management_request,
             commands::management::management_grants,
             commands::management::management_set_grants,
             commands::management::wake_device,
             commands::management::terminal_start,
             commands::management::terminal_send,
+            commands::management::terminal_resize,
             commands::management::terminal_stop,
             commands::native::native_report,
             commands::devices::devices_list,

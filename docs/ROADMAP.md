@@ -96,12 +96,12 @@ user approval where required.
 
 - Configurable global shortcuts (real registration)
 - Final icons/branding
-- Windows installer and Ubuntu packaging, plus macOS support evaluation
+- Windows installer and Ubuntu packaging
 - Performance, memory and error-handling review
 
 **Acceptance:** installed builds package successfully, settings persist and
-interrupted sessions recover with bounded retries. Automatic startup remains
-outside the current scope. See docs/PLATFORMS.md for macOS requirements.
+interrupted sessions recover with bounded retries. The current roadmap covers
+optional automatic startup. Desktop support is limited to Windows and Linux.
 
 **Dependencies:** all previous.
 

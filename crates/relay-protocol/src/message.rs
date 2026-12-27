@@ -148,6 +148,10 @@ pub enum Message {
     TerminalOutput { data: String },
     /// End a remote shell.
     TerminalClose,
+    /// Resize an interactive terminal in character cells.
+    TerminalResize { rows: u16, cols: u16 },
+    /// Raw terminal bytes preserve UTF-8 boundaries and ANSI sequences.
+    TerminalOutputBytes { data: Vec<u8> },
 }
 
 impl Message {
@@ -173,6 +177,8 @@ impl Message {
             Self::TerminalInput { .. } => "terminal_input",
             Self::TerminalOutput { .. } => "terminal_output",
             Self::TerminalClose => "terminal_close",
+            Self::TerminalResize { .. } => "terminal_resize",
+            Self::TerminalOutputBytes { .. } => "terminal_output_bytes",
         }
     }
 

@@ -36,17 +36,27 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (command === "libraries_list") return Promise.resolve([]);
     if (command === "management_grants") return Promise.resolve({});
     if (command === "wake_device") return Promise.resolve();
-    if (command === "local_metrics")
+    if (command === "local_monitor")
       return Promise.resolve({
-        cpuPercent: 12,
-        memoryTotal: 1024,
-        memoryUsed: 512,
-        swapTotal: 0,
-        swapUsed: 0,
-        uptimeSeconds: 3600,
+        metrics: {
+          cpuPercent: 12,
+          memoryTotal: 1024,
+          memoryUsed: 512,
+          swapTotal: 0,
+          swapUsed: 0,
+          uptimeSeconds: 3600,
+          disks: [],
+          networks: [],
+          temperatures: [],
+        },
+        cpuModel: null,
+        cpuFrequencyMhz: null,
+        logicalCores: 4,
+        physicalCores: null,
+        operatingSystem: null,
         disks: [],
-        networks: [],
-        temperatures: [],
+        gpus: [],
+        batteries: [],
       });
     if (command === "management_request")
       return Promise.resolve({
@@ -150,7 +160,7 @@ describe("Relay application shell", () => {
     expect(invoke).toHaveBeenCalledWith("management_request", {
       peer: "b".repeat(64),
       endpoint: "127.0.0.1:51820",
-      request: "metrics",
+      request: "monitor",
     });
   });
 

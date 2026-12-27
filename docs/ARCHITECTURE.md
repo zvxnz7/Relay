@@ -82,18 +82,33 @@ receiver's 1 GiB and 64-file session limits.
 
 ## Management
 
-The authenticated agent endpoint handles system metrics, a bounded
-line-oriented shell and typed power and Linux service requests. Each
-controller needs independent host-local grants. Shells run with the
-agent account's privileges and have no PTY. Wake-on-LAN is sent locally
-to a user-configured address. Relay does not elevate privileges.
+The authenticated agent endpoint handles system metrics, process inspection,
+interactive terminals and typed power and Linux service requests. Each
+controller needs independent host-local grants. The monitor caches samples for
+one second and reports CPU, memory, disks, networks and available sensors.
+NVIDIA telemetry uses NVML and Linux AMD and Intel telemetry uses available
+sysfs counters. Unsupported measurements remain unavailable. The UI keeps
+60 samples for its charts and supports adjustable polling intervals.
+
+Interactive terminals use native ConPTY or Unix PTYs through portable-pty.
+Each tab has its own authenticated connection, bounded input and output,
+terminal size and authorization checks. PowerShell, Command Prompt and Bash
+are selected from a fixed host-supported list. The legacy line-oriented
+request remains available for older controllers. Process termination checks
+a creation token against a Windows process handle or Linux pidfd.
+
+Power requests support locking and hibernation where the OS permits them.
+Scheduled operations live in the foreground agent, are bounded, can be
+cancelled by their owner and recheck trust and power permission at execution.
+Schedules are lost when the agent stops. Wake-on-LAN is sent locally to a
+user-configured address. Relay does not elevate privileges.
 
 ## Distribution
 
 The Windows NSIS installer and Ubuntu desktop Debian package are built
 with Tauri. A separate script packages the foreground Linux agent with
 its runtime dependencies. Neither package installs a background service
-or changes firewall rules. Platform limitations and macOS evaluation
+or changes firewall rules. Platform limitations and scope
 are recorded in [PLATFORMS.md](PLATFORMS.md).
 
 ## Quality checks
