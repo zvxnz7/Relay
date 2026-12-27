@@ -56,6 +56,23 @@ Physical drag-and-drop still requires interactive validation. The feature adds
 desktop dependencies only when enabled. A future host can map drops to
 `DropOffer` and request local approval before starting a transfer.
 
+The standalone panel host demonstrates native drops between a local panel and
+two simulated remote panels. It accepts only synthetic files in its temporary
+directories. Start it with explicit activation.
+
+```sh
+cargo run --locked -p relay-files --features native-drag-demo --example native-panels -- --confirm-drag
+```
+
+`AcceptedDrop::accept` checks the authenticated source, destination device and
+share, per-device write grant, and local approval before constructing the
+receiver. A real host must authenticate the peer, obtain the local decision,
+and send chunks over its existing transport. `bridge` is an in-process helper
+for demonstrations and tests. The main Tauri application is unchanged.
+
+On Linux, `sh scripts/test-native-panels-x11.sh` exercises a native drag on a
+private Xvfb display. It requires Xvfb, xauth, xdotool, OpenSSL and Python 3.
+
 ## Rust usage
 
 ```rust

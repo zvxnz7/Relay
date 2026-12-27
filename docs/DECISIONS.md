@@ -335,3 +335,14 @@ native adapter and stop the notification worker when its session ends.
 Selection events also avoid reading clipboard contents just to detect changes.
 The wlr path is tested with a private headless Sway compositor. The ext-only
 path still needs validation on a supporting compositor.
+
+## D026 — Approve panel drops at the receiving endpoint
+
+**Status** — Accepted for Task 007 (2026-12-27)
+
+**Decision** — Resolve native drops into a `DropOffer` and require local
+approval and a matching authenticated source, destination and writable share
+before creating the transfer receiver. Keep the native panel host standalone.
+
+**Rationale** — The same receiver can serve local copies and future transport
+adapters without granting access based on a remote UI request alone.

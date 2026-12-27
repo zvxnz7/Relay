@@ -179,3 +179,35 @@ pub(crate) fn start(events: SyncSender<()>) -> Result<(UnixStream, JoinHandle<()
     });
     Ok((stop, worker))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated ext-only Wayland compositor"]
+    fn ext_only_registry() {
+        assert_eq!(
+            std::env::var("RELAY_PRIVATE_CLIPBOARD_TEST").as_deref(),
+            Ok("1")
+        );
+        assert!(std::env::var_os("WAYLAND_DISPLAY").is_some());
+        assert!(std::env::var_os("DISPLAY").is_none());
+        let connection = Connection::connect_to_env().unwrap();
+        let mut queue = connection.new_event_queue();
+        let handle = queue.handle();
+        let _registry = connection.display().get_registry(&handle, ());
+        let (events, _) = std::sync::mpsc::sync_channel(1);
+        let mut state = State {
+            seat: None,
+            ext: None,
+            wlr: None,
+            events,
+            finished: false,
+        };
+        queue.roundtrip(&mut state).unwrap();
+        assert!(state.seat.is_some(), "no seat advertised");
+        assert!(state.ext.is_some(), "ext data control not advertised");
+        assert!(state.wlr.is_none(), "wlr data control is also advertised");
+    }
+}

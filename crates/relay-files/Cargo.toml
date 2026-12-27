@@ -28,7 +28,7 @@ rustix = { version = "1", features = ["fs"] }
 gtk = { version = "0.19", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Wdk_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
 tao = { version = "0.38", optional = true }
 
 [target.'cfg(windows)'.dev-dependencies]
@@ -42,4 +42,9 @@ path = "src/bin/demo.rs"
 [[example]]
 name = "native-drag"
 path = "examples/native_drag.rs"
+required-features = ["native-drag-demo"]
+
+[[example]]
+name = "native-panels"
+path = "examples/native_panels.rs"
 required-features = ["native-drag-demo"]

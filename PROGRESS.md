@@ -302,3 +302,15 @@ transport (see docs/ROADMAP.md M1).
 - Added an opt-in standalone native drag-out example with a temporary synthetic
   file. The Windows example compiles and passes Clippy. Interactive dragging
   remains unverified.
+
+### Task 007 native panel follow-up
+
+- Added endpoint-side approval and identity checks for panel drops and a
+  standalone native host with local and simulated remote panels. Transfers use
+  the existing scoped, verified receiver. No networking or Tauri UI changed.
+- Windows and Linux native examples compiled and passed Clippy. Linux native
+  linking and a private Xvfb drag, confirmation and verified copy passed. The
+  new drop authorization and cancellation tests passed on Windows and Linux.
+- Physical desktop clipboard and drag validation remains unverified under the
+  isolated-display testing restriction. A private KWin test is provided for
+  ext-only Wayland data control.

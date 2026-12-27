@@ -51,7 +51,7 @@ fn run(file: PathBuf) -> Result<(), Box<dyn Error>> {
         window.add(&button);
         window.show_all();
     });
-    app.run();
+    app.run_with_args(&["relay-native-drag"]);
     Ok(())
 }
 

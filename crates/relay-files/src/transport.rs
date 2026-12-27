@@ -49,13 +49,13 @@ pub struct LocalApproval {
 }
 /// A frontend can use this for local/remote panels and cross-device drops.
 /// A drop is a request for user approval, and never starts a transfer by itself.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DropTarget {
     pub device: String,
     pub share: Uuid,
     pub directory: RelPath,
 }
-#[derive(Clone)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DropOffer {
     pub manifest: Manifest,
     pub target: DropTarget,

@@ -152,6 +152,10 @@ impl AuthorizedShare {
     pub fn id(&self) -> Uuid {
         self.share.info.id
     }
+    /// Identity whose current grants are checked for every operation.
+    pub fn principal(&self) -> &str {
+        &self.device
+    }
     /// Watch the share root for invalidation. Events contain no filenames.
     pub fn watch(&self) -> Result<ShareWatch> {
         use notify::Watcher;

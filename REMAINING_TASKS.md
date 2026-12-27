@@ -469,7 +469,8 @@ Begin implementation immediately.
 - [ ] Validate clipboard and native drag-and-drop on physical desktops.
 - [ ] Validate the ext-only Wayland data-control path on a supporting compositor.
 - [x] Add an opt-in standalone native drag-out host example.
-- [ ] Integrate drop targets for remote panels into a future host window.
+- [x] Integrate drop targets for remote panels into a standalone native host
+      with simulated devices and explicit approval. The main app remains unchanged.
 
 The unified project retains the earlier media worktree history. See
 `PROGRESS.md`, `TASKS.md` and the crate READMEs for results and limitations.

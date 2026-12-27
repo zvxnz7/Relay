@@ -100,3 +100,21 @@ The earlier unified history contains `f926294` for the file engine, `e4d629c`
 for the clipboard engine and `6aea095` for their documentation. This validation
 adds `36cb35d` for native monitoring and the drag example, followed by
 `c136432` for sparse-file testing and the recovery demo.
+
+## Standalone native panel integration
+
+The follow-up adds `AcceptedDrop` to bind a locally approved offer to its
+authenticated source, destination device and writable share. It reuses the
+verified transfer receiver. `bridge` connects independently authorized endpoints
+in one process for demonstrations. The standalone `native-panels` host offers
+native drag targets for local and simulated remote panels. It only accepts
+synthetic files in its temporary directories and requests confirmation before
+copying. The main Tauri application and networking remain unchanged.
+
+Windows compilation and Clippy cover the native example. Linux native linking,
+Clippy and the new drop tests passed. A private Xvfb test completed a native
+drag, confirmation and verified copy. Physical desktop behavior remains
+unverified because validation was restricted to isolated displays. The
+`test-clipboard-kwin.sh` script checks that a compositor advertises ext data
+control without wlr before running the native clipboard tests. Its result is
+recorded in PROGRESS.md.
