@@ -1,4 +1,6 @@
+import { CircleStop } from "lucide-react";
 import { useSession } from "@/hooks/use-session";
+import { useLocale } from "@/hooks/use-locale";
 import { Button } from "@/components/ui/button";
 import { NavLink } from "react-router-dom";
 import { cn } from "cn";
@@ -19,32 +21,36 @@ import {
  */
 export function Sidebar() {
   const { active, session, run, busy, error } = useSession();
+  const { t } = useLocale();
   return (
     <aside
-      className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
-      aria-label="Primary"
+      className="flex w-60 max-[760px]:w-14 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
+      aria-label={t("Primary navigation")}
     >
-      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4">
+      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4 max-[760px]:justify-center max-[760px]:px-2">
         <Brand />
-        <span className="text-[13px] font-semibold tracking-tight text-sidebar-accent-foreground">
+        <span className="text-[13px] font-semibold tracking-tight text-sidebar-accent-foreground max-[760px]:sr-only">
           Relay
         </span>
         <Badge
           variant="outline"
-          className="ml-auto border-sidebar-border px-1.5 text-[10px] font-normal text-muted-foreground"
+          className="max-[760px]:sr-only ml-auto border-sidebar-border px-1.5 text-[10px] font-normal text-muted-foreground"
         >
           v{__APP_VERSION__}
         </Badge>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label="Pages">
+      <nav
+        className="flex-1 overflow-y-auto px-2.5 py-3"
+        aria-label={t("Pages")}
+      >
         {NAV_SECTIONS.map((section, sectionIndex) => (
           <div
             key={section.id}
             className={sectionIndex > 0 ? "mt-5" : undefined}
           >
-            <h2 className="px-2.5 pb-1.5 text-[11px] font-semibold text-muted-foreground/75">
-              {section.label}
+            <h2 className="max-[760px]:sr-only px-2.5 pb-1.5 text-[11px] font-semibold text-muted-foreground/75">
+              {t(section.label)}
             </h2>
             <div className="space-y-0.5">
               {section.items.map((item) => {
@@ -53,9 +59,11 @@ export function Sidebar() {
                   <NavLink
                     key={item.path}
                     to={item.path}
+                    title={t(item.label)}
+                    aria-label={t(item.label)}
                     className={({ isActive }) =>
                       cn(
-                        "group relative flex items-center gap-2.5 rounded-md py-1.5 pr-2.5 pl-3 text-[13px] font-medium transition-colors duration-150",
+                        "group relative flex max-[760px]:justify-center max-[760px]:px-2 items-center gap-2.5 rounded-md py-1.5 pr-2.5 pl-3 text-[13px] font-medium transition-colors duration-150",
                         isActive
                           ? "bg-sidebar-accent text-sidebar-accent-foreground"
                           : "text-sidebar-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
@@ -80,7 +88,9 @@ export function Sidebar() {
                               : "text-muted-foreground group-hover:text-sidebar-accent-foreground",
                           )}
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate max-[760px]:sr-only">
+                          {t(item.label)}
+                        </span>
                       </>
                     )}
                   </NavLink>
@@ -100,21 +110,23 @@ export function Sidebar() {
                   <span className="absolute inline-flex size-2 animate-pulse rounded-full bg-warning/60" />
                   <span className="relative inline-flex size-2 rounded-full bg-warning" />
                 </span>
-                {active
-                  ? session?.phase === "connecting"
-                    ? "Connecting…"
-                    : session?.host
-                      ? "Sharing desktop"
-                      : "Viewing desktop"
-                  : error
-                    ? "Session unavailable"
-                    : "Local only"}
+                <span className="max-[760px]:sr-only">
+                  {active
+                    ? session?.phase === "connecting"
+                      ? t("Connecting…")
+                      : session?.host
+                        ? t("Sharing desktop")
+                        : t("Viewing desktop")
+                    : error
+                      ? t("Session unavailable")
+                      : t("Local only")}
+                </span>
               </div>
             </TooltipTrigger>
             <TooltipContent side="top">
               {error ||
                 session?.detail ||
-                "Start a paired session in Remote Desktop."}
+                t("Start a paired session in Remote Desktop.")}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -125,7 +137,11 @@ export function Sidebar() {
             disabled={busy}
             onClick={() => void run("session_stop")}
           >
-            End all sessions
+            <CircleStop
+              className="hidden size-4 max-[760px]:block"
+              aria-hidden
+            />
+            <span className="max-[760px]:sr-only">{t("End all sessions")}</span>
           </Button>
         )}
         <ThemeMenu />

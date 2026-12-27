@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -117,10 +118,15 @@ export function PowerPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Remote power</CardTitle>
+        <CardTitle>
+          <Localized text={"Remote power"} />
+        </CardTitle>
         <CardDescription>
-          Power actions require a host-local grant and operating system
-          permission.
+          <Localized
+            text={
+              "Power actions require a host-local grant and operating system permission."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -129,7 +135,7 @@ export function PowerPanel({
           disabled={busy || !endpoint}
           onClick={() => void load()}
         >
-          Check power support
+          <Localized text={"Check power support"} />
         </Button>
         {capabilities && (
           <>
@@ -174,11 +180,13 @@ export function PowerPanel({
               {capabilities.map((c) => (
                 <p key={c.action}>
                   {c.action} ·{" "}
-                  {c.available === null
-                    ? "Checked on use"
-                    : c.available
-                      ? "Supported"
-                      : "Unavailable"}{" "}
+                  {c.available === null ? (
+                    "Checked on use"
+                  ) : c.available ? (
+                    "Supported"
+                  ) : (
+                    <Localized text={"Unavailable"} />
+                  )}{" "}
                   · {c.detail}
                 </p>
               ))}
@@ -187,17 +195,17 @@ export function PowerPanel({
         )}
         {pending && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
-            Confirm {pending}
+            <Localized text={"Confirm"} /> {pending}
             {scheduled ? ` in ${delay} seconds` : ""} on this host?
             <Button
               variant="destructive"
               disabled={busy}
               onClick={() => void confirm()}
             >
-              Confirm
+              <Localized text={"Confirm"} />
             </Button>
             <Button variant="outline" onClick={() => setPending(undefined)}>
-              Cancel
+              <Localized text={"Cancel"} />
             </Button>
           </div>
         )}
@@ -216,7 +224,7 @@ export function PowerPanel({
                 disabled={busy}
                 onClick={() => void cancel(operation.id)}
               >
-                Cancel
+                <Localized text={"Cancel"} />
               </Button>
             )}
           </div>

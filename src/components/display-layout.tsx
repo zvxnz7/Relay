@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { Monitor } from "lucide-react";
 import type { MonitorOption } from "@/hooks/use-session";
 import { displayBounds } from "@/lib/display-layout";
@@ -18,7 +19,9 @@ export function DisplayLayout({
   const bounds = displayBounds(displays);
   if (!bounds)
     return (
-      <p className="text-sm text-muted-foreground">No displays detected.</p>
+      <p className="text-sm text-muted-foreground">
+        <Localized text={"No displays detected."} />
+      </p>
     );
   return (
     <div className="flex min-h-44 items-center justify-center rounded-lg border bg-muted/40 p-4">
@@ -53,7 +56,9 @@ export function DisplayLayout({
             <Monitor className="size-4" aria-hidden />
             <span className="font-semibold">{index + 1}</span>
             {assigned.includes(display.id) && (
-              <span className="text-[10px]">Assigned</span>
+              <span className="text-[10px]">
+                <Localized text={"Assigned"} />
+              </span>
             )}
           </button>
         ))}

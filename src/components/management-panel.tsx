@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Link } from "react-router-dom";
@@ -77,10 +78,15 @@ export function HostPermissions() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Permissions on this computer</CardTitle>
+        <CardTitle>
+          <Localized text={"Permissions on this computer"} />
+        </CardTitle>
         <CardDescription>
-          Grant individual capabilities to a paired controller. Shell access
-          runs with this account's privileges.
+          <Localized
+            text={
+              "Grant individual capabilities to a paired controller. Shell access runs with this account's privileges."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -134,7 +140,7 @@ export function HostPermissions() {
                     })()
                   }
                 >
-                  Save permissions
+                  <Localized text={"Save permissions"} />
                 </Button>
               </>
             )}
@@ -143,7 +149,7 @@ export function HostPermissions() {
           <p className="text-sm text-muted-foreground">
             Pair an incoming controller in{" "}
             <Link className="underline" to="/devices">
-              Devices
+              <Localized text={"Devices"} />
             </Link>{" "}
             to configure permissions.
           </p>
@@ -174,16 +180,21 @@ export function ManagementPanel({
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Remote management</CardTitle>
+          <CardTitle>
+            <Localized text={"Remote management"} />
+          </CardTitle>
           <CardDescription>
-            Choose a paired host above. The host must grant each operation
-            locally. Shell access runs as the host account.
+            <Localized
+              text={
+                "Choose a paired host above. The host must grant each operation locally. Shell access runs as the host account."
+              }
+            />
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {!ready && (
             <p className="text-sm text-muted-foreground">
-              Select a remote host to enable management.
+              <Localized text={"Select a remote host to enable management."} />
             </p>
           )}
           {ready && peer && (
@@ -197,7 +208,7 @@ export function ManagementPanel({
             <Suspense
               fallback={
                 <p className="text-sm text-muted-foreground">
-                  Loading terminal…
+                  <Localized text={"Loading terminal…"} />
                 </p>
               }
             >
@@ -216,7 +227,9 @@ export function ManagementPanel({
       {ready && peer && <PowerPanel peer={peer} endpoint={endpoint.trim()} />}
       <Card>
         <CardHeader>
-          <CardTitle>Wake-on-LAN</CardTitle>
+          <CardTitle>
+            <Localized text={"Wake-on-LAN"} />
+          </CardTitle>
           <CardDescription>
             Send a local magic packet to a device's network address.
           </CardDescription>
@@ -250,7 +263,7 @@ export function ManagementPanel({
               })()
             }
           >
-            Send wake packet
+            <Localized text={"Send wake packet"} />
           </Button>
         </CardContent>
       </Card>

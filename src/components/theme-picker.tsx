@@ -2,6 +2,7 @@ import { RadioGroup } from "radix-ui";
 import { useTheme } from "next-themes";
 import { cn } from "cn";
 import { THEME_OPTIONS } from "@/lib/theme";
+import { useLocale } from "@/hooks/use-locale";
 
 /**
  * Segmented theme control used on the Settings page.
@@ -9,13 +10,14 @@ import { THEME_OPTIONS } from "@/lib/theme";
  */
 export function ThemePicker() {
   const { theme, setTheme } = useTheme();
+  const { t } = useLocale();
 
   return (
     <RadioGroup.Root
       value={theme}
       onValueChange={setTheme}
       orientation="horizontal"
-      aria-label="Theme"
+      aria-label={t("Theme")}
       className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
     >
       {THEME_OPTIONS.map((option) => {
@@ -32,7 +34,7 @@ export function ThemePicker() {
             )}
           >
             <option.icon className="size-3.5" aria-hidden />
-            {option.label}
+            {t(option.label)}
           </RadioGroup.Item>
         );
       })}

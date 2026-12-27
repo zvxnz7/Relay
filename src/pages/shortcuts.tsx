@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, Keyboard } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -87,7 +88,7 @@ export function ShortcutsPage() {
           <CardContent className="space-y-4 py-4">
             <div className="flex items-center gap-2 font-medium">
               <ArrowLeftRight className="size-4 text-primary" aria-hidden />
-              Monitor switching
+              <Localized text={"Monitor switching"} />
             </div>
             {(["next", "previous"] as const).map((direction) => (
               <label
@@ -132,17 +133,21 @@ export function ShortcutsPage() {
                 disabled={!status?.supported || saving}
                 onClick={() => setBindings(DEFAULTS)}
               >
-                Restore defaults
+                <Localized text={"Restore defaults"} />
               </Button>
             </div>
             {status?.registered && (
               <p className="text-xs text-muted-foreground">
-                Shortcuts are registered.
+                <Localized text={"Shortcuts are registered."} />
               </p>
             )}
             {status && !status.supported && (
               <p className="text-xs text-muted-foreground">
-                Monitor input switching currently requires a Windows controller.
+                <Localized
+                  text={
+                    "Monitor input switching currently requires a Windows controller."
+                  }
+                />
               </p>
             )}
             {(error || status?.error) && (
@@ -152,7 +157,11 @@ export function ShortcutsPage() {
             )}
             {!isTauri() && (
               <p className="text-xs text-muted-foreground">
-                Shortcut registration requires the desktop application.
+                <Localized
+                  text={
+                    "Shortcut registration requires the desktop application."
+                  }
+                />
               </p>
             )}
           </CardContent>

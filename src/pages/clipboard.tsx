@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { Clipboard } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,7 +23,9 @@ export function ClipboardPage() {
         }
         action={
           <Button asChild>
-            <Link to="/remote-desktop">Remote Desktop</Link>
+            <Link to="/remote-desktop">
+              <Localized text={"Remote Desktop"} />
+            </Link>
           </Button>
         }
       />

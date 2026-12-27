@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useNavigate } from "react-router-dom";
@@ -80,10 +81,15 @@ export function SavedConnections() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Saved connections</CardTitle>
+        <CardTitle>
+          <Localized text={"Saved connections"} />
+        </CardTitle>
         <CardDescription>
-          Reconnect with the permissions you selected earlier. Remembered
-          sharing starts when Relay runs on this computer.
+          <Localized
+            text={
+              "Reconnect with the permissions you selected earlier. Remembered sharing starts when Relay runs on this computer."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -101,7 +107,11 @@ export function SavedConnections() {
               <p className="text-sm font-medium">
                 {connection.name ?? `${connection.peer.slice(0, 12)}…`}
                 {" · "}
-                {connection.host ? "Remembered sharing" : "Previous connection"}
+                {connection.host ? (
+                  <Localized text={"Remembered sharing"} />
+                ) : (
+                  <Localized text={"Previous connection"} />
+                )}
               </p>
               <p className="break-all text-xs text-muted-foreground">
                 {connection.address} · {connection.display}
@@ -114,7 +124,7 @@ export function SavedConnections() {
                   disabled={busy}
                   onClick={() => void act(connection, false)}
                 >
-                  Reconnect
+                  <Localized text={"Reconnect"} />
                 </Button>
               )}
               <Button
@@ -123,7 +133,11 @@ export function SavedConnections() {
                 disabled={busy}
                 onClick={() => void act(connection, true)}
               >
-                {connection.host ? "Revoke access" : "Forget"}
+                {connection.host ? (
+                  <Localized text={"Revoke access"} />
+                ) : (
+                  <Localized text={"Forget"} />
+                )}
               </Button>
             </div>
           </div>
