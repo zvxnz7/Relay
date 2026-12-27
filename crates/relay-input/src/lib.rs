@@ -6,7 +6,9 @@
 compile_error!("relay-input supports Windows and Linux only");
 
 mod event;
+mod gamepad;
 mod geometry;
+pub use gamepad::{GamepadCapture, GamepadOutput, GamepadState};
 mod injection;
 pub mod platform;
 mod routing;

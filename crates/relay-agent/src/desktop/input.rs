@@ -4,7 +4,8 @@ use relay_input::platform::WindowsInjector as Injector;
 #[cfg(target_os = "linux")]
 use relay_input::platform::X11Injector as Injector;
 use relay_input::{
-    InputEvent, ManagedInjection, MonitorLayout, Point, RemoteTarget, RouteAction, Router,
+    GamepadCapture, GamepadState, InputEvent, ManagedInjection, MonitorLayout, Point, RemoteTarget,
+    RouteAction, Router,
     platform::{CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
 };
 use relay_render::{ScaleMode, ViewInputRouter, Viewport, map_routing};
@@ -14,9 +15,15 @@ pub(super) enum Control {
     Pulse,
     Event(InputEvent),
     Release,
+    Gamepad(Option<GamepadState>),
 }
-pub(super) fn authorize(host: bool, enabled: bool, msg: &Control) -> Result<()> {
-    if !matches!(msg, Control::Pulse) && !(host && enabled) {
+pub(super) fn authorize(host: bool, enabled: bool, gamepad: bool, msg: &Control) -> Result<()> {
+    let allowed = match msg {
+        Control::Pulse => true,
+        Control::Event(_) | Control::Release => host && enabled,
+        Control::Gamepad(_) => host && gamepad,
+    };
+    if !allowed {
         return Err("Unauthorized input".into());
     }
     Ok(())
@@ -27,6 +34,7 @@ pub(super) struct Context<'a> {
     pub source: &'a Offer,
     pub req: &'a Request,
     pub enabled: bool,
+    pub gamepad: bool,
     pub ready: tokio::sync::watch::Receiver<bool>,
     pub flow: Option<FlowHandle>,
 }
@@ -38,6 +46,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
         source,
         req,
         enabled,
+        gamepad,
         ready,
         flow,
     } = context;
@@ -52,19 +61,38 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
     } else {
         None
     };
+    let mut gamepad_host = if host && gamepad {
+        Some(super::gamepad::Host::new()?)
+    } else {
+        None
+    };
     let read = async {
         loop {
             let msg: Control = tokio::time::timeout(2 * SECOND, recv(&mut rx, 256))
                 .await
                 .map_err(|_| Interrupted)??;
-            authorize(host, enabled, &msg)?;
-            if let Some(worker) = &inject {
-                match msg {
-                    Control::Pulse => worker.heartbeat()?,
-                    Control::Event(event) => {
+            authorize(host, enabled, gamepad, &msg)?;
+            match msg {
+                Control::Pulse => {
+                    if let Some(worker) = &inject {
+                        worker.heartbeat()?;
+                    }
+                }
+                Control::Event(event) => {
+                    if let Some(worker) = &inject {
                         worker.submit(event)?;
                     }
-                    Control::Release => worker.release_all()?,
+                }
+                Control::Release => {
+                    if let Some(worker) = &inject {
+                        worker.release_all()?;
+                    }
+                }
+                Control::Gamepad(state) => {
+                    gamepad_host
+                        .as_mut()
+                        .ok_or("Unauthorized gamepad")?
+                        .submit(state)?;
                 }
             }
         }
@@ -77,6 +105,10 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
         let mut pulse = Instant::now();
         let mut sequence = 0;
         let mut capture = None;
+        let mut pad = (gamepad && !host).then(GamepadCapture::new);
+        let mut last_pad = None;
+        let mut pad_poll = Instant::now();
+        let mut pad_sent = Instant::now();
         let mut routed = None;
         let bounds = local.bounds;
         let size = relay_media::Size::new(source.width, source.height)?;
@@ -94,6 +126,24 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
             if pulse.elapsed() >= Duration::from_millis(250) {
                 send(&mut tx, &Control::Pulse, 256).await?;
                 pulse = Instant::now();
+            }
+            if *ready.borrow()
+                && pad_poll.elapsed() >= Duration::from_millis(8)
+                && let Some(capture) = &mut pad
+            {
+                pad_poll = Instant::now();
+                let state = capture.poll()?;
+                if state != last_pad
+                    || (state.is_some() && pad_sent.elapsed() >= Duration::from_millis(250))
+                {
+                    tokio::time::timeout(
+                        Duration::from_millis(500),
+                        send(&mut tx, &Control::Gamepad(state), 256),
+                    )
+                    .await??;
+                    last_pad = state;
+                    pad_sent = Instant::now();
+                }
             }
             if let Some(flow) = flow
                 .as_ref()

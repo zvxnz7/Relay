@@ -10,6 +10,7 @@ pub use bandwidth::{BandwidthBudget, VideoProfile};
 mod clipboard_approval;
 mod exchange;
 mod flow;
+mod gamepad;
 mod input;
 #[cfg(test)]
 mod lan_test;
@@ -41,6 +42,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 const SECOND: Duration = Duration::from_secs(1);
 // Version 8 adds decoder capabilities and a codec identifier on video frames.
 const DESKTOP_PROTOCOL_VERSION: u16 = 8;
+// Version 9 adds explicit gamepad consent and control messages.
+const GAMEPAD_PROTOCOL_VERSION: u16 = 9;
 
 /// A lost input lease or stalled video requires releasing input before reconnecting.
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +66,8 @@ pub struct Request {
     pub peer: String,
     pub display: String,
     pub control: bool,
+    #[serde(default)]
+    pub gamepad: bool,
     pub clipboard: bool,
     pub files: bool,
     #[serde(default)]
@@ -87,6 +92,8 @@ pub struct Status {
     pub transfer: String,
     pub fingerprint: String,
     pub control: bool,
+    #[serde(default)]
+    pub gamepad: bool,
     pub clipboard: bool,
     pub files: bool,
     pub clipboard_files: bool,
@@ -278,6 +285,9 @@ impl Desktop {
             .find(|d| d.id.0 == req.display)
             .ok_or("Display disconnected")?
             .clone();
+        if req.gamepad && req.host {
+            relay_input::GamepadOutput::check_available()?;
+        }
         if req.control
             && !req.host
             && !relay_input::platform::capabilities()
@@ -339,6 +349,7 @@ impl Desktop {
                         Err(e) => e.to_string(),
                     };
                     s.control = false;
+                    s.gamepad = false;
                     s.clipboard = false;
                     s.files = false;
                     s.clipboard_files = false;
@@ -396,8 +407,66 @@ struct Offer {
     decode_codecs: u8,
 }
 
+// The nested struct is serialized inline by bincode. Version 8 stays byte-for-byte unchanged.
+#[derive(Serialize, Deserialize)]
+struct GamepadOffer {
+    offer: Offer,
+    gamepad: bool,
+}
+
+fn decode_offer(bytes: &[u8]) -> Result<(Offer, bool)> {
+    use bincode::Options;
+    let base: Offer = bincode::options()
+        .with_limit(4096)
+        .allow_trailing_bytes()
+        .deserialize(bytes)?;
+    match base.version {
+        DESKTOP_PROTOCOL_VERSION => {
+            let offer = bincode::options().with_limit(4096).deserialize(bytes)?;
+            Ok((offer, false))
+        }
+        GAMEPAD_PROTOCOL_VERSION => {
+            let extended: GamepadOffer = bincode::options().with_limit(4096).deserialize(bytes)?;
+            Ok((extended.offer, extended.gamepad))
+        }
+        _ => Err("Incompatible desktop protocol. Update Relay on both computers.".into()),
+    }
+}
+
+async fn send_offer(tx: &mut quinn::SendStream, offer: &Offer, gamepad: bool) -> Result<()> {
+    if offer.version == GAMEPAD_PROTOCOL_VERSION {
+        send(
+            tx,
+            &GamepadOffer {
+                offer: offer.clone(),
+                gamepad,
+            },
+            4096,
+        )
+        .await
+    } else {
+        send(tx, offer, 4096).await
+    }
+}
+
+async fn receive_offer(rx: &mut quinn::RecvStream) -> Result<(Offer, bool)> {
+    let bytes = tokio::time::timeout(5 * SECOND, wire::recv_bytes(rx, 4096))
+        .await?
+        .map_err(|error| {
+            format!(
+                "Invalid or incompatible desktop offer. Update Relay on both computers. {error}"
+            )
+        })?;
+    decode_offer(&bytes)
+}
+
 fn validate_peer_offer(peer: &Offer, host: bool) -> Result<()> {
-    if peer.host == host || peer.version != DESKTOP_PROTOCOL_VERSION {
+    if peer.host == host
+        || !matches!(
+            peer.version,
+            DESKTOP_PROTOCOL_VERSION | GAMEPAD_PROTOCOL_VERSION
+        )
+    {
         return Err("Incompatible desktop protocol. Update Relay on both computers.".into());
     }
     if peer.decode_codecs & 1 == 0 || peer.decode_codecs & !7 != 0 {
@@ -487,6 +556,7 @@ async fn run(
                     s.detail =
                         "Ready for the approved controller · repeat connections enabled".into();
                     s.control = false;
+                    s.gamepad = false;
                     s.clipboard = false;
                     s.clipboard_files = false;
                     s.files = false;
@@ -502,6 +572,7 @@ async fn run(
                     s.phase = "connecting".into();
                     s.detail = "Waiting for the approved controller to reconnect".into();
                     s.control = false;
+                    s.gamepad = false;
                     s.clipboard = false;
                     s.clipboard_files = false;
                     s.files = false;
@@ -539,6 +610,7 @@ async fn run(
             s.phase = "connecting".into();
             s.detail = "Connection interrupted · local input restored · reconnecting".into();
             s.control = false;
+            s.gamepad = false;
             s.clipboard = false;
             s.clipboard_files = false;
             s.files = false;
@@ -636,8 +708,12 @@ async fn run_once(
     } else {
         tokio::task::spawn_blocking(relay_media::decoder_codecs).await??
     };
-    let hello = Offer {
-        version: DESKTOP_PROTOCOL_VERSION,
+    let mut hello = Offer {
+        version: if req.gamepad && !host {
+            GAMEPAD_PROTOCOL_VERSION
+        } else {
+            DESKTOP_PROTOCOL_VERSION
+        },
         host,
         control: req.control,
         clipboard: req.clipboard,
@@ -651,15 +727,27 @@ async fn run_once(
         display: display.id.0.clone(),
         decode_codecs,
     };
-    send(&mut channels.control.0, &hello, 4096).await?;
-    let peer: Offer = tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096))
-        .await?
-        .map_err(|error| {
-            format!(
-                "Invalid or incompatible desktop offer. Update Relay on both computers. {error}"
-            )
-        })?;
-    validate_peer_offer(&peer, host)?;
+    let (peer, peer_gamepad) = if host {
+        // The controller chooses the version. Legacy controllers already send
+        // their version-8 offer before waiting for a response.
+        let (peer, gamepad) = receive_offer(&mut channels.control.1).await?;
+        validate_peer_offer(&peer, host)?;
+        hello.version = peer.version;
+        send_offer(&mut channels.control.0, &hello, req.gamepad).await?;
+        (peer, gamepad)
+    } else {
+        send_offer(&mut channels.control.0, &hello, req.gamepad).await?;
+        let (peer, gamepad) = receive_offer(&mut channels.control.1).await?;
+        validate_peer_offer(&peer, host)?;
+        if peer.version != hello.version {
+            return Err("Incompatible desktop protocol. Update Relay on both computers.".into());
+        }
+        if req.gamepad && !gamepad {
+            return Err("Gamepad forwarding requires approval on both computers.".into());
+        }
+        (peer, gamepad)
+    };
+    let gamepad = hello.version == GAMEPAD_PROTOCOL_VERSION && req.gamepad && peer_gamepad;
     let control = req.control && peer.control;
     let clip = req.clipboard && peer.clipboard;
     let exchange = req.files && peer.files;
@@ -676,6 +764,7 @@ async fn run_once(
         s.phase = "connected".into();
         s.detail = "Authenticated · waiting for video".into();
         s.control = control;
+        s.gamepad = gamepad;
         s.clipboard = clip;
         s.files = exchange;
         s.clipboard_files = clipboard_files;
@@ -726,7 +815,7 @@ async fn run_once(
         } => unreachable!(),
         r=video=>r,
         r=input::drive(channels.control,input::Context {
-            local:display, displays:displays.to_vec(), source, req, enabled:control, ready, flow:workers.flow.clone(),
+            local:display, displays:displays.to_vec(), source, req, enabled:control, gamepad, ready, flow:workers.flow.clone(),
         })=>r,
         r=exchange::clipboard(channels.clipboard,clip,clipboard_files,workers.clipboard_outgoing.clone(),id.device_id(),&req.peer,state)=>r,
         r=resumable::drive(channels.files,channels.receipts,&mut workers.files,resumable::Session {

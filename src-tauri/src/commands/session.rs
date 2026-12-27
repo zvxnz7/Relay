@@ -19,6 +19,7 @@ pub struct Session(Mutex<Pool>);
 struct Pool {
     desktops: BTreeMap<String, Desktop>,
     host_bindings: BTreeMap<String, HostBinding>,
+    gamepad_sessions: BTreeSet<String>,
     downloads: BTreeSet<PathBuf>,
     flow: Option<Flow>,
     shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
@@ -150,6 +151,19 @@ pub struct SessionInfo {
 }
 
 impl Pool {
+    fn validate_gamepad(&self, active: &[&SessionInfo], requested: bool) -> Result<()> {
+        if requested
+            && active
+                .iter()
+                .any(|session| self.gamepad_sessions.contains(&session.id))
+        {
+            return Err(error(
+                "Gamepad forwarding can be enabled on only one session at a time",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_host_shares(&self, active: &[&SessionInfo], request: &Request) -> Result<()> {
         for session in active {
             let binding = self
@@ -213,6 +227,7 @@ impl Pool {
                 "Sharing and viewing cannot run together, and at most 16 sessions can be open",
             ));
         }
+        self.validate_gamepad(&active, request.gamepad)?;
         if request.host {
             self.validate_host_shares(&active, &request)?;
         }
@@ -235,6 +250,7 @@ impl Pool {
         };
         let mut desktop = Desktop::for_role(role).map_err(error)?;
         desktop.set_bandwidth_budget(self.bandwidth.clone());
+        let gamepad = request.gamepad;
         let binding = request.host.then_some(HostBinding {
             port: request.address.port(),
             clipboard: request.clipboard,
@@ -258,6 +274,11 @@ impl Pool {
         }
         if let Some(binding) = binding {
             self.host_bindings.insert(id.clone(), binding);
+        }
+        self.gamepad_sessions
+            .retain(|id| active.iter().any(|session| &session.id == id));
+        if gamepad {
+            self.gamepad_sessions.insert(id.clone());
         }
         self.desktops.insert(id, desktop);
         Ok(())
@@ -540,6 +561,7 @@ mod tests {
             audio: true,
             microphone: false,
             audio_options: Default::default(),
+            gamepad: false,
             video_profile: Default::default(),
             internet: None,
         };
@@ -552,6 +574,26 @@ mod tests {
         request.peer = "controller".into();
         request.clipboard = true;
         assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+    }
+
+    #[test]
+    fn gamepad_is_exclusive_only_for_active_sessions() {
+        let mut pool = Pool::default();
+        pool.gamepad_sessions.insert("host:left".into());
+        let existing = SessionInfo {
+            id: "host:left".into(),
+            listen_port: Some(51821),
+            status: Status::default(),
+        };
+        let other = SessionInfo {
+            id: "host:right".into(),
+            listen_port: Some(51822),
+            status: Status::default(),
+        };
+        assert!(pool.validate_gamepad(&[&existing], true).is_err());
+        assert!(pool.validate_gamepad(&[&existing], false).is_ok());
+        assert!(pool.validate_gamepad(&[&other], true).is_ok());
+        assert!(pool.validate_gamepad(&[], true).is_ok());
     }
 
     #[test]

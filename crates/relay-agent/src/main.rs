@@ -771,6 +771,7 @@ async fn share(
         audio,
         microphone,
         audio_options: Default::default(),
+        gamepad: false,
         video_profile: Default::default(),
         internet: relay_url.map(|relay_url| relay_connectivity::InternetConfig {
             relay_url,

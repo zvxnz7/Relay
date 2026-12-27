@@ -38,6 +38,7 @@ async fn isolated_reconnect() -> Result<()> {
         audio: false,
         microphone: false,
         audio_options: Default::default(),
+        gamepad: false,
         video_profile: Default::default(),
         internet: None,
     })?;

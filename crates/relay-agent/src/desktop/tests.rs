@@ -54,7 +54,7 @@ fn desktop_session_rejects_peers_without_paste_approval() -> Result<()> {
     };
     assert!(validate_peer_offer(&offer, false).is_ok());
     assert!(validate_peer_offer(&offer, true).is_err());
-    for version in [4, 7, 9] {
+    for version in [4, 7, 10] {
         offer.version = version;
         assert!(validate_peer_offer(&offer, false).is_err());
     }
@@ -90,6 +90,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         audio: false,
         microphone: false,
         audio_options: Default::default(),
+        gamepad: false,
         video_profile: Default::default(),
         internet: None,
     });
@@ -307,9 +308,9 @@ async fn pair_and_exchange() -> Result<()> {
     assert!(reader.receive(&b, &received)?.is_none());
     send(&mut c.control.0, &input::Control::Release, 256).await?;
     let release = recv(&mut h.control.1, 256).await?;
-    assert!(input::authorize(true, false, &release).is_err());
-    assert!(input::authorize(false, true, &release).is_err());
-    input::authorize(true, true, &release)?;
+    assert!(input::authorize(true, false, false, &release).is_err());
+    assert!(input::authorize(false, true, false, &release).is_err());
+    input::authorize(true, true, false, &release)?;
     Ok(())
 }
 
@@ -539,4 +540,71 @@ async fn hevc_over_quic() -> Result<()> {
 #[ignore = "requires FFmpeg with libaom-av1"]
 async fn av1_over_quic() -> Result<()> {
     advanced_over_quic(relay_media::VideoCodec::Av1).await
+}
+
+#[test]
+fn gamepad_offers_preserve_legacy_framing_and_reject_malformed_extensions() -> Result<()> {
+    use bincode::Options;
+    let mut offer = Offer {
+        version: DESKTOP_PROTOCOL_VERSION,
+        host: false,
+        control: false,
+        clipboard: false,
+        files: false,
+        clipboard_files: false,
+        audio: false,
+        microphone: false,
+        audio_quality: AudioQuality::Standard,
+        width: 1280,
+        height: 720,
+        display: "screen".into(),
+        decode_codecs: 1,
+    };
+    let legacy = bincode::options().serialize(&offer)?;
+    let (decoded, gamepad) = decode_offer(&legacy)?;
+    assert_eq!(decoded.version, DESKTOP_PROTOCOL_VERSION);
+    assert!(!gamepad);
+    let mut trailing = legacy.clone();
+    trailing.push(1);
+    assert!(decode_offer(&trailing).is_err());
+
+    offer.version = GAMEPAD_PROTOCOL_VERSION;
+    let base = bincode::options().serialize(&offer)?;
+    assert!(decode_offer(&base).is_err());
+    let extended = bincode::options().serialize(&GamepadOffer {
+        offer: offer.clone(),
+        gamepad: true,
+    })?;
+    assert_eq!(&extended[..base.len()], base.as_slice());
+    assert_eq!(&extended[base.len()..], &[1]);
+    let (decoded, gamepad) = decode_offer(&extended)?;
+    assert_eq!(decoded.version, GAMEPAD_PROTOCOL_VERSION);
+    assert!(gamepad);
+    let mut invalid = extended.clone();
+    *invalid.last_mut().unwrap() = 2;
+    assert!(decode_offer(&invalid).is_err());
+    let disabled = bincode::options().serialize(&GamepadOffer {
+        offer: offer.clone(),
+        gamepad: false,
+    })?;
+    assert!(!decode_offer(&disabled)?.1);
+    offer.version = GAMEPAD_PROTOCOL_VERSION + 1;
+    assert!(decode_offer(&bincode::options().serialize(&offer)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn gamepad_authorization_is_independent_and_requires_host_consent() -> Result<()> {
+    let pad = input::Control::Gamepad(Some(relay_input::GamepadState::default()));
+    assert!(input::authorize(true, false, true, &pad).is_ok());
+    assert!(input::authorize(true, true, false, &pad).is_err());
+    assert!(input::authorize(false, true, true, &pad).is_err());
+    let release = input::Control::Release;
+    assert!(input::authorize(true, false, true, &release).is_err());
+    assert!(input::authorize(true, true, false, &release).is_ok());
+    assert!(input::authorize(true, false, false, &input::Control::Pulse).is_ok());
+    let encoded = bincode::serialize(&pad)?;
+    let decoded: input::Control = bincode::deserialize(&encoded)?;
+    assert!(matches!(decoded, input::Control::Gamepad(Some(_))));
+    Ok(())
 }
