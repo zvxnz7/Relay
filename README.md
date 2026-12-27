@@ -10,8 +10,8 @@ no subscriptions and no accounts.
 
 **Status:** Relay supports foreground discovery, persistent pairing and
 explicitly authorized desktop sessions. Windows can view a Windows or Linux
-host over a reachable IP address with optional input, text/image clipboard
-and single-file exchange. Linux can create a private virtual terminal display
+host over a reachable IP address with optional input, clipboard, scoped file
+libraries and file exchange. Linux can create a private virtual terminal display
 without a monitor.
 See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 
@@ -176,3 +176,16 @@ TASKS.md        backlog
 
 Personal use. No license has been chosen yet; see
 [docs/DECISIONS.md](docs/DECISIONS.md).
+
+# Shared files
+
+On the host, open **Files** and add an absolute folder path and a display name.
+An authorized desktop session with file exchange enabled can browse and
+download from these read-only libraries. The agent also supports
+`relay-agent libraries list`, `libraries add NAME PATH`, and
+`libraries remove ID` using the host's data directory.
+
+Drop local files onto the Files page during a connected file session, or enter
+an absolute path. Interrupted direct transfers resume when the same file is
+sent again to the same peer. Copied regular files sync only when both sides
+enable **Copied files**, **Shared clipboard**, and **File exchange**.

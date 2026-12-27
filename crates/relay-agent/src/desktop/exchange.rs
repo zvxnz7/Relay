@@ -1,3 +1,4 @@
+use super::resumable;
 use super::*;
 use relay_clipboard::{
     Config, Direction, Format, Peer, SyncEngine, Update,
@@ -7,8 +8,7 @@ use relay_files::{
     RelPath,
     scope::{AuthorizedShare, Permissions, Shares},
     transfer::{
-        Accepted, Chunk, CollisionPolicy, Kind, Manifest, OverwriteConfirmation, PreparedTransfer,
-        Receiver,
+        Chunk, CollisionPolicy, Kind, Manifest, OverwriteConfirmation, PreparedTransfer, Receiver,
     },
 };
 use std::path::Path;
@@ -16,12 +16,21 @@ const CLIP: u64 = 4 * 1024 * 1024;
 const FILE_LIMIT: u64 = 1024 * 1024 * 1024;
 const BLOCK: usize = 128 * 1024;
 
+#[cfg(test)]
 pub(super) fn engine(me: &str, peer: &str) -> Result<SyncEngine> {
+    engine_with_files(me, peer, false)
+}
+
+fn engine_with_files(me: &str, peer: &str, files: bool) -> Result<SyncEngine> {
+    let mut formats = vec![Format::Text, Format::Image];
+    if files {
+        formats.push(Format::Files);
+    }
     let mut engine = SyncEngine::new(
         me.into(),
         Config {
             direction: Direction::Both,
-            formats: vec![Format::Text, Format::Image],
+            formats,
             max_bytes: CLIP as usize,
             compression: true,
         },
@@ -32,12 +41,23 @@ pub(super) fn engine(me: &str, peer: &str) -> Result<SyncEngine> {
     )?;
     Ok(engine)
 }
-pub async fn clipboard((mut tx, mut rx): Pair, enabled: bool, me: &str, peer: &str) -> Result<()> {
+pub async fn clipboard(
+    (mut tx, mut rx): Pair,
+    enabled: bool,
+    files: bool,
+    outgoing: mpsc::Sender<resumable::Intent>,
+    me: &str,
+    peer: &str,
+    state: &Shared,
+) -> Result<()> {
     if !enabled {
         return std::future::pending().await;
     }
-    let mut session =
-        NativeSession::start(engine(me, peer)?, vec![], NativeActivation::confirmed())?;
+    let mut session = NativeSession::start(
+        engine_with_files(me, peer, files)?,
+        vec![],
+        NativeActivation::confirmed(),
+    )?;
     let mut tick = tokio::time::interval(Duration::from_millis(80));
     loop {
         let incoming = recv::<Update>(&mut rx, CLIP + 4096);
@@ -48,6 +68,22 @@ pub async fn clipboard((mut tx, mut rx): Pair, enabled: bool, me: &str, peer: &s
                 _=tick.tick()=>{
                     if let Some(change)=session.poll(Duration::ZERO)?{
                         for (_,update) in change.updates{send(&mut tx,&update,CLIP+4096).await?;}
+                        if files && !change.local_files.is_empty() {
+                            // Never echo files published by Relay back to another session.
+                            let root = inbox()?.canonicalize()?;
+                            let paths = change.local_files;
+                            let valid = paths.len() <= 16 && paths.iter().all(|p| {
+                                p.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= FILE_LIMIT)
+                                    && p.canonicalize().is_ok_and(|p| !p.starts_with(&root))
+                            });
+                            if valid {
+                                if let Err(e) = outgoing.try_send(resumable::Intent { paths, clipboard: true }) {
+                                    update(state, |s| s.transfer = format!("Clipboard files could not be queued: {e}"));
+                                }
+                            } else {
+                                update(state, |s| s.transfer = "Clipboard files must be up to 16 regular files outside Relay Inbox".into());
+                            }
+                        }
                     }
                 }
             }
@@ -55,7 +91,7 @@ pub async fn clipboard((mut tx, mut rx): Pair, enabled: bool, me: &str, peer: &s
     }
 }
 
-fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedShare> {
+pub(super) fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedShare> {
     let shares = Shares::default();
     let id = shares.add("Session".into(), root, read)?;
     shares.grant(
@@ -69,7 +105,7 @@ fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedShare> {
     )?;
     Ok(shares.open(id, peer)?)
 }
-fn prepare(path: PathBuf, me: String, peer: String) -> Result<PreparedTransfer> {
+pub(super) fn prepare(path: PathBuf, me: String, peer: String) -> Result<PreparedTransfer> {
     let info = path.symlink_metadata()?;
     if !path.is_absolute() || !info.is_file() || info.len() > FILE_LIMIT {
         return Err("Select one regular file of at most 1 GiB".into());
@@ -85,6 +121,7 @@ fn prepare(path: PathBuf, me: String, peer: String) -> Result<PreparedTransfer> 
         &[RelPath::new(name)?],
     )?)
 }
+#[cfg(test)]
 pub(super) async fn upload(
     tx: &mut quinn::SendStream,
     path: PathBuf,
@@ -93,11 +130,19 @@ pub(super) async fn upload(
 ) -> Result<String> {
     let (a, b) = (me.to_owned(), peer.to_owned());
     let offer = tokio::task::spawn_blocking(move || prepare(path, a, b)).await??;
+    send_prepared(tx, offer).await
+}
+
+#[cfg(test)]
+pub(super) async fn send_prepared(
+    tx: &mut quinn::SendStream,
+    offer: PreparedTransfer,
+) -> Result<String> {
     let size = offer.manifest.validate()?;
     if size > FILE_LIMIT || offer.manifest.items.len() != 1 {
         return Err("Single file required".into());
     }
-    let accepted = Accepted::confirm(offer.manifest.id);
+    let accepted = relay_files::transfer::Accepted::confirm(offer.manifest.id);
     send(tx, &offer.manifest, 8192).await?;
     let mut offset = 0;
     while offset < size {
@@ -150,17 +195,7 @@ pub(super) async fn download(
     *remaining -= size;
     Ok((id, name))
 }
-pub async fn files(
-    (mut tx, mut rx): Pair,
-    enabled: bool,
-    mut outgoing: mpsc::Receiver<PathBuf>,
-    me: &str,
-    peer: &str,
-    state: &Shared,
-) -> Result<()> {
-    if !enabled {
-        return std::future::pending().await;
-    }
+pub(super) fn inbox() -> Result<PathBuf> {
     let root = dirs::home_dir()
         .ok_or("No home directory")?
         .join("Relay Inbox");
@@ -168,45 +203,5 @@ pub async fn files(
     if !root.symlink_metadata()?.is_dir() {
         return Err("Invalid Relay Inbox".into());
     }
-    let (ack, mut replies) = mpsc::channel::<String>(1);
-    let (confirmed, mut receipt) = mpsc::channel::<String>(1);
-    let read = async {
-        let mut budget = FILE_LIMIT;
-        let mut count = 0;
-        loop {
-            match recv::<u8>(&mut rx, 8).await? {
-                1 if count < 64 => {
-                    count += 1;
-                    let (id, name) = download(&mut rx, &root, peer, &mut budget).await?;
-                    update(state, |s| {
-                        s.transfer = format!("Received {}", root.join(name).display())
-                    });
-                    ack.try_send(id)?;
-                }
-                2 => confirmed.try_send(recv(&mut rx, 64).await?)?,
-                _ => return Err("Unexpected file message or session limit reached".into()),
-            }
-        }
-    };
-    let write = async {
-        let mut waiting = None;
-        loop {
-            tokio::select! {
-                Some(path)=outgoing.recv(),if waiting.is_none()=>{
-                    update(state,|s|s.transfer="Sending file…".into());
-                    send(&mut tx,&1u8,8).await?;
-                    waiting=Some(upload(&mut tx,path,me,peer).await?);
-                }
-                Some(id)=replies.recv()=>{
-                    send(&mut tx,&2u8,8).await?;
-                    send(&mut tx,&id,64).await?;
-                }
-                Some(id)=receipt.recv()=>{
-                    if waiting.take()!=Some(id){return Err("Unexpected transfer receipt".into())}
-                    update(state,|s|s.transfer="File verified by recipient".into());
-                }
-            }
-        }
-    };
-    tokio::select! {r=read=>r,r=write=>r}
+    Ok(root)
 }

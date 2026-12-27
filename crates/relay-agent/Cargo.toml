@@ -30,7 +30,7 @@ hostname = { workspace = true }
 dirs = { workspace = true }
 rand = { workspace = true }
 [features]
-desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "tokio/process"]
+desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3", "dep:tempfile", "tokio/process"]
 
 [dependencies.quinn]
 workspace = true
@@ -58,6 +58,19 @@ optional = true
 
 [dependencies.relay-clipboard]
 path = "../relay-clipboard"
+optional = true
+
+[dependencies.uuid]
+version = "1"
+features = ["serde"]
+optional = true
+
+[dependencies.blake3]
+version = "1.8"
+optional = true
+
+[dependencies.tempfile]
+version = "3"
 optional = true
 
 [target.'cfg(windows)'.dependencies]

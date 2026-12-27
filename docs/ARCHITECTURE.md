@@ -210,6 +210,19 @@ src-tauri/
   JSON files. Writes use atomic replacement and cross-process locks. SQLite
   remains an option for future settings, monitor assignments and libraries.
 
+### File exchange and libraries
+
+Desktop protocol version 4 uses separate QUIC streams for scoped library
+requests, file data and transfer receipts. A host configures read-only roots
+locally. Browsing accepts relative paths under a library ID and never exposes
+the host's absolute paths. Downloads and direct sends land in Relay Inbox.
+
+Direct transfers checkpoint verified prefixes locally. Offering the same
+file again to the same authenticated peer resumes from a verified checkpoint.
+Library downloads restart from the beginning. Copied regular files can also
+sync when both parties separately enable clipboard files. Files received in
+Relay Inbox are excluded from automatic clipboard forwarding.
+
 ## Open questions (tracked, not blocking)
 
 1. `mdns-sd` vs alternatives on Windows firewall behaviour — validate in M1.

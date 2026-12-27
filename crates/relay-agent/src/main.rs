@@ -58,6 +58,20 @@ enum Command {
         #[command(subcommand)]
         command: TrustCommand,
     },
+    /// Configure read-only folders for authorized file sessions.
+    #[cfg(feature = "desktop")]
+    Libraries {
+        #[command(subcommand)]
+        command: LibraryCommand,
+    },
+}
+
+#[cfg(feature = "desktop")]
+#[derive(Subcommand)]
+enum LibraryCommand {
+    List,
+    Add { name: String, path: PathBuf },
+    Remove { id: String },
 }
 
 #[cfg(feature = "desktop")]
@@ -81,6 +95,9 @@ struct ShareOptions {
     /// Allow inbox file exchange.
     #[arg(long)]
     files: bool,
+    /// Sync copied regular files as well as text and images. Requires --clipboard and --files.
+    #[arg(long, requires_all = ["clipboard", "files"])]
+    clipboard_files: bool,
     /// Share the system output audio with the controller.
     #[arg(long)]
     audio: bool,
@@ -184,6 +201,43 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         }
         Some(Command::Pair { command }) => pair_command(command, &data_dir),
         Some(Command::Trust { command }) => trust_command(command, &data_dir),
+        #[cfg(feature = "desktop")]
+        Some(Command::Libraries { command }) => library_command(command, data_dir),
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn library_command(command: LibraryCommand, data_dir: PathBuf) -> i32 {
+    use relay_files::libraries::LibraryStore;
+    let store = LibraryStore::new(data_dir);
+    let result = match command {
+        LibraryCommand::List => store.list().map(|libraries| {
+            for library in libraries {
+                println!(
+                    "{}  {}  {}",
+                    library.id,
+                    library.name,
+                    library.path.display()
+                );
+            }
+        }),
+        LibraryCommand::Add { name, path } => store.add(name, &path).map(|library| {
+            println!("Shared {} ({})", library.name, library.id);
+        }),
+        LibraryCommand::Remove { id } => match id.parse() {
+            Ok(id) => store.remove(id).map(|()| println!("Library removed.")),
+            Err(error) => {
+                eprintln!("Invalid library ID: {error}");
+                return 1;
+            }
+        },
+    };
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Library configuration failed: {error}");
+            1
+        }
     }
 }
 
@@ -381,6 +435,7 @@ async fn share(
         control,
         clipboard,
         files,
+        clipboard_files,
         audio,
     } = options;
     use relay_agent::desktop::{Desktop, Request};
@@ -462,6 +517,7 @@ async fn share(
         control,
         clipboard,
         files,
+        clipboard_files,
         audio,
     })?;
     let mut last = String::new();

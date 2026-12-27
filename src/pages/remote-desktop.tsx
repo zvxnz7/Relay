@@ -43,6 +43,11 @@ const permissions = [
     "Allow both computers to send files to Relay Inbox. Limit of 1 GiB per direction.",
   ],
   [
+    "clipboardFiles",
+    "Copied files",
+    "Also sync copied regular files. Requires shared clipboard and file exchange on both computers.",
+  ],
+  [
     "audio",
     "System audio",
     "Play the host's system output on the controller. Audio may include private conversations.",
@@ -63,6 +68,7 @@ function PairForm() {
     control: false,
     clipboard: false,
     files: false,
+    clipboardFiles: false,
     audio: false,
   });
   const trusted = host
@@ -138,6 +144,7 @@ function PairForm() {
                     control: false,
                     clipboard: false,
                     files: false,
+                    clipboardFiles: false,
                     audio: false,
                   });
                 }}
@@ -212,7 +219,19 @@ function PairForm() {
                 <Switch
                   aria-label={title}
                   checked={grants[key]}
-                  onCheckedChange={(v) => setGrants({ ...grants, [key]: v })}
+                  disabled={
+                    key === "clipboardFiles" &&
+                    (!grants.clipboard || !grants.files)
+                  }
+                  onCheckedChange={(v) =>
+                    setGrants({
+                      ...grants,
+                      [key]: v,
+                      ...((key === "clipboard" || key === "files") && !v
+                        ? { clipboardFiles: false }
+                        : {}),
+                    })
+                  }
                 />
               </label>
             ))}

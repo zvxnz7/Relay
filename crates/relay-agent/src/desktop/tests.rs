@@ -20,6 +20,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         display: "missing".into(),
         control: false,
         clipboard: false,
+        clipboard_files: false,
         files: false,
         audio: false,
     });
@@ -69,7 +70,7 @@ fn stopping_a_finished_session_is_safe() -> Result<()> {
     Ok(())
 }
 
-async fn peers() -> Result<(wire::Channels, wire::Channels, String, String)> {
+pub(super) async fn peers() -> Result<(wire::Channels, wire::Channels, String, String)> {
     let a = DeviceIdentity::generate()?;
     let b = DeviceIdentity::generate()?;
     let (tx, rx) = oneshot::channel();

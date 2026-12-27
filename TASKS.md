@@ -71,11 +71,11 @@ it being `ready` or explicitly approved.
 Single-file exchange and text/image clipboard synchronization are available
 in explicitly authorized desktop sessions.
 
-- [ ] Remote file explorer (browse paired device filesystems).
-- [ ] Drag-and-drop transfers with progress + resume.
-- [ ] Shared file libraries.
+- [done] Remote file explorer for explicitly shared, read-only folders.
+- [done] Drag-and-drop transfers with progress and verified resume.
+- [done] Shared file libraries with local revocation.
 - [done] Shared clipboard for text and images.
-- [ ] Shared clipboard for files.
+- [done] Opt-in clipboard file synchronization, requiring both file and clipboard grants.
 
 ## M5 — Monitoring, terminal & power
 

@@ -11,6 +11,8 @@ pub struct Channels {
     pub clipboard: Pair,
     pub files: Pair,
     pub audio: Pair,
+    pub library: Pair,
+    pub receipts: Pair,
     // Retain the socket for the entire authenticated session.
     _server: Option<AgentServer>,
     _client: Option<ClientTransport>,
@@ -113,6 +115,8 @@ pub async fn connect(
     let clipboard = channel(&connection, host, 2).await?;
     let files = channel(&connection, host, 3).await?;
     let audio = channel(&connection, host, 4).await?;
+    let library = channel(&connection, host, 5).await?;
+    let receipts = channel(&connection, host, 6).await?;
     Ok(Channels {
         connection,
         control: (tx, rx),
@@ -120,6 +124,8 @@ pub async fn connect(
         clipboard,
         files,
         audio,
+        library,
+        receipts,
         _server: server,
         _client: client,
     })

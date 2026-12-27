@@ -17,8 +17,8 @@ export function ClipboardPage() {
         }
         description={
           s?.clipboard
-            ? "New text and images up to 4 MiB sync in both directions. End the session to stop sharing."
-            : "Enable Shared clipboard on both computers before connecting. Relay keeps no clipboard history."
+            ? `New text and images up to 4 MiB sync in both directions. ${s.clipboardFiles ? "Copied regular files also sync to Relay Inbox." : "Copied files are off."} End the session to stop sharing.`
+            : "Enable Shared clipboard on both computers before connecting. Copied files require a separate grant. Relay keeps no clipboard history."
         }
         action={
           <Button asChild>

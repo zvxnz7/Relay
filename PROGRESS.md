@@ -214,3 +214,15 @@ transport (see docs/ROADMAP.md M1).
   Assigned displays cannot be selected for a second session.
 - Added layout and navigation tests covering negative origins and assignment.
   Physical handoff remains unverified on this environment.
+
+## Task 012 — Scoped files and clipboard (2026-12-27)
+
+- Added locally configured read-only libraries, a paginated remote browser,
+  explicit downloads and revocation. Absolute host paths stay local.
+- Added native file drops, transfer progress, and resumable direct transfers
+  with verified checkpoints bound to the peer and file hash.
+- Added a separate opt-in for copied regular files. Both endpoints must grant
+  clipboard and file access. Files are verified before clipboard publication.
+- Automated QUIC tests cover scoped browsing, revocation, resume and corrupted
+  checkpoints. Native file drops and clipboard files on physical desktops
+  remain unverified. Library downloads currently restart after interruption.

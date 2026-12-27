@@ -29,7 +29,9 @@ const fixtures = vi.hoisted(() => ({
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
   invoke: vi.fn((command: string) => {
+    if (command === "libraries_list") return Promise.resolve([]);
     if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
     if (command === "session_stop") return Promise.resolve();
     if (command === "devices_list") return Promise.resolve(fixtures.devices);
@@ -237,6 +239,7 @@ describe("Relay application shell", () => {
         control: false,
         clipboard: false,
         files: false,
+        clipboardFiles: false,
         audio: false,
       },
     });

@@ -21,9 +21,10 @@ is tracked separately from automated and virtual-display tests.
 ## M4 — Files and clipboard
 
 - [x] Authorized single-file exchange and text/image clipboard synchronization.
-- [ ] Scoped remote file browsing and shared libraries.
-- [ ] Drag-and-drop, progress and resumable transfers.
-- [ ] Opt-in clipboard file synchronization.
+- [x] Scoped remote file browsing and shared libraries.
+- [x] Drag-and-drop, progress and resumable transfers.
+- [x] Opt-in clipboard file synchronization.
+- [ ] Verify native drag-and-drop and clipboard files on physical Windows and Linux desktops.
 
 ## M5 — Monitoring and management
 

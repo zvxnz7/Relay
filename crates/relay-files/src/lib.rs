@@ -1,4 +1,5 @@
 //! Capability-scoped filesystem operations and bounded, transport-independent transfers.
+pub mod libraries;
 pub mod manager;
 pub mod scope;
 pub mod transfer;

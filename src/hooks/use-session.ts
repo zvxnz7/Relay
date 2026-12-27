@@ -18,6 +18,7 @@ export interface Session {
   display: string;
   control: boolean;
   clipboard: boolean;
+  clipboardFiles: boolean;
   files: boolean;
   audio: boolean;
   frames: number;
@@ -106,6 +107,7 @@ const idleSession: Session = {
   display: "",
   control: false,
   clipboard: false,
+  clipboardFiles: false,
   files: false,
   audio: false,
   frames: 0,

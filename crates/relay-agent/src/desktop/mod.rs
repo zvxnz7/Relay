@@ -5,6 +5,8 @@ mod flow;
 mod input;
 #[cfg(test)]
 mod lan_test;
+pub mod libraries;
+mod resumable;
 #[cfg(test)]
 mod tests;
 mod video;
@@ -38,6 +40,8 @@ pub struct Request {
     pub clipboard: bool,
     pub files: bool,
     #[serde(default)]
+    pub clipboard_files: bool,
+    #[serde(default)]
     pub audio: bool,
 }
 #[derive(Clone, Default, Serialize)]
@@ -50,6 +54,7 @@ pub struct Status {
     pub control: bool,
     pub clipboard: bool,
     pub files: bool,
+    pub clipboard_files: bool,
     pub audio: bool,
     pub frames: u64,
     pub host: bool,
@@ -65,7 +70,8 @@ pub struct Desktop {
     persistent: Option<(DeviceIdentity, PathBuf)>,
     state: Shared,
     stop: Option<oneshot::Sender<()>>,
-    outgoing: Option<mpsc::Sender<PathBuf>>,
+    outgoing: Option<mpsc::Sender<resumable::Intent>>,
+    library: Option<mpsc::Sender<libraries::Command>>,
 }
 impl Desktop {
     pub fn new() -> Result<Self> {
@@ -81,6 +87,7 @@ impl Desktop {
             state: Arc::new(Mutex::new(state)),
             stop: None,
             outgoing: None,
+            library: None,
         })
     }
 
@@ -98,6 +105,7 @@ impl Desktop {
             state: Arc::new(Mutex::new(state)),
             stop: None,
             outgoing: None,
+            library: None,
         })
     }
 
@@ -116,6 +124,7 @@ impl Desktop {
             self.identity = Some(id);
             self.stop = None;
             self.outgoing = None;
+            self.library = None;
         }
         Ok(state.clone())
     }
@@ -136,9 +145,28 @@ impl Desktop {
         self.outgoing
             .as_ref()
             .ok_or("Session ended")?
-            .try_send(path)?;
+            .try_send(resumable::Intent {
+                paths: vec![path],
+                clipboard: false,
+            })?;
         Ok(())
     }
+    pub fn library_request(
+        &mut self,
+        request: libraries::Request,
+    ) -> Result<oneshot::Receiver<std::result::Result<libraries::Response, String>>> {
+        let status = self.status()?;
+        if status.phase != "connected" || !status.files || status.host {
+            return Err("Browsing requires an authorized controller file session".into());
+        }
+        let (reply, result) = oneshot::channel();
+        self.library
+            .as_ref()
+            .ok_or("Session ended")?
+            .try_send(libraries::Command { request, reply })?;
+        Ok(result)
+    }
+
     pub fn start(&mut self, req: Request) -> Result<()> {
         self.start_inner(req, None)
     }
@@ -187,7 +215,9 @@ impl Desktop {
             );
         }
         let (stop, rx) = oneshot::channel();
-        let (outgoing, files) = mpsc::channel(1);
+        let (outgoing, files) = mpsc::channel(64);
+        let clipboard_outgoing = outgoing.clone();
+        let (library, library_commands) = mpsc::channel(8);
         let id = self.identity.take().ok_or("A session is already running")?;
         let state = Arc::new(Mutex::new(Status {
             phase: "connecting".into(),
@@ -200,6 +230,7 @@ impl Desktop {
         }));
         let shared = state.clone();
         let trust_directory = self.persistent.as_ref().map(|(_, dir)| dir.clone());
+        let library_directory = trust_directory.clone();
         let trust_peer = req.peer.clone();
         let started = std::thread::Builder::new()
             .name("relay-session".into())
@@ -215,7 +246,10 @@ impl Desktop {
                                 biased;
                                 _=rx=>Ok(()),
                                 result=watch_trust(trust_directory, &trust_peer)=>result,
-                                result=run(id,req,display,displays,files,flow,&shared)=>result
+                                result=run(id,req,display,displays,Workers {
+                                    files, clipboard_outgoing, library: library_commands, flow,
+                                    directory: library_directory,
+                                },&shared)=>result
                             }
                         })
                     }))
@@ -229,6 +263,7 @@ impl Desktop {
                     s.control = false;
                     s.clipboard = false;
                     s.files = false;
+                    s.clipboard_files = false;
                     s.audio = false;
                 });
             });
@@ -245,6 +280,7 @@ impl Desktop {
         self.state = state;
         self.stop = Some(stop);
         self.outgoing = Some(outgoing);
+        self.library = Some(library);
         Ok(())
     }
 }
@@ -271,20 +307,35 @@ struct Offer {
     control: bool,
     clipboard: bool,
     files: bool,
+    clipboard_files: bool,
     audio: bool,
     width: u32,
     height: u32,
     display: String,
 }
+struct Workers {
+    files: mpsc::Receiver<resumable::Intent>,
+    clipboard_outgoing: mpsc::Sender<resumable::Intent>,
+    library: mpsc::Receiver<libraries::Command>,
+    flow: Option<FlowHandle>,
+    directory: Option<PathBuf>,
+}
+
 async fn run(
     id: DeviceIdentity,
     req: Request,
     display: Display,
     displays: Vec<Display>,
-    files: mpsc::Receiver<PathBuf>,
-    flow: Option<FlowHandle>,
+    workers: Workers,
     state: &Shared,
 ) -> Result<()> {
+    let Workers {
+        files,
+        clipboard_outgoing,
+        library,
+        flow,
+        directory,
+    } = workers;
     let host = req.host;
     let mut channels = tokio::time::timeout(
         if host { 120 * SECOND } else { 15 * SECOND },
@@ -297,11 +348,12 @@ async fn run(
     .await
     .map_err(|_| "Pairing timed out. Check the IP, port and fingerprints.")??;
     let hello = Offer {
-        version: 2,
+        version: 4,
         host,
         control: req.control,
         clipboard: req.clipboard,
         files: req.files,
+        clipboard_files: req.clipboard && req.files && req.clipboard_files,
         audio: req.audio,
         width: display.size.width,
         height: display.size.height,
@@ -310,12 +362,13 @@ async fn run(
     send(&mut channels.control.0, &hello, 4096).await?;
     let peer: Offer =
         tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096)).await??;
-    if peer.host == host || peer.version != 2 {
+    if peer.host == host || peer.version != 4 {
         return Err("Incompatible session".into());
     }
     let control = req.control && peer.control;
     let clip = req.clipboard && peer.clipboard;
     let exchange = req.files && peer.files;
+    let clipboard_files = clip && exchange && req.clipboard_files && peer.clipboard_files;
     let audio = req.audio && peer.audio;
     let source = if host { &hello } else { &peer };
     let size = relay_media::Size::new(source.width, source.height)?;
@@ -326,6 +379,7 @@ async fn run(
         s.control = control;
         s.clipboard = clip;
         s.files = exchange;
+        s.clipboard_files = clipboard_files;
         s.audio = audio;
     });
     let video = async {
@@ -340,9 +394,14 @@ async fn run(
         r=input::drive(channels.control,input::Context {
             local:&display, displays, source, req:&req, enabled:control, ready, flow,
         })=>r,
-        r=exchange::clipboard(channels.clipboard,clip,id.device_id(),&req.peer)=>r,
-        r=exchange::files(channels.files,exchange,files,id.device_id(),&req.peer,state)=>r,
+        r=exchange::clipboard(channels.clipboard,clip,clipboard_files,clipboard_outgoing,id.device_id(),&req.peer,state)=>r,
+        r=resumable::drive(channels.files,channels.receipts,files,resumable::Session {
+            enabled: exchange, clipboard_files, me: id.device_id(), peer: &req.peer, state,
+        })=>r,
         r=audio::stream(channels.audio,host,audio)=>r,
+        r=libraries::drive(channels.library,exchange,library,libraries::Service {
+            host, directory, me:id.device_id(), peer:&req.peer, state,
+        })=>r,
     };
     let peer_ended = matches!(
         channels.connection.close_reason(),

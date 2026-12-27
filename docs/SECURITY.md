@@ -63,7 +63,15 @@ a cloud in the middle.
   account and its configuration backups. Trust and pairing records are stored
   in the same role-specific directories.
 - Received files are written to `~/Relay Inbox` with unique names. Shared
-  libraries remain planned.
+  libraries are read-only and configured locally. Their absolute paths are
+  never sent to the peer. Removing a library revokes subsequent access.
+- Copied files require a separate grant on both endpoints. Up to 16 regular
+  files can be forwarded automatically. Received files are verified before
+  being placed on the native clipboard. Relay Inbox is excluded from forwarding
+  to prevent loops.
+- Direct transfers retain a local checkpoint for up to seven days. The
+  authenticated peer, filename, size, full hash and checkpoint prefix are
+  checked before resuming. Partial files are never opened automatically.
 - Clipboard history (when implemented) is stored locally and can be capped
   or cleared by the user.
 

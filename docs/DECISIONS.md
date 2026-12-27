@@ -249,3 +249,15 @@ rebuilding the hook when the set of views changes. Keep sharing exclusive.
 **Rationale:** independent global hooks can compete for suppression and leave
 keys held on a remote machine. A single router owns the physical layout,
 tracks each target and closes the affected sessions on input failure.
+
+## D019 — Scope file access and checkpoint direct transfers
+
+**Status:** accepted for Task 012 (2026-12-27)
+
+**Decision:** expose only locally selected read-only library roots. Bind
+direct-transfer checkpoints to the authenticated peer and file digest. Require
+separate consent for copied-file synchronization.
+
+**Rationale:** pairing alone should not grant filesystem access. Verified
+prefixes allow interrupted transfers to resume while preserving integrity.
+Separate clipboard consent makes automatic file disclosure explicit.

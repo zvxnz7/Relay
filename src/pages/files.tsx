@@ -1,72 +1,466 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { Link } from "react-router-dom";
+import {
+  ArrowDownToLine,
+  Folder,
+  FolderOpen,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Card,
+  CardHeader,
   CardTitle,
   CardDescription,
-  CardHeader,
   CardContent,
 } from "@/components/ui/card";
-import { FolderOpen } from "lucide-react";
-import { Link } from "react-router-dom";
-import { PageHeader } from "@/components/layout/page-header";
-import { EmptyState } from "@/components/empty-state";
-import { Button } from "@/components/ui/button";
 import { useSession } from "@/hooks/use-session";
+import { errorMessage } from "@/lib/tauri";
+
+interface Library {
+  id: string;
+  name: string;
+  path: string;
+}
+interface RemoteLibrary {
+  id: string;
+  name: string;
+}
+interface Entry {
+  path: string;
+  directory: boolean;
+  size: number;
+}
+interface Page {
+  entries: Entry[];
+  total: number;
+}
+type Response =
+  | { kind: "libraries"; libraries: RemoteLibrary[] }
+  | { kind: "page"; page: Page }
+  | { kind: "downloaded"; path: string };
+
+function sizeLabel(size: number) {
+  return size < 1024
+    ? `${size} B`
+    : size < 1024 ** 2
+      ? `${(size / 1024).toFixed(1)} KiB`
+      : `${(size / 1024 ** 2).toFixed(1)} MiB`;
+}
+
 export function FilesPage() {
-  const { session: s, busy, error, run } = useSession();
+  const { live, run, error: sessionError } = useSession();
+  const controllers = live.filter(
+    (s) => s.phase === "connected" && s.files && !s.host,
+  );
+  const [selected, setSelected] = useState("");
+  const session = controllers.find((s) => s.id === selected) ?? controllers[0];
+  const [local, setLocal] = useState<Library[]>([]);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [file, setFile] = useState("");
+  const [libraries, setLibraries] = useState<RemoteLibrary[]>([]);
+  const [library, setLibrary] = useState("");
   const [path, setPath] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<Page>();
+  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const dropZone = useRef<HTMLDivElement>(null);
+  const sessionId = session?.id;
+
+  const loadLocal = useCallback(async () => {
+    try {
+      setLocal(await invoke<Library[]>("libraries_list"));
+    } catch (e) {
+      setFailure(errorMessage(e));
+    }
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => void loadLocal(), 0);
+    return () => clearTimeout(timer);
+  }, [loadLocal]);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      setPage(undefined);
+      if (!sessionId) {
+        setLibraries([]);
+        return;
+      }
+      const query = library
+        ? { kind: "browse", id: library, path, offset }
+        : { kind: "list" };
+      invoke<Response>("library_request", {
+        id: sessionId,
+        request: query,
+      }).then(
+        (result) => {
+          if (!active) return;
+          if (result.kind === "libraries") setLibraries(result.libraries);
+          if (result.kind === "page") setPage(result.page);
+        },
+        (e) => {
+          if (active) setFailure(errorMessage(e));
+        },
+      );
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [sessionId, library, path, offset]);
+
+  useEffect(() => {
+    if (!isTauri() || !sessionId) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type !== "drop" || !dropZone.current) return;
+        const rect = dropZone.current.getBoundingClientRect();
+        const x = event.payload.position.x / window.devicePixelRatio;
+        const y = event.payload.position.y / window.devicePixelRatio;
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)
+          return;
+        setFailure("");
+        void (async () => {
+          try {
+            for (const dropped of event.payload.type === "drop"
+              ? event.payload.paths
+              : []) {
+              await invoke("session_send_file", {
+                id: sessionId,
+                path: dropped,
+              });
+            }
+            setMessage("Files queued for transfer");
+          } catch (e) {
+            setFailure(errorMessage(e));
+          }
+        })();
+      })
+      .then(
+        (stop) => {
+          if (disposed) stop();
+          else unlisten = stop;
+        },
+        (e) => {
+          if (!disposed) setFailure(errorMessage(e));
+        },
+      );
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [sessionId]);
+
+  async function action(work: () => Promise<void>) {
+    setBusy(true);
+    setFailure("");
+    setMessage("");
+    try {
+      await work();
+    } catch (e) {
+      setFailure(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function chooseLibrary(id: string) {
+    setLibrary(id);
+    setPath("");
+    setOffset(0);
+    setFailure("");
+  }
+  function navigate(next: string) {
+    setPath(next);
+    setOffset(0);
+  }
+
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader title="Files" />
-      {s?.files ? (
-        <Card className="m-6 max-w-2xl">
+      <div className="grid gap-4 p-6 xl:grid-cols-2">
+        <Card>
           <CardHeader>
-            <CardTitle>Send a file</CardTitle>
+            <CardTitle>Remote files</CardTitle>
             <CardDescription>
-              Send one regular file at a time. Files arrive in Relay Inbox under
-              the recipient’s home folder with a .download suffix. Verify the
-              sender before opening them.
+              Browse folders the host has explicitly shared. Downloads go to
+              Relay Inbox.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Input
-              aria-label="Absolute file path"
-              placeholder="Absolute file path on this computer"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-            />
-            <Button
-              disabled={!path.trim() || busy}
-              onClick={async () => {
-                if (
-                  await run("session_send_file", {
-                    path: path.trim(),
-                    id: s.id,
-                  })
-                )
-                  setPath("");
-              }}
-            >
-              Send file
-            </Button>
-            <p role="status" className="break-all text-sm">
-              {error || s.transfer}
-            </p>
+            {!session ? (
+              <p className="text-sm text-muted-foreground">
+                Connect a desktop with file exchange enabled to browse its
+                libraries.{" "}
+                <Link className="underline" to="/remote-desktop">
+                  Remote Desktop
+                </Link>
+              </p>
+            ) : (
+              <>
+                <select
+                  aria-label="File session"
+                  className="w-full rounded-md border bg-background p-2 text-sm"
+                  value={session.id}
+                  onChange={(e) => {
+                    setSelected(e.target.value);
+                    chooseLibrary("");
+                    setLibraries([]);
+                  }}
+                >
+                  {controllers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.peer}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => chooseLibrary("")}>
+                    Libraries
+                  </Button>
+                  {library && (
+                    <Button variant="outline" onClick={() => navigate("")}>
+                      Root
+                    </Button>
+                  )}
+                  {path && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        navigate(path.split("/").slice(0, -1).join("/"))
+                      }
+                    >
+                      Parent folder
+                    </Button>
+                  )}
+                </div>
+                {!library ? (
+                  libraries.length ? (
+                    libraries.map((l) => (
+                      <Button
+                        key={l.id}
+                        variant="outline"
+                        className="w-full justify-start"
+                        onClick={() => chooseLibrary(l.id)}
+                      >
+                        <FolderOpen /> {l.name}
+                      </Button>
+                    ))
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      The host has no shared libraries.
+                    </p>
+                  )
+                ) : (
+                  <>
+                    <p className="break-all text-sm text-muted-foreground">
+                      {libraries.find((l) => l.id === library)?.name} / {path}
+                    </p>
+                    {!page ? (
+                      <p className="text-sm">Loading folder…</p>
+                    ) : page.entries.length ? (
+                      page.entries.map((entry) => (
+                        <div
+                          key={entry.path}
+                          className="flex items-center justify-between gap-2 border-b py-2 text-sm"
+                        >
+                          <span className="min-w-0 break-all">
+                            {entry.directory ? (
+                              <Folder className="mr-1 inline size-4" />
+                            ) : null}
+                            {entry.path.split("/").at(-1)}
+                            {!entry.directory && (
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                {sizeLabel(entry.size)}
+                              </span>
+                            )}
+                          </span>
+                          {entry.directory ? (
+                            <Button
+                              variant="outline"
+                              onClick={() => navigate(entry.path)}
+                            >
+                              Open
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                void action(async () => {
+                                  const result = await invoke<Response>(
+                                    "library_request",
+                                    {
+                                      id: session.id,
+                                      request: {
+                                        kind: "download",
+                                        id: library,
+                                        path: entry.path,
+                                      },
+                                    },
+                                  );
+                                  if (result.kind === "downloaded")
+                                    setMessage(`Downloaded ${result.path}`);
+                                })
+                              }
+                            >
+                              <ArrowDownToLine /> Download
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        This folder is empty.
+                      </p>
+                    )}
+                    {page && (
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          disabled={offset === 0}
+                          onClick={() => setOffset(Math.max(0, offset - 128))}
+                        >
+                          Previous
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={offset + 128 >= page.total}
+                          onClick={() => setOffset(offset + 128)}
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+                <div
+                  ref={dropZone}
+                  className="space-y-2 rounded-lg border border-dashed p-4"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    <Upload className="mr-1 inline size-4" /> Drop local files
+                    here or enter an absolute path.
+                  </p>
+                  <Input
+                    aria-label="Local file path"
+                    placeholder="Absolute file path"
+                    value={file}
+                    onChange={(e) => setFile(e.target.value)}
+                  />
+                  <Button
+                    disabled={!file.trim() || busy}
+                    onClick={() =>
+                      void action(async () => {
+                        if (
+                          await run("session_send_file", {
+                            id: session.id,
+                            path: file.trim(),
+                          })
+                        ) {
+                          setFile("");
+                          setMessage("File queued");
+                        }
+                      })
+                    }
+                  >
+                    Send file
+                  </Button>
+                </div>
+                <p
+                  role="status"
+                  className="break-all text-sm text-muted-foreground"
+                >
+                  {session.transfer}
+                </p>
+              </>
+            )}
           </CardContent>
         </Card>
-      ) : (
-        <EmptyState
-          icon={FolderOpen}
-          title="File exchange is off"
-          description="Both computers must allow file exchange when pairing."
-          action={
-            <Button asChild>
-              <Link to="/remote-desktop">Remote Desktop</Link>
+        <Card>
+          <CardHeader>
+            <CardTitle>Shared libraries on this computer</CardTitle>
+            <CardDescription>
+              Grant paired desktop sessions read-only access to selected
+              folders. Removing a library revokes access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {local.map((l) => (
+              <div
+                key={l.id}
+                className="flex items-center justify-between gap-2 border-b pb-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{l.name}</p>
+                  <p className="break-all text-xs text-muted-foreground">
+                    {l.path}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  aria-label={`Remove ${l.name}`}
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () => {
+                      await invoke("libraries_remove", { id: l.id });
+                      await loadLocal();
+                    })
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+            {!local.length && (
+              <p className="text-sm text-muted-foreground">
+                No folders are shared.
+              </p>
+            )}
+            <Input
+              aria-label="Library name"
+              placeholder="Library name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Input
+              aria-label="Absolute folder path"
+              placeholder="Absolute folder path"
+              value={folder}
+              onChange={(e) => setFolder(e.target.value)}
+            />
+            <Button
+              disabled={!name.trim() || !folder.trim() || busy}
+              onClick={() =>
+                void action(async () => {
+                  await invoke("libraries_add", {
+                    name: name.trim(),
+                    path: folder.trim(),
+                  });
+                  setName("");
+                  setFolder("");
+                  await loadLocal();
+                })
+              }
+            >
+              Share folder
             </Button>
-          }
-        />
-      )}
+          </CardContent>
+        </Card>
+      </div>
+      <p role="status" className="px-6 text-sm text-muted-foreground">
+        {failure || sessionError || message}
+      </p>
     </div>
   );
 }

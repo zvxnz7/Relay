@@ -1,7 +1,8 @@
 //! Foreground sessions. Commands are local to the main webview.
 use crate::{AppError, Result};
-use relay_agent::desktop::{Desktop, Flow, Request, Status};
-use relay_identity::DataRole;
+use relay_agent::desktop::{Desktop, Flow, Request, Status, libraries};
+use relay_files::libraries::{Library, LibraryStore};
+use relay_identity::{DataRole, default_data_dir};
 use serde::Serialize;
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use tauri::State;
@@ -132,6 +133,18 @@ impl Pool {
             .send_file(path)
             .map_err(error)
     }
+    fn library_request(
+        &mut self,
+        id: &str,
+        request: libraries::Request,
+    ) -> Result<tokio::sync::oneshot::Receiver<std::result::Result<libraries::Response, String>>>
+    {
+        self.desktops
+            .get_mut(id)
+            .ok_or_else(|| error("Session no longer exists"))?
+            .library_request(request)
+            .map_err(error)
+    }
 }
 
 /// Enumerate local session workers and their current status.
@@ -164,6 +177,45 @@ pub fn session_send_file(
         .lock()
         .map_err(error)?
         .send_file(id.as_deref(), path)
+}
+
+/// Browse or download from a host's explicitly shared read-only libraries.
+#[tauri::command]
+pub async fn library_request(
+    state: State<'_, Session>,
+    id: String,
+    request: libraries::Request,
+) -> Result<libraries::Response> {
+    let reply = state
+        .0
+        .lock()
+        .map_err(error)?
+        .library_request(&id, request)?;
+    reply.await.map_err(error)?.map_err(error)
+}
+
+fn library_store() -> LibraryStore {
+    LibraryStore::new(default_data_dir(DataRole::Agent))
+}
+
+/// Local host configuration. These paths are never sent to a peer.
+#[tauri::command]
+pub fn libraries_list() -> Result<Vec<Library>> {
+    library_store().list().map_err(error)
+}
+
+/// The local user explicitly grants read-only access to this folder.
+#[tauri::command]
+pub fn libraries_add(name: String, path: PathBuf) -> Result<Library> {
+    library_store().add(name, &path).map_err(error)
+}
+
+/// Revoke a locally shared folder.
+#[tauri::command]
+pub fn libraries_remove(id: String) -> Result<()> {
+    library_store()
+        .remove(id.parse().map_err(error)?)
+        .map_err(error)
 }
 
 #[derive(Serialize)]

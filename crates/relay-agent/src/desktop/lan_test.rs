@@ -79,10 +79,11 @@ async fn isolated_host() -> Result<()> {
     }
     let mut c = timeout(12 * SECOND, wire::connect(&id, peer, addr, false, |_| {})).await??;
     let offer = Offer {
-        version: 2,
+        version: 4,
         host: false,
         control: true,
         clipboard: true,
+        clipboard_files: false,
         files: true,
         audio: false,
         width: 1280,
@@ -91,7 +92,7 @@ async fn isolated_host() -> Result<()> {
     };
     send(&mut c.control.0, &offer, 4096).await?;
     let host: Offer = recv(&mut c.control.1, 4096).await?;
-    assert!(host.control && host.host && host.files && host.clipboard && host.version == 2);
+    assert!(host.control && host.host && host.files && host.clipboard && host.version == 4);
     let size = relay_media::Size::new(host.width, host.height)?;
     let screen = relay_media::enumerate_displays()?
         .pop()
@@ -142,10 +143,11 @@ async fn isolated_host() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("relay-check.bin");
         std::fs::write(&path, vec![42u8; 500_000])?;
-        send(&mut c.files.0, &1u8, 8).await?;
-        let sent = exchange::upload(&mut c.files.0, path, id.device_id(), peer).await?;
-        assert_eq!(recv::<u8>(&mut c.files.1, 8).await?, 2);
-        assert_eq!(recv::<String>(&mut c.files.1, 64).await?, sent);
+        let me = id.device_id().to_owned();
+        let target = peer.to_owned();
+        let offer =
+            tokio::task::spawn_blocking(move || exchange::prepare(path, me, target)).await??;
+        resumable::send_one(&mut c.files.0, &mut c.receipts.1, offer, None, &state).await?;
         println!("File verified");
         for _ in 0..36 {
             send(&mut c.control.0, &Control::Pulse, 256).await?;
