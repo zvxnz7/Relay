@@ -41,12 +41,21 @@ impl Session {
     pub(crate) fn stop_host_if_present(&self, peer: &str, display: &str) -> Result<()> {
         let id = format!("host:{display}");
         let mut pool = self.0.lock().map_err(error)?;
-        if pool
+        let sessions: Vec<_> = pool
             .list()?
-            .iter()
-            .any(|session| session.id == id && session.status.peer == peer)
-        {
-            pool.stop(Some(&id))?;
+            .into_iter()
+            .filter(|session| session.status.host && session.status.peer == peer)
+            .map(|session| session.id)
+            .collect();
+        // A saved display key may outlive its runtime ID. If it cannot be
+        // resolved, stop this peer's host sessions conservatively on revocation.
+        let matching = sessions.iter().any(|session| session == &id);
+        let unresolved_key =
+            display.starts_with("win-monitor:") || display.starts_with("x11-output:");
+        for session in sessions {
+            if (!matching && unresolved_key) || session == id {
+                pool.stop(Some(&session))?;
+            }
         }
         Ok(())
     }

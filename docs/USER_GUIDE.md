@@ -58,6 +58,16 @@ a private X11 display with a terminal. See [the README](../README.md#headless-li
 for prerequisites and pairing commands. The private display shares the agent
 account's filesystem and process permissions.
 
+The headless command also accepts `--size WIDTHxHEIGHT` for an even-sized
+virtual display and `--application /absolute/path` with repeated `--app-arg=…`
+arguments for a specific application. Without these options it opens xterm at
+1280 × 720. Arguments are passed directly to the application.
+
+Saved display assignments are resolved again when Relay reconnects. If a
+display is unavailable or its identity changed, select and save it again in
+Displays. Older assignments made with temporary display IDs also need to be
+saved again. On X11 the saved identity follows the output connector.
+
 ## Daily operation
 
 Optional login startup and tray operation are configured in **Settings**.

@@ -11,6 +11,7 @@ mod codec;
 mod frame;
 #[cfg(windows)]
 pub mod gpu;
+mod persistent_display;
 mod queue;
 
 pub use capture::{
@@ -29,6 +30,7 @@ pub use codec::{D3d11Frame, NativeGpuEncoder};
 #[cfg(feature = "native-ffmpeg")]
 pub use codec::{NativeDecodedFrame, NativeDecoder, NativeEncoder, native_encoder_capabilities};
 pub use frame::{Cursor, CursorShape, CursorShapeKind, MediaTime, RawFrame, Rect, Size};
+pub use persistent_display::display_persistence_key;
 pub use queue::LatestQueue;
 
 /// Errors are deliberately independent of any UI or transport error type.

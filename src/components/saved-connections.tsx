@@ -17,6 +17,7 @@ interface SavedConnection {
   peer: string;
   name: string | null;
   display: string;
+  displayLabel?: string | null;
   host: boolean;
   address: string;
 }
@@ -114,7 +115,10 @@ export function SavedConnections() {
                 )}
               </p>
               <p className="break-all text-xs text-muted-foreground">
-                {connection.address} · {connection.display}
+                {connection.address} ·{" "}
+                {connection.displayLabel ?? (
+                  <Localized text="Display unavailable" />
+                )}
               </p>
             </div>
             <div className="flex gap-2">

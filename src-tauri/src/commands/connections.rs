@@ -51,6 +51,53 @@ fn valid(request: &Request) -> bool {
             .is_none_or(|config| config.relay_token.is_none())
 }
 
+/// Saved keys identify a monitor or connector. Capture IDs are valid only for
+/// the current OS session, so resolve them again before restoring access.
+fn resolve_display(displays: &[relay_media::Display], key: &str) -> Result<String> {
+    resolve_display_by(displays, key, |display| {
+        relay_media::display_persistence_key(display).ok()
+    })
+}
+
+fn resolve_display_by(
+    displays: &[relay_media::Display],
+    key: &str,
+    identity: impl Fn(&relay_media::Display) -> Option<String>,
+) -> Result<String> {
+    let mut matches = displays.iter().filter(|display| {
+        display.id.0 == key || identity(display).is_some_and(|saved| saved == key)
+    });
+    let display = matches
+        .next()
+        .ok_or_else(|| error("Saved display is unavailable. Reassign it in Displays."))?;
+    if matches.next().is_some() {
+        return Err(error(
+            "Saved display identity is ambiguous. Reassign it in Displays.",
+        ));
+    }
+    Ok(display.id.0.clone())
+}
+
+fn persistence_key(id: &str) -> Result<String> {
+    let displays = relay_media::enumerate_displays().map_err(error)?;
+    let display = displays
+        .iter()
+        .find(|display| display.id.0 == id)
+        .ok_or_else(|| error("The selected display is no longer available"))?;
+    relay_media::display_persistence_key(display).map_err(error)
+}
+
+fn resolve_request(mut request: Request) -> Result<Request> {
+    if request.display.starts_with("dxgi:") || request.display.starts_with("x11:") {
+        return Err(error(
+            "This saved display used a temporary identity. Select and save the display again.",
+        ));
+    }
+    let displays = relay_media::enumerate_displays().map_err(error)?;
+    request.display = resolve_display(&displays, &request.display)?;
+    Ok(request)
+}
+
 fn load(path: &Path) -> Result<Stored> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -101,6 +148,7 @@ pub struct View {
     peer: String,
     name: Option<String>,
     display: String,
+    display_label: Option<String>,
     host: bool,
     address: String,
 }
@@ -154,6 +202,12 @@ impl Connections {
                 "This connection cannot be saved. Relay access tokens are never stored.",
             ));
         }
+        let runtime_display = request.display.clone();
+        request.display = persistence_key(&runtime_display)?;
+        self.remember_resolved(request, Some(&runtime_display))
+    }
+
+    fn remember_resolved(&self, request: Request, legacy_display: Option<&str>) -> Result<()> {
         let stored = self.stored.lock().map_err(error)?;
         let exists = stored.requests.iter().any(|r| {
             r.host == request.host && r.peer == request.peer && r.display == request.display
@@ -165,7 +219,7 @@ impl Connections {
         self.change(|stored| {
             stored.requests.retain(|r| {
                 !(r.host == request.host
-                    && r.display == request.display
+                    && (r.display == request.display || legacy_display == Some(r.display.as_str()))
                     && (request.host || r.peer == request.peer))
             });
             stored.requests.push(request);
@@ -173,13 +227,41 @@ impl Connections {
     }
 
     pub(crate) fn forget_host(&self, peer: Option<&str>, display: Option<&str>) -> Result<()> {
+        // A caller may use a current capture ID or the saved monitor key. An
+        // unavailable legacy ID can still be removed directly from storage.
+        let mut unresolved = None;
+        let display = if let Some(id) = display {
+            let stored = self.stored.lock().map_err(error)?;
+            let is_saved = stored.requests.iter().any(|r| r.host && r.display == id);
+            drop(stored);
+            if is_saved {
+                Some(id.to_owned())
+            } else {
+                match persistence_key(id) {
+                    Ok(key) => Some(key),
+                    Err(error) if id.starts_with("dxgi:") || id.starts_with("x11:") => {
+                        unresolved = Some(error.to_string());
+                        None
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        } else {
+            None
+        };
         self.change(|stored| {
             stored.requests.retain(|r| {
                 !(r.host
                     && peer.is_none_or(|p| p == r.peer)
-                    && display.is_none_or(|d| d == r.display))
+                    && display.as_ref().is_none_or(|d| d == &r.display))
             })
-        })
+        })?;
+        if let Some(reason) = unresolved {
+            return Err(error(format!(
+                "The display was unavailable, so all matching saved sharing access was revoked. {reason}"
+            )));
+        }
+        Ok(())
     }
 
     pub(crate) fn forget_controller(&self, peer: &str) -> Result<()> {
@@ -193,7 +275,7 @@ impl Connections {
             return;
         };
         for request in stored.requests.iter().filter(|r| r.host) {
-            if let Err(e) = sessions.start_request(request.clone())
+            if let Err(e) = resolve_request(request.clone()).and_then(|r| sessions.start_request(r))
                 && let Ok(mut errors) = self.restore_errors.lock()
             {
                 errors.push(format!(
@@ -205,14 +287,16 @@ impl Connections {
     }
 
     fn request(&self, peer: &str, display: &str, host: bool) -> Result<Request> {
-        self.stored
+        let request = self
+            .stored
             .lock()
             .map_err(error)?
             .requests
             .iter()
             .find(|r| r.peer == peer && r.display == display && r.host == host)
             .cloned()
-            .ok_or_else(|| error("Saved connection no longer exists"))
+            .ok_or_else(|| error("Saved connection no longer exists"))?;
+        resolve_request(request)
     }
 }
 
@@ -221,6 +305,17 @@ pub fn connections_list(connections: State<'_, Connections>) -> Result<Connectio
     let stored = connections.stored.lock().map_err(error)?;
     let mut errors = connections.restore_errors.lock().map_err(error)?.clone();
     errors.extend(connections.load_error.iter().cloned());
+    let displays = if stored.requests.is_empty() {
+        Vec::new()
+    } else {
+        match relay_media::enumerate_displays() {
+            Ok(displays) => displays,
+            Err(error) => {
+                errors.push(format!("Could not read local displays: {error}"));
+                Vec::new()
+            }
+        }
+    };
     let mut names = std::collections::BTreeMap::new();
     for role in [DataRole::Agent, DataRole::Controller] {
         if !stored
@@ -247,6 +342,10 @@ pub fn connections_list(connections: State<'_, Connections>) -> Result<Connectio
                 peer: r.peer.clone(),
                 name: names.get(&(r.host, r.peer.clone())).cloned(),
                 display: r.display.clone(),
+                display_label: resolve_display(&displays, &r.display)
+                    .ok()
+                    .and_then(|id| displays.iter().find(|display| display.id.0 == id))
+                    .map(|display| display.name.clone()),
                 host: r.host,
                 address: r.address.to_string(),
             })
@@ -284,9 +383,19 @@ pub fn connection_forget(
     host: bool,
 ) -> Result<()> {
     if host {
-        connections.forget_host(Some(&peer), Some(&display))?;
-        sessions.stop_host_if_present(&peer, &display)?;
-        return Ok(());
+        let runtime_display = match relay_media::enumerate_displays()
+            .map_err(error)
+            .and_then(|displays| resolve_display(&displays, &display))
+        {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::warn!(%error, "Could not resolve revoked display");
+                display.clone()
+            }
+        };
+        let stopped = sessions.stop_host_if_present(&peer, &runtime_display);
+        let revoked = connections.forget_host(Some(&peer), Some(&display));
+        return stopped.and(revoked);
     }
     connections.change(|stored| {
         stored
@@ -328,12 +437,15 @@ mod tests {
             load_error: None,
             restore_errors: Mutex::new(Vec::new()),
         };
-        connections.remember(request(true)).unwrap();
+        let mut saved_request = request(true);
+        saved_request.keep_available = true;
+        saved_request.display = "x11-output:HDMI-1".into();
+        connections.remember_resolved(saved_request, None).unwrap();
         let saved = load(&path).unwrap();
         assert_eq!(saved.requests.len(), 1);
         assert!(saved.requests[0].keep_available);
         connections
-            .forget_host(Some(&"b".repeat(64)), Some("display-1"))
+            .forget_host(Some(&"b".repeat(64)), Some("x11-output:HDMI-1"))
             .unwrap();
         assert!(load(&path).unwrap().requests.is_empty());
         let mut token_request = request(false);
@@ -343,6 +455,52 @@ mod tests {
             relay_token: Some("secret".into()),
         });
         assert!(connections.remember(token_request).is_err());
+    }
+
+    #[test]
+    fn saved_display_resolves_new_runtime_ids_and_rejects_ambiguity() {
+        let display = |id: &str| relay_media::Display {
+            id: relay_media::DisplayId(id.into()),
+            name: "HDMI-1".into(),
+            size: relay_media::Size {
+                width: 1920,
+                height: 1080,
+            },
+            bounds: relay_media::Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            refresh_hz: None,
+            adapter: "test".into(),
+        };
+        let identity = |_: &relay_media::Display| Some("x11-output:HDMI-1".into());
+        let displays = [display("x11:42")];
+        assert_eq!(
+            resolve_display_by(&displays, "x11-output:HDMI-1", identity).unwrap(),
+            "x11:42"
+        );
+        assert_eq!(
+            resolve_display_by(&displays, "x11:42", identity).unwrap(),
+            "x11:42"
+        );
+        assert!(resolve_display_by(&displays, "missing", identity).is_err());
+        assert!(
+            resolve_display_by(
+                &[display("x11:42"), display("x11:43")],
+                "x11-output:HDMI-1",
+                identity
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn legacy_runtime_ids_require_a_new_display_selection() {
+        let mut old = request(false);
+        old.display = "x11:42".into();
+        assert!(resolve_request(old).is_err());
     }
 
     #[test]

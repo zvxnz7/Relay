@@ -1,8 +1,11 @@
+import { remoteDesktopPolish } from "@/lib/remote-desktop-pl";
+
 /** Relay's supported interface languages. Untranslated text falls back to English. */
 export type Locale = "en" | "pl";
 export const LOCALE_KEY = "relay.locale.v1";
 
 const polish: Record<string, string> = {
+  ...remoteDesktopPolish,
   "Primary navigation": "Nawigacja główna",
   "Manage paired computers, shortcuts and host permissions in":
     "Zarządzaj sparowanymi komputerami, skrótami i uprawnieniami hosta w sekcjach",

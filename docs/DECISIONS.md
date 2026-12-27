@@ -573,3 +573,18 @@ Both peers still negotiate the current wire version.
 **Rationale** - Updating both applications should preserve established
 certificate pins. Version 1 pairing did not bind the comparison code to the
 TLS session and remains ineligible.
+
+## D045 - Resolve saved displays using local monitor identities
+
+**Status** - Accepted for Task 015 (2026-12-27)
+
+**Decision** - Store Windows monitor interface identities and Linux X11 output
+names for saved assignments. Resolve them against a fresh enumeration before
+starting capture or a controller session. Reject ambiguous or missing matches.
+Require users to select and save again for legacy runtime IDs. Keep runtime
+capture IDs for active sessions only.
+
+**Rationale** - DXGI adapter LUIDs and X11 resource IDs can change across
+restarts. Windows monitor interface paths can change with ports or drivers,
+and X11 names identify connectors rather than physical monitors. A missing
+identity must never silently select another screen.

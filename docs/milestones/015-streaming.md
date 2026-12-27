@@ -9,6 +9,8 @@
 - Direct and relay RTT measurements adjust bitrate conservatively. Concurrent hosted displays share a weighted 80 Mbit/s target budget by default. Allocation is revisited every two seconds and unused capacity is redistributed.
 - The host profile is available in Remote Desktop and is retained in saved connection requests. Existing saved requests default to automatic.
 - Existing multi-display sessions, saved assignments, cursor compositing, physical input routing and file exchange remain in place.
+- Saved assignments resolve Windows monitor interface identities or Linux X11 output names against the current display inventory. Missing, ambiguous and legacy runtime identities require a new selection. X11 names identify connectors, and Windows identities may change when a monitor is moved or its driver changes.
+- The headless Linux display supports a bounded custom size and an explicitly selected application. An isolated 1600 × 900 Xvfb session passed pairing, video, pointer input, clipboard and file transfer checks.
 
 ## Validation
 
@@ -21,6 +23,6 @@ The Windows media and agent test suites, strict Clippy and the Tauri all-targets
 - Actual HEVC and AV1 hardware encoding has not been validated on a compatible GPU. Driver support, FFmpeg encoder options and distribution licensing must be checked on each target system. FFmpeg and codec libraries are not bundled by this change.
 - Real 4K and 120 fps capture, display presentation, thermal behavior and sustained bandwidth have not been measured. The executable pipeline uses CPU BGRA capture and conversion, so its targets depend on hardware and workload. The optional native GPU path is not integrated into foreground streaming.
 - The automatic decoder is delegated to FFmpeg. Software fallback and GPU decoding need validation on each supported device.
-- This change does not add gamepad forwarding or a new keyboard-layout translation mode. Existing keyboard routing uses physical HID usages. Cursor compositing remains part of the video stream, and the existing input router governs monitor transitions.
-- Virtual displays and headless capture require an available display backend. Physical display creation, Linux input suppression and new drag targets are outside this change. Existing Linux X11/Xvfb and file-transfer behavior remain subject to their platform limitations.
+- Keyboard routing uses physical HID usages. Cursor compositing remains part of the video stream, and the input router governs monitor transitions. Physical cursor timing and keyboard layouts still require platform testing.
+- Virtual displays and headless capture require an available display backend. Physical display creation and Linux input suppression remain platform limitations. Monitor identity behavior on physical Windows displays has not been validated.
 - The budget limits encoder targets rather than measuring or policing all network traffic. Streams converge after the next two-second sample, and video bitrate changes restart the encoder at a keyframe.

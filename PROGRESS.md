@@ -540,3 +540,13 @@ transport (see docs/ROADMAP.md M1).
 - Linux unit tests and strict Clippy passed. An isolated 1600 × 900 Xvfb
   end-to-end test verified pairing, video, pointer input, clipboard round trip
   and file transfer. No physical input or privileged operations were used.
+
+### Task 015 follow-up — persistent display identities and localization
+
+- Saved connections resolve monitor identities against the current inventory.
+  Missing, ambiguous and legacy runtime IDs require a new selection. Windows
+  monitor paths can change with ports or drivers. X11 output names identify
+  connectors.
+- Localized the Remote Desktop controls and video options in Polish. Frontend
+  checks and the production build passed. Windows physical monitor identity
+  behavior remains unverified.

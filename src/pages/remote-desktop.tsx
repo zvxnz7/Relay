@@ -20,6 +20,7 @@ import { AudioOptionsPanel } from "@/components/audio-options";
 import { DEFAULT_AUDIO } from "@/lib/audio";
 import { VideoOptions } from "@/components/video-options";
 import type { VideoProfile } from "@/lib/video";
+import { useLocale } from "@/hooks/use-locale";
 
 /** Desktop streaming uses the UDP port immediately after the pairing port. */
 function desktopAddress(endpoint: string): string {
@@ -74,6 +75,7 @@ const permissions = [
   ],
 ] as const;
 function PairForm() {
+  const { t } = useLocale();
   const { run, busy, live } = useSession();
   const displays = useSessionDisplays();
   const devices = useDevices();
@@ -174,10 +176,11 @@ function PairForm() {
     >
       <Card>
         <CardHeader>
-          <CardTitle>Start a desktop session</CardTitle>
+          <CardTitle>{t("Start a desktop session")}</CardTitle>
           <CardDescription>
-            Choose a previously paired computer. The host must also authorize
-            this session.
+            {t(
+              "Choose a previously paired computer. The host must also authorize this session.",
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -206,12 +209,12 @@ function PairForm() {
                   });
                 }}
               >
-                {value ? "Share this PC" : "View another PC"}
+                {t(value ? "Share this PC" : "View another PC")}
               </Button>
             ))}
           </div>
           <label className="block space-y-1">
-            <span>Paired computer</span>
+            <span>{t("Paired computer")}</span>
             <select
               className="h-9 w-full rounded-md border bg-background px-3 text-sm"
               value={peer}
@@ -223,7 +226,7 @@ function PairForm() {
                 }
               }}
             >
-              <option value="">Select a trusted computer</option>
+              <option value="">{t("Select a trusted computer")}</option>
               {trusted.map((device) => (
                 <option key={device.deviceId} value={device.deviceId}>
                   {device.name}
@@ -233,9 +236,9 @@ function PairForm() {
           </label>
           {trusted.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              Pair a computer first in{" "}
+              {t("Pair a computer first in")}{" "}
               <Link to="/devices" className="text-primary underline">
-                Devices
+                {t("Devices")}
               </Link>
               .
             </p>
@@ -251,7 +254,7 @@ function PairForm() {
           )}
           <label className="block space-y-1">
             <span>
-              {host ? "Local listen address" : "Host IP address and port"}
+              {t(host ? "Local listen address" : "Host IP address and port")}
             </span>
             <Input
               value={address}
@@ -260,22 +263,24 @@ function PairForm() {
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            {host
-              ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
-              : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection."}
+            {t(
+              host
+                ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
+                : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection.",
+            )}
           </p>
           {host && (
             <VideoOptions value={videoProfile} onChange={setVideoProfile} />
           )}
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-center justify-between gap-3">
-              <span>Use self-hosted internet connectivity</span>
+              <span>{t("Use self-hosted internet connectivity")}</span>
               <Switch checked={internet} onCheckedChange={setInternet} />
             </label>
             {internet && (
               <>
                 <label className="block space-y-1">
-                  <span>Self-hosted relay URL</span>
+                  <span>{t("Self-hosted relay URL")}</span>
                   <Input
                     value={relayUrl}
                     onChange={(e) => setRelayUrl(e.target.value)}
@@ -283,7 +288,7 @@ function PairForm() {
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span>Relay access token (if required)</span>
+                  <span>{t("Relay access token (if required)")}</span>
                   <Input
                     type="password"
                     autoComplete="off"
@@ -293,7 +298,7 @@ function PairForm() {
                 </label>
                 {!host && (
                   <label className="block space-y-1">
-                    <span>Host connection ticket</span>
+                    <span>{t("Host connection ticket")}</span>
                     <Input
                       value={ticket}
                       onChange={(e) => setTicket(e.target.value)}
@@ -302,8 +307,9 @@ function PairForm() {
                   </label>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  A reachable direct address is tried first. Share the host
-                  ticket through a trusted channel. Both devices must be paired.
+                  {t(
+                    "A reachable direct address is tried first. Share the host ticket through a trusted channel. Both devices must be paired.",
+                  )}
                 </p>
               </>
             )}
@@ -311,13 +317,17 @@ function PairForm() {
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-start gap-4">
               <span className="flex-1">
-                {host
-                  ? "Remember access on this computer"
-                  : "Remember this connection"}
+                {t(
+                  host
+                    ? "Remember access on this computer"
+                    : "Remember this connection",
+                )}
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  {host
-                    ? "Allow this paired computer to reconnect with these permissions whenever Relay runs. Revoke access in Devices."
-                    : "Save these settings for one-click reconnection from Devices."}
+                  {t(
+                    host
+                      ? "Allow this paired computer to reconnect with these permissions whenever Relay runs. Revoke access in Devices."
+                      : "Save these settings for one-click reconnection from Devices.",
+                  )}
                 </span>
               </span>
               <Switch
@@ -328,17 +338,17 @@ function PairForm() {
             </label>
             {relayToken.trim() && (
               <p className="text-xs text-muted-foreground">
-                Connections using a relay access token cannot be saved.
+                {t("Connections using a relay access token cannot be saved.")}
               </p>
             )}
             {host && !rememberAccess && (
               <label className="flex items-start gap-4">
                 <span className="flex-1">
-                  Allow repeat connections
+                  {t("Allow repeat connections")}
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    Keep this display available to the selected paired computer
-                    until you stop sharing or close Relay. The permissions below
-                    apply to each connection.
+                    {t(
+                      "Keep this display available to the selected paired computer until you stop sharing or close Relay. The permissions below apply to each connection.",
+                    )}
                   </span>
                 </span>
                 <Switch
@@ -350,13 +360,13 @@ function PairForm() {
             {permissions.map(([key, title, description]) => (
               <label key={key} className="flex items-start gap-4">
                 <span className="flex-1">
-                  {title}
+                  {t(title)}
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {description}
+                    {t(description)}
                   </span>
                 </span>
                 <Switch
-                  aria-label={title}
+                  aria-label={t(title)}
                   checked={grants[key]}
                   disabled={
                     key === "clipboardFiles" &&
@@ -390,12 +400,14 @@ function PairForm() {
       <Card>
         <CardHeader>
           <CardTitle>
-            {host ? "Display to share" : "Assign a local display"}
+            {t(host ? "Display to share" : "Assign a local display")}
           </CardTitle>
           <CardDescription>
-            {host
-              ? "Only the selected display is streamed."
-              : "The session fills the selected physical monitor."}
+            {t(
+              host
+                ? "Only the selected display is streamed."
+                : "The session fills the selected physical monitor.",
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -414,7 +426,7 @@ function PairForm() {
           ) : (
             <p>
               {displays.status === "loading"
-                ? "Reading layout…"
+                ? t("Reading layout…")
                 : displays.message}
             </p>
           )}
@@ -432,15 +444,17 @@ function PairForm() {
               </p>
             ))}
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Both sides must enable each permission. During control, press Ctrl +
-            Alt + Shift + F12 to end the session. Use only with a trusted
-            computer.
+            {t(
+              "Both sides must enable each permission. During control, press Ctrl + Alt + Shift + F12 to end the session. Use only with a trusted computer.",
+            )}
           </p>
           <Button type="submit" disabled={!valid || busy} className="w-full">
             <ShieldCheck />
-            {host
-              ? "Allow this peer to view my screen"
-              : "Connect to verified host"}
+            {t(
+              host
+                ? "Allow this peer to view my screen"
+                : "Connect to verified host",
+            )}
           </Button>
         </CardContent>
       </Card>
@@ -448,12 +462,13 @@ function PairForm() {
   );
 }
 export function RemoteDesktopPage() {
+  const { t } = useLocale();
   const { session, sessions, selectSession, error, run, busy } = useSession();
   return (
     <div>
       <PageHeader
         title="Remote Desktop"
-        description="Direct encrypted sessions over QUIC and TLS 1.3."
+        description="Encrypted desktop sessions over QUIC and TLS 1.3."
       />
       <div className="space-y-4 p-6">
         {error && (
@@ -465,7 +480,7 @@ export function RemoteDesktopPage() {
           <Card key={s.id}>
             <CardHeader>
               <CardTitle>
-                {s.host ? "Sharing" : "Viewing"} · {s.display}
+                {t(s.host ? "Sharing" : "Viewing")} · {s.display}
               </CardTitle>
               <CardDescription>{s.detail}</CardDescription>
             </CardHeader>
@@ -473,7 +488,7 @@ export function RemoteDesktopPage() {
               <p className="break-all font-mono text-xs">{s.peer}</p>
               {s.internetTicket && (
                 <label className="block space-y-1">
-                  <span>Connection ticket · select to copy</span>
+                  <span>{t("Connection ticket · select to copy")}</span>
                   <Input
                     readOnly
                     value={s.internetTicket}
@@ -483,7 +498,7 @@ export function RemoteDesktopPage() {
               )}
               {s.path && (
                 <p className="text-xs text-muted-foreground">
-                  Path · {s.path.kind}
+                  {t("Path")} · {t(s.path.kind)}
                   {s.path.rttMs !== null && ` · ${s.path.rttMs} ms RTT`}
                   {s.path.kind === "relay" &&
                     ` · ↑ ${Math.round(s.path.uploadBytesPerSecond / 1024)} KiB/s · ↓ ${Math.round(s.path.downloadBytesPerSecond / 1024)} KiB/s`}
@@ -491,50 +506,56 @@ export function RemoteDesktopPage() {
               )}
               {s.host && s.listenPort && (
                 <p className="text-xs text-muted-foreground">
-                  Listen port · {s.listenPort}
+                  {t("Listen port")} · {s.listenPort}
                 </p>
               )}
               {s.phase === "connected" && (
                 <>
                   <p>
-                    {s.frames} frames {s.host ? "sent" : "presented"}
+                    {s.frames} {t(s.host ? "frames sent" : "frames presented")}
                   </p>
                   {s.videoBitrate && (
                     <p className="text-xs text-muted-foreground">
-                      Video target · {(s.videoBitrate / 1_000_000).toFixed(2)}{" "}
-                      Mbps
+                      {t("Video target")} ·{" "}
+                      {(s.videoBitrate / 1_000_000).toFixed(2)} Mbps
                     </p>
                   )}
                   {s.audioBitrate && (
                     <p className="text-xs text-muted-foreground">
-                      Audio · {Math.round(s.audioBitrate / 1000)} kbps
-                      {s.audioBufferMs ? ` · ${s.audioBufferMs} ms buffer` : ""}
+                      {t("Audio")} · {Math.round(s.audioBitrate / 1000)} kbps
+                      {s.audioBufferMs
+                        ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
+                        : ""}
                       {s.audioPlayoutMs
-                        ? ` · ${s.audioPlayoutMs} ms receiver delay`
+                        ? ` · ${s.audioPlayoutMs} ms ${t("receiver delay")}`
                         : ""}
                     </p>
                   )}
                   {s.microphoneBitrate && (
                     <p className="text-xs text-muted-foreground">
-                      Microphone · {Math.round(s.microphoneBitrate / 1000)} kbps
-                      {s.audioBufferMs ? ` · ${s.audioBufferMs} ms buffer` : ""}
+                      {t("Microphone")} ·{" "}
+                      {Math.round(s.microphoneBitrate / 1000)} kbps
+                      {s.audioBufferMs
+                        ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
+                        : ""}
                     </p>
                   )}
                   {s.audioError && (
                     <p role="alert" className="text-sm text-destructive">
-                      Audio unavailable · {s.audioError}
+                      {t("Audio unavailable")} · {s.audioError}
                     </p>
                   )}
                   {permissions.map(([key, title]) => (
                     <p key={key}>
-                      {title} · {s[key] ? "Enabled" : "Off"}
+                      {t(title)} · {t(s[key] ? "Enabled" : "Off")}
                     </p>
                   ))}
                 </>
               )}
               <p>
-                Press Ctrl + Alt + Shift + F12 during control for emergency
-                release.
+                {t(
+                  "Press Ctrl + Alt + Shift + F12 during control for emergency release.",
+                )}
               </p>
               {s.phase === "error" && (
                 <p role="alert" className="text-destructive">
@@ -548,14 +569,16 @@ export function RemoteDesktopPage() {
                     disabled={session?.id === s.id}
                     onClick={() => selectSession(s.id)}
                   >
-                    Select session
+                    {t("Select session")}
                   </Button>
                   <Button
                     variant="destructive"
                     disabled={busy}
                     onClick={() => void run("session_stop", { id: s.id })}
                   >
-                    {s.host ? "Stop sharing and revoke access" : "Disconnect"}
+                    {t(
+                      s.host ? "Stop sharing and revoke access" : "Disconnect",
+                    )}
                   </Button>
                   {s.host && (
                     <Button
@@ -568,7 +591,7 @@ export function RemoteDesktopPage() {
                         })
                       }
                     >
-                      Pause sharing
+                      {t("Pause sharing")}
                     </Button>
                   )}
                 </div>
@@ -576,7 +599,7 @@ export function RemoteDesktopPage() {
             </CardContent>
           </Card>
         ))}
-        {session ? <PairForm /> : !session && !error ? "Loading…" : null}
+        {session ? <PairForm /> : !session && !error ? t("Loading…") : null}
       </div>
     </div>
   );
