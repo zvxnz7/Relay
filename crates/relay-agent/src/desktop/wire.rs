@@ -43,6 +43,12 @@ pub async fn send<T: Serialize>(s: &mut quinn::SendStream, v: &T, limit: u64) ->
     Ok(())
 }
 pub async fn recv<T: DeserializeOwned>(r: &mut quinn::RecvStream, limit: u64) -> Result<T> {
+    Ok(bincode::options()
+        .with_limit(limit)
+        .deserialize(&recv_bytes(r, limit).await?)?)
+}
+
+pub async fn recv_bytes(r: &mut quinn::RecvStream, limit: u64) -> Result<Vec<u8>> {
     let mut prefix = [0; 4];
     r.read_exact(&mut prefix).await?;
     let n = u32::from_be_bytes(prefix);
@@ -51,7 +57,7 @@ pub async fn recv<T: DeserializeOwned>(r: &mut quinn::RecvStream, limit: u64) ->
     }
     let mut bytes = vec![0; n as usize];
     r.read_exact(&mut bytes).await?;
-    Ok(bincode::options().with_limit(limit).deserialize(&bytes)?)
+    Ok(bytes)
 }
 async fn channel(c: &quinn::Connection, host: bool, tag: u8) -> Result<Pair> {
     let (mut tx, mut rx) = if host {
