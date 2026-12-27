@@ -87,12 +87,13 @@ should map to `DropOffer` and obtain local approval before transfer.
 
 ## Limitations
 
-Physical Windows and Linux clipboard behavior, native drag-out and ext-only
-Wayland notifications remain unverified. Clipboard file promises and Windows
+Physical Windows and Linux clipboard behavior and native dragging remain
+unverified. Private virtual displays cover ext-only Wayland notifications and
+Linux native panel dragging. Clipboard file promises and Windows
 virtual-file COM providers are not implemented. Native format fidelity depends
 on the clipboard owner. Local users able to modify a share are trusted, and
-filesystem semantics vary on network mounts. Standalone drag-out is opt-in and
-remote-panel drop targets still require host integration.
+filesystem semantics vary on network mounts. The standalone panel host uses
+simulated devices. Production remote-panel integration remains future work.
 
 ## Commits
 
