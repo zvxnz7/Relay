@@ -365,3 +365,31 @@ fn scheduling_backpressure_and_limits() {
     assert!(tx.try_send(Message::Cancel { id: c }).is_err());
     drop(rx);
 }
+
+#[test]
+fn low_bandwidth_still_grants_bytes_to_each_active_job() {
+    let now = Instant::now();
+    let mut manager = TransferManager::new(
+        Limits {
+            active: 2,
+            per_device: 1,
+            bytes_per_second: Some(1),
+        },
+        now,
+    )
+    .unwrap();
+    let a = manager.enqueue("a".into(), Priority::Normal, 10).unwrap();
+    let b = manager.enqueue("b".into(), Priority::Normal, 10).unwrap();
+    assert!(manager.start_next(now).is_some());
+    assert!(manager.start_next(now).is_some());
+    assert_eq!(manager.permit(a, 1, now).unwrap(), 0);
+    assert_eq!(manager.permit(b, 1, now).unwrap(), 0);
+    assert_eq!(
+        manager.permit(a, 1, now + Duration::from_secs(2)).unwrap(),
+        1
+    );
+    assert_eq!(
+        manager.permit(b, 1, now + Duration::from_secs(4)).unwrap(),
+        1
+    );
+}

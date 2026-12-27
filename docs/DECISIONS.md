@@ -224,3 +224,16 @@ Older trust records remain on disk but require fresh pairing.
 **Rationale:** a peer could vary a supplied nonce to search for a matching
 six-digit code. Binding the comparison to the TLS session prevents that
 offline nonce search.
+
+## D017 — Reconcile the media worktree
+
+**Status:** accepted (2026-12-27)
+
+**Decision:** retain the unified workspace implementation of the file and
+clipboard engines, and merge the media branch history. Carry forward its
+low-bandwidth scheduling and duration fixes with their regression test.
+
+**Rationale:** the feature's engine commits were previously integrated into
+the workspace and subsequently extended. Replacing the workspace with the
+older branch would discard those integrations. Scoped file access and
+explicit clipboard synchronization remain required.

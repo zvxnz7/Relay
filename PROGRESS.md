@@ -177,3 +177,10 @@ transport (see docs/ROADMAP.md M1).
   Wayland capture remain unsupported.
 - The frontend build reports a 510 kB JavaScript chunk. Physical display
   validation and simultaneous monitor sessions are the recommended next work.
+
+## Media worktree reconciliation (2026-12-27)
+
+- Merged the media worktree history into the primary workspace. Its engines
+  had already been integrated and extended in the primary branch.
+- Restored the branch's low-bandwidth transfer scheduling fixes and added the
+  corresponding regression test. The media worktree remains available.

@@ -210,8 +210,11 @@ impl TransferManager {
             bytes: j.bytes,
             total: j.total,
             bytes_per_second: speed,
-            remaining: (speed > 0.0)
-                .then(|| Duration::from_secs_f64((j.total - j.bytes) as f64 / speed)),
+            remaining: if speed > 0.0 {
+                Duration::try_from_secs_f64((j.total - j.bytes) as f64 / speed).ok()
+            } else {
+                None
+            },
         })
     }
     /// Return the number of bytes currently permitted. Zero means retry later.
@@ -227,7 +230,7 @@ impl TransferManager {
             .saturating_duration_since(self.last_refill)
             .as_secs_f64();
         self.tokens = (self.tokens + elapsed * rate as f64).min(rate as f64);
-        self.last_refill = now;
+        self.last_refill = self.last_refill.max(now);
         let active = self
             .jobs
             .values()
@@ -236,8 +239,9 @@ impl TransferManager {
             .max(1);
         let share = rate as f64 / active as f64;
         let (credit, last) = self.credits.entry(id).or_insert((share, now));
-        *credit = (*credit + now.saturating_duration_since(*last).as_secs_f64() * share).min(share);
-        *last = now;
+        *credit = (*credit + now.saturating_duration_since(*last).as_secs_f64() * share)
+            .min(share.max(1.0));
+        *last = (*last).max(now);
         let allowed = n.min(self.tokens as usize).min(*credit as usize);
         self.tokens -= allowed as f64;
         *credit -= allowed as f64;
