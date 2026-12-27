@@ -164,11 +164,21 @@ impl AgentRuntime {
             protocol_version: PROTOCOL_VERSION,
             agent_version: system.agent_version.clone(),
         };
-        let (advertiser, discovery_error) =
-            match DiscoveryService::advertise(&advertised, local_addr.port()) {
+        // A loopback-only listener cannot be reached by other machines. Avoid
+        // advertising it on the LAN, including during local integration tests.
+        let (advertiser, discovery_error) = if local_addr.ip().is_loopback() {
+            (None, None)
+        } else {
+            let result = if local_addr.ip().is_unspecified() {
+                DiscoveryService::advertise(&advertised, local_addr.port())
+            } else {
+                DiscoveryService::advertise_on(&advertised, local_addr)
+            };
+            match result {
                 Ok(service) => (Some(service), None),
                 Err(error) => (None, Some(error.to_string())),
-            };
+            }
+        };
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let context = SessionContext {

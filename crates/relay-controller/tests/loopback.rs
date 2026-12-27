@@ -52,10 +52,9 @@ fn controller_config(directory: PathBuf) -> ControllerConfig {
     }
 }
 
-/// Agents bind on all interfaces (like production) so both the loopback and
-/// the mDNS-advertised address are reachable; the test dials loopback.
+/// Keep the test agent on loopback. Discovery is injected independently.
 fn agent_bind() -> std::net::SocketAddr {
-    "0.0.0.0:0".parse().expect("wildcard address")
+    "127.0.0.1:0".parse().expect("loopback address")
 }
 
 /// The loopback dial address of a bound agent.

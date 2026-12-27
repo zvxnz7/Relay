@@ -52,6 +52,8 @@ it being `ready` or explicitly approved.
 - [done] Authorize foreground desktop sessions with persistent identities
   and enforce revocation during active sessions.
 - [done] Add cross-process trust storage, CLI approval and loopback tests.
+- [done] Stop discovery when its owner drops, bound untrusted advertisements,
+  and advertise only the bound interface for a specific listener address.
 - [ ] Validate discovery and desktop input across physical Windows and Linux
       machines on a reachable network. Obtain approval before firewall changes.
 

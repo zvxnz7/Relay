@@ -361,6 +361,7 @@ async fn watch_discovery(
             continue;
         }
 
+        registry.sweep_expired();
         let mut current: HashMap<String, relay_discovery::DiscoveredDevice> = registry
             .list()
             .into_iter()

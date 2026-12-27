@@ -19,6 +19,10 @@ The foreground Devices runtime browses and advertises mDNS services. Manual
 addresses work across reachable networks and VPNs. Pairing uses QUIC with
 TLS 1.3. Both users compare a code derived from the full identities and the
 TLS exporter before accepting. Discovery records are untrusted hints.
+The registry limits retained advertisements to 256 and removes stale entries.
+An agent bound to loopback does not advertise. A listener bound to a specific
+interface advertises only that address on that interface. Discovery workers
+and daemons stop when their owning service is dropped.
 
 Controller and agent identities and trust stores live in separate local
 directories. Writes use atomic replacement and cross-process locking.

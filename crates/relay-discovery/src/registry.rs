@@ -9,6 +9,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Bound the number of untrusted advertisements retained and device tasks spawned.
+pub const MAX_DISCOVERED_DEVICES: usize = 256;
+
 /// Current unix time in milliseconds.
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -88,9 +91,17 @@ impl DiscoveryRegistry {
     /// Records an announcement, de-duplicating by device identifier.
     ///
     /// Re-announcements of a known device refresh the stored claim and the
-    /// last-seen timestamp; a changed endpoint is adopted.
+    /// last-seen timestamp; a changed endpoint is adopted. New entries are
+    /// dropped when the registry is full after removing stale entries.
     pub fn update(&self, device: DiscoveredDevice) {
         let mut inner = self.lock();
+        if inner.len() >= MAX_DISCOVERED_DEVICES && !inner.contains_key(&device.device_id) {
+            let now = now_ms();
+            inner.retain(|_, entry| !self.is_stale(entry, now));
+            if inner.len() >= MAX_DISCOVERED_DEVICES {
+                return;
+            }
+        }
         inner.insert(device.device_id.clone(), device);
     }
 
@@ -155,8 +166,7 @@ impl DiscoveryRegistry {
         self.len() == 0
     }
 
-    /// Drops stale entries from memory and the file. Returns how many were
-    /// removed.
+    /// Drops stale entries from memory. Returns how many were removed.
     pub fn sweep_expired(&self) -> usize {
         let now = now_ms();
         let mut inner = self.lock();
@@ -278,5 +288,26 @@ mod tests {
         assert_eq!(registry.len(), 0);
         assert!(registry.list().is_empty());
         registry.sweep_expired();
+    }
+
+    #[test]
+    fn limits_untrusted_entries_and_reclaims_stale_slots() {
+        let registry = DiscoveryRegistry::with_defaults();
+        for id in 0..MAX_DISCOVERED_DEVICES {
+            registry.update(device(&id.to_string(), "device"));
+        }
+        registry.update(device("extra", "extra"));
+        assert_eq!(registry.len(), MAX_DISCOVERED_DEVICES);
+        assert!(registry.get("extra").is_none());
+
+        // Existing entries can still refresh while the registry is full.
+        registry.update(device("1", "refreshed"));
+        assert_eq!(registry.get("1").unwrap().name, "refreshed");
+        let mut stale = device("0", "stale");
+        stale.last_seen_ms = 0;
+        registry.update(stale);
+        registry.update(device("extra", "extra"));
+        assert!(registry.get("extra").is_some());
+        assert_eq!(registry.len(), MAX_DISCOVERED_DEVICES);
     }
 }

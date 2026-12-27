@@ -26,6 +26,9 @@ a cloud in the middle.
   the six-digit pairing code through a trusted channel and explicitly approve
   it. The controller pins the host certificate and the host records the
   controller identity. Discovery advertisements are untrusted hints.
+- Discovery accepts only 64-character hexadecimal fingerprints, bounds display
+  fields and retains at most 256 devices. Invalid or unusable endpoints are
+  discarded. A discovery claim never grants trust.
 - The code includes the TLS 1.3 exporter channel binding defined by
   [RFC 9266](https://www.rfc-editor.org/rfc/rfc9266). Protocol version 2
   requires fresh pairing for older trust records. Peer-supplied nonces do

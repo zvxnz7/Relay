@@ -375,3 +375,14 @@ transport (see docs/ROADMAP.md M1).
 - Private Windows station tests passed with a Shell data object and synthetic
   shell drops. The Ubuntu native example passed Clippy and a private Xvfb drag
   with verified copied contents. Physical desktop gestures remain unverified.
+
+### Task 008 discovery lifecycle and limits
+
+- Stopped mDNS browsing and advertising when the owning service is dropped,
+  including on startup errors. Loopback listeners no longer advertise on the
+  LAN, and explicitly bound listeners advertise on their own interface.
+- Validated advertised fingerprints and endpoints, bounded display claims and
+  capped the registry at 256 entries. The controller now removes stale entries.
+- Windows and Ubuntu discovery and controller tests and Clippy passed. These
+  tests cover local mDNS and loopback pairing. Cross-machine discovery and
+  physical input remain unverified.

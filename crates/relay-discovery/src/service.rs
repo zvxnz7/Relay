@@ -9,9 +9,10 @@
 //! connection.
 
 use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 
@@ -109,8 +110,12 @@ impl AdvertisedInfo {
 /// Builds a [`DiscoveredDevice`] from a resolved mDNS service, or `None`
 /// when the advertisement lacks the required properties.
 fn device_from_service_info(info: &ServiceInfo) -> Option<DiscoveredDevice> {
-    let device_id = info.get_property_val_str(TXT_DEVICE_ID)?.to_owned();
-    if device_id.is_empty() {
+    let device_id = info.get_property_val_str(TXT_DEVICE_ID)?;
+    if device_id.len() != 64 || !device_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let device_id = device_id.to_ascii_lowercase();
+    if info.get_fullname().len() > 255 || info.get_fullname().chars().any(char::is_control) {
         return None;
     }
 
@@ -118,22 +123,27 @@ fn device_from_service_info(info: &ServiceInfo) -> Option<DiscoveredDevice> {
         .get_property_val_str(TXT_NAME)
         .filter(|value| !value.is_empty())
         .map_or_else(|| instance_name_hint(info.get_fullname()), str::to_owned);
-    let os = info
-        .get_property_val_str(TXT_OS)
-        .unwrap_or("unknown")
-        .to_owned();
-    let arch = info
-        .get_property_val_str(TXT_ARCH)
-        .unwrap_or("unknown")
-        .to_owned();
+    let name = bounded_claim(&name, 64, "unknown device");
+    let os = bounded_claim(
+        info.get_property_val_str(TXT_OS).unwrap_or("unknown"),
+        32,
+        "unknown",
+    );
+    let arch = bounded_claim(
+        info.get_property_val_str(TXT_ARCH).unwrap_or("unknown"),
+        32,
+        "unknown",
+    );
     let protocol_version = info
         .get_property_val_str(TXT_PROTOCOL_VERSION)
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
-    let agent_version = info
-        .get_property_val_str(TXT_AGENT_VERSION)
-        .unwrap_or("unknown")
-        .to_owned();
+    let agent_version = bounded_claim(
+        info.get_property_val_str(TXT_AGENT_VERSION)
+            .unwrap_or("unknown"),
+        64,
+        "unknown",
+    );
 
     let endpoint = endpoint_from_addresses(info.get_addresses(), info.get_port())?;
 
@@ -150,6 +160,19 @@ fn device_from_service_info(info: &ServiceInfo) -> Option<DiscoveredDevice> {
     })
 }
 
+fn bounded_claim(value: &str, max_chars: usize, fallback: &str) -> String {
+    let clean: String = value
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max_chars)
+        .collect();
+    if clean.trim().is_empty() {
+        fallback.to_owned()
+    } else {
+        clean
+    }
+}
+
 /// Derives a display hint from an mDNS instance full name.
 fn instance_name_hint(fullname: &str) -> String {
     fullname
@@ -164,10 +187,16 @@ fn instance_name_hint(fullname: &str) -> String {
 ///
 /// Prefers sorted IPv4 addresses; falls back to IPv6 in bracket notation.
 fn endpoint_from_addresses(addresses: &HashSet<IpAddr>, port: u16) -> Option<String> {
+    if port == 0 {
+        return None;
+    }
     let mut ipv4: Vec<Ipv4Addr> = addresses
         .iter()
         .filter_map(|address| match address {
-            IpAddr::V4(v4) => Some(*v4),
+            IpAddr::V4(v4) if !v4.is_unspecified() && !v4.is_multicast() && !v4.is_broadcast() => {
+                Some(*v4)
+            }
+            IpAddr::V4(_) => None,
             IpAddr::V6(_) => None,
         })
         .collect();
@@ -176,7 +205,9 @@ fn endpoint_from_addresses(addresses: &HashSet<IpAddr>, port: u16) -> Option<Str
         return Some(format!("{first}:{port}"));
     }
 
-    let mut ipv6: Vec<IpAddr> = addresses.iter().copied().collect();
+    let mut ipv6: Vec<IpAddr> = addresses.iter().copied().filter(|address| {
+        matches!(address, IpAddr::V6(v6) if !v6.is_unspecified() && !v6.is_multicast() && !v6.is_unicast_link_local())
+    }).collect();
     ipv6.sort();
     ipv6.first().map(|ip| format!("[{ip}]:{port}"))
 }
@@ -195,8 +226,7 @@ fn primary_local_ipv4() -> Option<IpAddr> {
 
 /// A running mDNS advertisement or browsing session.
 ///
-/// Drop [`DiscoveryService`] (via [`DiscoveryService::stop`]) to unregister
-/// the advertised service and shut the daemon down cleanly.
+/// Dropping the service unregisters advertisements and stops the browser.
 pub struct DiscoveryService {
     daemon: ServiceDaemon,
     /// Set for browsing sessions; kept alive so the worker thread's channel
@@ -205,16 +235,55 @@ pub struct DiscoveryService {
     worker: Option<std::thread::JoinHandle<()>>,
     /// Set for advertising sessions; used to unregister on stop.
     fullname: Option<String>,
+    stopping: Arc<AtomicBool>,
 }
 
 impl DiscoveryService {
+    fn new() -> DiscoveryResult<Self> {
+        Ok(Self {
+            daemon: ServiceDaemon::new()?,
+            _registry: None,
+            worker: None,
+            fullname: None,
+            stopping: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
     /// Advertises `info` on port `port` over mDNS (agent side).
     ///
     /// # Errors
     ///
     /// Propagates mDNS daemon errors and rejects unusable host names.
     pub fn advertise(info: &AdvertisedInfo, port: u16) -> DiscoveryResult<Self> {
-        let daemon = ServiceDaemon::new()?;
+        Self::new()?.start_advertise(info, port, None)
+    }
+
+    /// Advertises a listener bound to one specific interface. Only that
+    /// address is announced and only that interface carries mDNS traffic.
+    ///
+    /// # Errors
+    /// Returns an error for an unusable address or mDNS setup failure.
+    pub fn advertise_on(info: &AdvertisedInfo, address: SocketAddr) -> DiscoveryResult<Self> {
+        if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
+            return Err(DiscoveryError::Invalid(
+                "invalid mDNS listen address".into(),
+            ));
+        }
+        let service = Self::new()?;
+        service.daemon.disable_interface(mdns_sd::IfKind::All)?;
+        service
+            .daemon
+            .enable_interface(mdns_sd::IfKind::Addr(address.ip()))?;
+        service.start_advertise(info, address.port(), Some(address.ip()))
+    }
+
+    fn start_advertise(
+        mut self,
+        info: &AdvertisedInfo,
+        port: u16,
+        address: Option<IpAddr>,
+    ) -> DiscoveryResult<Self> {
+        // Own the daemon immediately so early errors also shut it down.
 
         let host_name = hostname::get()
             .map_err(|error| DiscoveryError::Invalid(format!("could not read host name: {error}")))?
@@ -230,7 +299,9 @@ impl DiscoveryService {
         // `enable_addr_auto` keeps the announced addresses in sync with the
         // host's interfaces; this initial value only matters until the first
         // interface event.
-        let ip = primary_local_ipv4().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let ip = address
+            .or_else(primary_local_ipv4)
+            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
         let properties = info.txt_properties();
         let service_info = ServiceInfo::new(
             SERVICE_TYPE,
@@ -240,18 +311,18 @@ impl DiscoveryService {
             port,
             &properties[..],
         )?;
-        let service_info = service_info.enable_addr_auto();
+        let service_info = if address.is_none() {
+            service_info.enable_addr_auto()
+        } else {
+            service_info
+        };
         let fullname = service_info.get_fullname().to_owned();
 
-        daemon.register(service_info)?;
+        self.daemon.register(service_info)?;
+        self.fullname = Some(fullname.clone());
         tracing::info!(fullname = %fullname, port, "advertising relay agent over mDNS");
 
-        Ok(Self {
-            daemon,
-            _registry: None,
-            worker: None,
-            fullname: Some(fullname),
-        })
+        Ok(self)
     }
 
     /// Browses for Relay agents and feeds `registry` (controller side).
@@ -264,14 +335,23 @@ impl DiscoveryService {
     ///
     /// Propagates mDNS daemon errors and thread-spawn failures.
     pub fn browse(registry: Arc<DiscoveryRegistry>) -> DiscoveryResult<Self> {
-        let daemon = ServiceDaemon::new()?;
-        let receiver = daemon.browse(SERVICE_TYPE)?;
+        Self::new()?.start_browse(registry)
+    }
+
+    fn start_browse(mut self, registry: Arc<DiscoveryRegistry>) -> DiscoveryResult<Self> {
+        let receiver = self.daemon.browse(SERVICE_TYPE)?;
 
         let registry_for_worker = Arc::clone(&registry);
+        let stopping = Arc::clone(&self.stopping);
         let worker = std::thread::Builder::new()
             .name("relay-mdns-browse".to_owned())
             .spawn(move || {
-                for event in receiver.iter() {
+                while !stopping.load(Ordering::Acquire) {
+                    let event = match receiver.recv_timeout(Duration::from_millis(250)) {
+                        Ok(event) => event,
+                        Err(_) if receiver.is_disconnected() => break,
+                        Err(_) => continue,
+                    };
                     match event {
                         ServiceEvent::ServiceResolved(info) => {
                             if let Some(device) = device_from_service_info(&info) {
@@ -302,17 +382,21 @@ impl DiscoveryService {
             })
             .map_err(|error| DiscoveryError::Invalid(format!("mDNS browse thread: {error}")))?;
 
-        Ok(Self {
-            daemon,
-            _registry: Some(registry),
-            worker: Some(worker),
-            fullname: None,
-        })
+        self._registry = Some(registry);
+        self.worker = Some(worker);
+        Ok(self)
     }
 
     /// Unregisters (agent side), shuts the daemon down and joins the browse
-    /// worker (controller side).
-    pub fn stop(mut self) {
+    /// worker (controller side). Dropping the service has the same effect.
+    pub fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for DiscoveryService {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
         if let Some(fullname) = self.fullname.as_ref() {
             match self.daemon.unregister(fullname) {
                 Ok(status) => {
@@ -324,11 +408,28 @@ impl DiscoveryService {
                 }
             }
         }
-        if let Err(error) = self.daemon.shutdown() {
-            tracing::warn!(%error, "mDNS daemon shutdown failed");
+        // The daemon may briefly return Again when its command queue is full.
+        for attempt in 0..10 {
+            match self.daemon.shutdown() {
+                Ok(status) => {
+                    if let Err(error) = status.recv_timeout(Duration::from_secs(2)) {
+                        tracing::warn!(%error, "mDNS daemon shutdown timed out");
+                    }
+                    break;
+                }
+                Err(mdns_sd::Error::Again) if attempt < 9 => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "mDNS daemon shutdown failed");
+                    break;
+                }
+            }
         }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            tracing::warn!("mDNS browse worker panicked");
         }
     }
 }
@@ -383,5 +484,87 @@ mod tests {
         );
 
         assert!(endpoint_from_addresses(&HashSet::new(), 4242).is_none());
+
+        let unusable = [
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.251",
+            "::",
+            "ff02::fb",
+            "fe80::1",
+        ]
+        .into_iter()
+        .map(|address| address.parse().unwrap())
+        .collect();
+        assert!(endpoint_from_addresses(&unusable, 4242).is_none());
+        assert!(endpoint_from_addresses(&addresses, 0).is_none());
+    }
+
+    #[test]
+    fn advertisements_require_fingerprints_and_bound_display_claims() {
+        let advertisement = |id: &str| {
+            let properties = [
+                (TXT_DEVICE_ID.to_owned(), id.to_owned()),
+                (TXT_NAME.to_owned(), format!("Żółć\n{}", "x".repeat(100))),
+            ];
+            ServiceInfo::new(
+                SERVICE_TYPE,
+                "test",
+                "test.local.",
+                "127.0.0.1",
+                4242,
+                &properties[..],
+            )
+            .unwrap()
+        };
+        assert!(device_from_service_info(&advertisement("invalid")).is_none());
+        assert!(device_from_service_info(&advertisement(&"z".repeat(64))).is_none());
+        let device = device_from_service_info(&advertisement(&"A".repeat(64))).unwrap();
+        assert_eq!(device.device_id, "a".repeat(64));
+        assert_eq!(device.name.chars().count(), 64);
+        assert!(device.name.starts_with("Żółć"));
+        assert!(!device.name.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn specific_advertisements_reject_unusable_addresses() {
+        for address in [
+            "0.0.0.0:4242",
+            "224.0.0.251:4242",
+            "127.0.0.1:0",
+            "[::]:4242",
+        ] {
+            assert!(DiscoveryService::advertise_on(&info(), address.parse().unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn specific_advertisement_can_stop_on_loopback() {
+        let service =
+            DiscoveryService::advertise_on(&info(), "127.0.0.1:4242".parse().unwrap()).unwrap();
+        assert!(service.fullname.is_some());
+        service.stop();
+    }
+
+    #[test]
+    fn dropping_browser_stops_worker_and_daemon() {
+        // Disable all interfaces before browsing so the test emits no LAN queries.
+        let service = DiscoveryService::new().unwrap();
+        service
+            .daemon
+            .disable_interface(mdns_sd::IfKind::All)
+            .unwrap();
+        let daemon = service.daemon.clone();
+        let registry = Arc::new(DiscoveryRegistry::with_defaults());
+        let service = service.start_browse(Arc::clone(&registry)).unwrap();
+        assert!(Arc::strong_count(&registry) > 1);
+        drop(service);
+        assert_eq!(Arc::strong_count(&registry), 1);
+        let status = daemon
+            .status()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(status, mdns_sd::DaemonStatus::Shutdown);
     }
 }

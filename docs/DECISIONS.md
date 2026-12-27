@@ -397,3 +397,16 @@ within the synthetic panel roots before requesting confirmation.
 
 **Rationale** - The native drag source uses OLE. Shell drop messages alone do
 not register an OLE target for that source.
+
+## D031 - Bound and clean up discovery
+
+**Status** - Accepted for Task 008 validation (2026-12-27)
+
+**Decision** - Stop the mDNS daemon and browse worker when their owner drops.
+Limit the registry to 256 advertisements and validate claimed fingerprints.
+Advertise a specifically bound listener only on its interface. Skip LAN
+advertising for loopback listeners.
+
+**Rationale** - Discovery is unauthenticated input. A bounded registry limits
+the number of device tasks, and interface selection prevents announcing
+unreachable listeners on other networks.
