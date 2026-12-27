@@ -14,6 +14,11 @@ Operations use the running user's OS permissions. A delete requires both a delet
 
 ## Architecture
 
+`AuthorizedShare::watch` provides coalesced, nonrecursive root invalidations.
+`ShareWatch::next` reports native watcher failures and checks the current grant
+before and after waiting. Recreate the watch after an error and refresh the
+listing after an invalidation. Revoking a grant denies subsequent reads.
+
 - scope provides explicit shares, device grants, local root discovery, paginated listings, metadata, creation, rename, deletion and root change notifications. Remote root listings expose granted shares only.
 - transfer builds a bounded manifest and hashes source files, reads chunks on demand after explicit acceptance, and writes to unique private partial files. Chunks and final contents are verified with BLAKE3. Finalization uses a no-replace rename, or replacement only with local approval.
 - A checkpoint records the local staging identifier, offset and prefix hash. Persist checkpoints and manifests in protected application state if restart recovery is needed. Resume copies the verified prefix into a fresh staging file, so a pre-existing hard link is never opened for writing. Extra bytes after a checkpoint are discarded. Keep local staging identifiers out of remote messages.

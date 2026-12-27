@@ -10,7 +10,8 @@ use std::{
     collections::HashMap,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock, mpsc},
+    time::Duration,
     time::UNIX_EPOCH,
 };
 use uuid::Uuid;
@@ -160,20 +161,15 @@ impl AuthorizedShare {
     pub fn watch(&self) -> Result<ShareWatch> {
         use notify::Watcher;
         self.check(Operation::Read)?;
-        let (send, events) = std::sync::mpsc::sync_channel(1);
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok() {
-                    let _ = send.try_send(());
-                }
-            })
+        let (notifications, handler) = WatchNotifications::channel();
+        let mut watcher = notify::recommended_watcher(handler)
             .map_err(|e| Error::Io(std::io::Error::other(e)))?;
         watcher
             .watch(&self.share.root, notify::RecursiveMode::NonRecursive)
             .map_err(|e| Error::Io(std::io::Error::other(e)))?;
         Ok(ShareWatch {
             _watcher: watcher,
-            events,
+            notifications,
             share: self.clone(),
         })
     }
@@ -362,13 +358,66 @@ impl AuthorizedShare {
 }
 pub struct ShareWatch {
     _watcher: notify::RecommendedWatcher,
-    events: std::sync::mpsc::Receiver<()>,
+    notifications: WatchNotifications,
     share: AuthorizedShare,
 }
 impl ShareWatch {
-    pub fn next(&self, timeout: std::time::Duration) -> Result<bool> {
+    /// Wait for a root invalidation. An error means the host should recreate the watch.
+    pub fn next(&self, timeout: Duration) -> Result<bool> {
         self.share.check(Operation::Read)?;
-        Ok(self.events.recv_timeout(timeout).is_ok())
+        let result = self.notifications.next(timeout);
+        // A grant can be revoked while the caller is waiting.
+        self.share.check(Operation::Read)?;
+        result
+    }
+}
+
+/// Coalesce ordinary invalidations while retaining errors even when the channel is full.
+struct WatchNotifications {
+    events: mpsc::Receiver<()>,
+    error: Arc<Mutex<Option<notify::Error>>>,
+}
+impl WatchNotifications {
+    fn channel() -> (
+        Self,
+        impl FnMut(notify::Result<notify::Event>) + Send + 'static,
+    ) {
+        let (send, events) = mpsc::sync_channel(1);
+        let error = Arc::new(Mutex::new(None));
+        let pending_error = error.clone();
+        let handler = move |event: notify::Result<notify::Event>| {
+            if let Err(error) = event {
+                pending_error.lock().unwrap().get_or_insert(error);
+            }
+            // A full channel already wakes the consumer, which also checks for errors.
+            let _ = send.try_send(());
+        };
+        (Self { events, error }, handler)
+    }
+
+    fn next(&self, timeout: Duration) -> Result<bool> {
+        let take_error = || {
+            self.error
+                .lock()
+                .unwrap()
+                .take()
+                .map(|error| Error::Io(std::io::Error::other(error)))
+        };
+        if let Some(error) = take_error() {
+            return Err(error);
+        }
+        let event = self.events.recv_timeout(timeout);
+        if let Some(error) = take_error() {
+            return Err(error);
+        }
+        match event {
+            Ok(()) => Ok(true),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(false),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::Io(std::io::Error::new(
+                ErrorKind::BrokenPipe,
+                "share watcher stopped",
+            ))),
+        }
     }
 }
 #[cfg(windows)]
@@ -591,4 +640,48 @@ impl Default for ListOptions {
 pub struct Page {
     pub entries: Vec<Entry>,
     pub total: usize,
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+
+    #[test]
+    fn watcher_errors_survive_a_full_notification_queue() {
+        let (notifications, mut handler) = WatchNotifications::channel();
+        handler(Ok(notify::Event::new(notify::EventKind::Any)));
+        handler(Err(notify::Error::generic("watch failed")));
+        let error = notifications.next(Duration::ZERO).unwrap_err();
+        assert!(matches!(error, Error::Io(_)));
+        assert!(error.to_string().contains("watch failed"));
+        assert!(notifications.next(Duration::ZERO).unwrap());
+        assert!(!notifications.next(Duration::ZERO).unwrap());
+        drop(handler);
+        assert!(matches!(
+            notifications.next(Duration::ZERO),
+            Err(Error::Io(_))
+        ));
+    }
+
+    #[test]
+    fn share_watch_reports_changes_and_denies_revoked_access() {
+        let temp = tempfile::tempdir().unwrap();
+        let shares = Shares::default();
+        let id = shares.add("Test".into(), temp.path(), true).unwrap();
+        shares
+            .grant(
+                id,
+                "peer".into(),
+                Permissions {
+                    read: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let watch = shares.open(id, "peer").unwrap().watch().unwrap();
+        std::fs::write(temp.path().join("file.txt"), b"test").unwrap();
+        assert!(watch.next(Duration::from_secs(5)).unwrap());
+        shares.revoke(id, "peer").unwrap();
+        assert!(matches!(watch.next(Duration::ZERO), Err(Error::Denied)));
+    }
 }

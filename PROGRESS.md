@@ -340,3 +340,11 @@ transport (see docs/ROADMAP.md M1).
 - Added a private headless Sway test with a virtual pointer restricted to its
   test runtime. A native GTK drag, confirmation and verified copy passed on
   the isolated Wayland compositor. Xvfb covers the X11 path separately.
+
+### Task 007 filesystem watch error handling
+
+- Preserved native watcher errors when the invalidation queue is full and
+  rechecked read grants after waiting. Added tests for errors, changes and
+  revocation.
+- Windows and Linux file-crate tests and Clippy passed. Linux validation used a
+  fresh temporary build directory on the authorized server, which was removed.

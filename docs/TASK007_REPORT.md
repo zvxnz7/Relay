@@ -139,3 +139,35 @@ exercise the authorized path and denied permissions and approvals.
 The private headless Sway test also passed a native GTK Wayland drag, local
 confirmation and verified copy. Its virtual pointer is restricted to the test
 runtime directory and is never enabled in the application.
+
+## Files and follow-up validation
+
+The current Task 007 crate and test inventory, relative to the pre-task tree,
+is listed below. The unified workspace also contains later desktop integration
+changes, including `crates/relay-agent/src/desktop/libraries.rs`,
+`exchange.rs`, `resumable.rs`, `mod.rs`, `wire.rs` and the Tauri file page.
+Those changes were retained during this task.
+
+- `crates/relay-clipboard/` contains `.gitignore`, `Cargo.toml`, `README.md`,
+  `src/lib.rs`, `src/native.rs`, `src/wayland_monitor.rs` and `src/bin/demo.rs`.
+- `crates/relay-files/` contains `.gitignore`, `Cargo.toml`, `README.md`,
+  `src/lib.rs`, `src/scope.rs`, `src/transfer.rs`, `src/manager.rs`,
+  `src/transport.rs`, `src/drops.rs`, `src/libraries.rs` and `src/bin/demo.rs`.
+- The file crate also contains `tests/engine.rs`, `tests/drops.rs`,
+  `benchmarks/windows.md`, `benchmarks/linux.md`, `examples/native_drag.rs`,
+  `examples/native_panels.rs`, `examples/wayland_test_pointer.rs`,
+  `examples/drag-icon.png` and `examples/panels/{mod,linux,windows}.rs`.
+- The root `Cargo.lock`, `PROGRESS.md`, `TASKS.md`, `REMAINING_TASKS.md` and this
+  report were updated. The isolated test scripts are
+  `scripts/test-clipboard-{x11,wayland,kwin}.sh` and
+  `scripts/test-native-panels-{x11,wayland}.sh`.
+
+The filesystem watch now retains native watcher errors even when its bounded
+notification queue is full. It checks the current grant again after waiting.
+Windows and Linux file-crate tests and Clippy passed with regression tests for
+error delivery, invalidations and revoked access. Linux tests ran in a fresh
+temporary build directory on the authorized server. Physical desktop validation
+remains unverified under the isolated-display restriction.
+
+Task commits include `f926294`, `e4d629c`, `36cb35d`, `c136432`, `f5eccc2`,
+`c23fa23`, `6433bbd`, `89176f2`, `42ee568`, `376de15` and `8487ee6`.
