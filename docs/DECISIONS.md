@@ -334,7 +334,7 @@ native adapter and stop the notification worker when its session ends.
 **Rationale** — MIME polling can miss image-only changes with unchanged formats.
 Selection events also avoid reading clipboard contents just to detect changes.
 The wlr path is tested with a private headless Sway compositor. The ext-only
-path still needs validation on a supporting compositor.
+path is validated with a private virtual KWin 6.7.4 session.
 
 ## D026 — Approve panel drops at the receiving endpoint
 

@@ -467,7 +467,7 @@ Begin implementation immediately.
 - [x] Verify real sparse-file reads beyond 4 GiB on Windows and Linux.
 - [x] Record Windows and Ubuntu local transfer benchmarks in the file crate.
 - [ ] Validate clipboard and native drag-and-drop on physical desktops.
-- [ ] Validate the ext-only Wayland data-control path on a supporting compositor.
+- [x] Validate the ext-only Wayland data-control path on a supporting compositor.
 - [x] Add an opt-in standalone native drag-out host example.
 - [x] Integrate drop targets for remote panels into a standalone native host
       with simulated devices and explicit approval. The main app remains unchanged.

@@ -311,6 +311,8 @@ transport (see docs/ROADMAP.md M1).
 - Windows and Linux native examples compiled and passed Clippy. Linux native
   linking and a private Xvfb drag, confirmation and verified copy passed. The
   new drop authorization and cancellation tests passed on Windows and Linux.
-- Physical desktop clipboard and drag validation remains unverified under the
-  isolated-display testing restriction. A private KWin test is provided for
-  ext-only Wayland data control.
+- Private virtual KWin 6.7.4 advertised ext data control without wlr. The
+  registry assertion and all four native Wayland clipboard tests passed.
+- Windows workspace checks, Clippy, tests, frontend build and 21 frontend tests
+  passed. Physical desktop clipboard and drag validation remains unverified
+  under the isolated-display testing restriction.

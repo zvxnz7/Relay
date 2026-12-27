@@ -116,5 +116,7 @@ Clippy and the new drop tests passed. A private Xvfb test completed a native
 drag, confirmation and verified copy. Physical desktop behavior remains
 unverified because validation was restricted to isolated displays. The
 `test-clipboard-kwin.sh` script checks that a compositor advertises ext data
-control without wlr before running the native clipboard tests. Its result is
-recorded in PROGRESS.md.
+control without wlr before running the native clipboard tests. A disposable
+KWin 6.7.4 virtual session passed the registry assertion and all four native
+clipboard tests. Windows workspace checks, Clippy and tests passed, as did
+frontend formatting, type checking, lint, build and 21 tests.
