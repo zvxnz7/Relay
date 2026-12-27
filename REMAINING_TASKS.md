@@ -15,7 +15,7 @@ Work through the following milestones in order. Verify dependencies before begin
       release artifacts remain outstanding.
 - [x] Complete Task 011 engineering work. Independent internet and deployment validation remain.
 - [ ] Complete Task 012.
-- [ ] Complete Task 013.
+- [x] Complete Task 013 engineering work. Native deployment validation remains.
 - [ ] Complete Task 014.
 - [ ] Complete Task 015.
 - [ ] Complete Task 016.
@@ -274,37 +274,41 @@ Expand Relay into a comprehensive workstation and home server management applica
 
 ## Docker
 
-- [ ] Container enumeration.
-- [ ] Container status and resource usage.
-- [ ] Start, stop and restart containers.
-- [ ] Container logs.
-- [ ] Interactive container terminals.
-- [ ] Docker Compose project management.
-- [ ] Image and volume information.
-- [ ] Confirmation for destructive operations.
+- [x] Container enumeration.
+- [x] Container status and resource usage.
+- [x] Start, stop and restart containers.
+- [x] Container logs.
+- [x] Interactive container terminals.
+- [x] Docker Compose project management.
+- [x] Image and volume information.
+- [x] Confirmation for destructive operations.
 
 ## Linux services
 
-- [ ] systemd service enumeration.
-- [ ] Service status.
-- [ ] Start, stop and restart services.
-- [ ] Service logs.
-- [ ] Service startup configuration.
-- [ ] Permission-aware management.
+- [x] systemd service enumeration.
+- [x] Service status.
+- [x] Start, stop and restart services.
+- [x] Service logs.
+- [x] Service startup configuration.
+- [x] Permission-aware management.
 
 ## Additional administration
 
-- [ ] Windows service management.
-- [ ] Remote scheduled tasks.
-- [ ] Configurable command shortcuts.
-- [ ] Device groups.
-- [ ] Shared folders and libraries.
-- [ ] Device-specific dashboards.
-- [ ] Server alerts.
-- [ ] Resource usage history.
-- [ ] Headless server management.
+- [x] Windows service management.
+- [x] Remote scheduled tasks.
+- [x] Configurable command shortcuts.
+- [x] Device groups.
+- [x] Shared folders and libraries.
+- [x] Device-specific dashboards.
+- [x] Server alerts.
+- [x] Resource usage history.
+- [x] Headless server management.
 
 Use existing operating system permissions and explicit endpoint-side authorization. Do not automatically elevate privileges.
+
+Implementation uses paired host grants, native tools and controller-local history.
+Live Docker, Linux systemd and Windows mutation checks remain to be performed on
+approved test resources. See docs/SERVER_ADMINISTRATION.md.
 
 Acceptance criterion: Relay can replace several separate applications commonly used to manage personal computers and home servers.
 

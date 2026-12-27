@@ -28,6 +28,8 @@ interface Grants {
   services: boolean;
   processes: boolean;
   terminateProcesses: boolean;
+  adminRead: boolean;
+  adminControl: boolean;
 }
 const none: Grants = {
   metrics: false,
@@ -36,6 +38,8 @@ const none: Grants = {
   services: false,
   processes: false,
   terminateProcesses: false,
+  adminRead: false,
+  adminControl: false,
 };
 const grantLabels = [
   ["metrics", "System metrics"],
@@ -44,6 +48,8 @@ const grantLabels = [
   ["services", "Linux services and containers"],
   ["processes", "Process list"],
   ["terminateProcesses", "Process termination"],
+  ["adminRead", "Server administration read access"],
+  ["adminControl", "Server administration control"],
 ] as const;
 
 export function HostPermissions() {
@@ -72,8 +78,9 @@ export function HostPermissions() {
       <CardHeader>
         <CardTitle>Permissions on this computer</CardTitle>
         <CardDescription>
-          Grant individual capabilities to a paired controller. Shell access
-          runs with this account's privileges.
+          Grant individual capabilities to a paired controller. Shell access and
+          Docker control run with the host account's privileges and may provide
+          administrator access.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

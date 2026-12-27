@@ -164,6 +164,12 @@ fn allowed(grants: &Grants, request: &Request) -> bool {
         | Request::ScheduledPower
         | Request::CancelPower { .. } => grants.power,
         Request::Services { .. } => grants.services,
+        Request::Administration { request } => match request {
+            relay_protocol::administration::AdminRequest::List { .. }
+            | relay_protocol::administration::AdminRequest::Logs { .. } => grants.admin_read,
+            _ => grants.admin_control,
+        },
+        Request::ContainerTerminal { .. } => grants.terminal && grants.admin_control,
         Request::Processes => grants.processes,
         Request::TerminateProcess { .. } => grants.terminate_processes,
     }
@@ -235,7 +241,7 @@ pub async fn request(
 ) -> Result<Response> {
     if matches!(
         request,
-        Request::Terminal | Request::InteractiveTerminal { .. }
+        Request::Terminal | Request::InteractiveTerminal { .. } | Request::ContainerTerminal { .. }
     ) {
         return Err("Use a terminal session".into());
     }
@@ -341,6 +347,7 @@ pub(crate) async fn serve(
             interactive_terminal(
                 session,
                 shell,
+                None,
                 rows,
                 cols,
                 directory.to_owned(),
@@ -349,6 +356,51 @@ pub(crate) async fn serve(
                 shutdown,
             )
             .await
+        }
+        Request::ContainerTerminal {
+            container,
+            rows,
+            cols,
+        } => {
+            if !crate::administration::valid_id(&container) {
+                return finish_response(
+                    &mut session,
+                    Response::Error {
+                        message: "Invalid container identifier".into(),
+                    },
+                )
+                .await;
+            }
+            let Ok(_permit) = terminal_permits.try_acquire_owned() else {
+                return finish_response(
+                    &mut session,
+                    Response::Error {
+                        message: "Too many terminal sessions".into(),
+                    },
+                )
+                .await;
+            };
+            interactive_terminal(
+                session,
+                TerminalShell::Default,
+                Some(container),
+                rows,
+                cols,
+                directory.to_owned(),
+                peer.to_owned(),
+                trust,
+                shutdown,
+            )
+            .await
+        }
+        Request::Administration { request } => {
+            let response = match crate::administration::execute(request, directory).await {
+                Ok(result) => Response::Administration { result },
+                Err(error) => Response::Error {
+                    message: error.to_string(),
+                },
+            };
+            finish_response(&mut session, response).await
         }
         Request::Power { action } => match power(action).await {
             Ok(()) => finish_response(&mut session, Response::Completed).await,
@@ -416,6 +468,7 @@ pub(crate) async fn serve(
 async fn interactive_terminal(
     mut session: AgentSession,
     shell: TerminalShell,
+    container: Option<String>,
     rows: u16,
     cols: u16,
     directory: PathBuf,
@@ -424,7 +477,12 @@ async fn interactive_terminal(
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
     use crate::terminal::{Output, Terminal};
-    let opened = tokio::task::spawn_blocking(move || Terminal::open(shell, rows, cols)).await?;
+    let container_session = container.is_some();
+    let opened = tokio::task::spawn_blocking(move || match container {
+        Some(id) => Terminal::open_container(&id, rows, cols),
+        None => Terminal::open(shell, rows, cols),
+    })
+    .await?;
     let (terminal, mut output) = match opened {
         Ok(opened) => opened,
         Err(error) => {
@@ -477,7 +535,8 @@ async fn interactive_terminal(
             tokio::select! {
                 _ = tick.tick() => {
                     trust.refresh()?;
-                    if !trust.contains(&peer) || !store.get(&peer)?.terminal {
+                    let grants = store.get(&peer)?;
+                    if !trust.contains(&peer) || !grants.terminal || (container_session && !grants.admin_control) {
                         return Err("Terminal authorization revoked".into());
                     }
                 }
@@ -886,6 +945,39 @@ mod tests {
     use crate::{AgentConfig, AgentRuntime};
     use relay_pairing::TrustedDevice;
     use relay_protocol::PROTOCOL_VERSION;
+
+    #[test]
+    fn administration_permissions_are_separate_and_container_terminal_requires_both() {
+        use relay_protocol::administration::{Action, AdminRequest, Kind};
+        let read = Request::Administration {
+            request: AdminRequest::List {
+                kind: Kind::Containers,
+            },
+        };
+        let control = Request::Administration {
+            request: AdminRequest::Act {
+                kind: Kind::Containers,
+                id: "web".into(),
+                action: Action::Stop,
+                confirmed: true,
+            },
+        };
+        let terminal = Request::ContainerTerminal {
+            container: "web".into(),
+            rows: 24,
+            cols: 80,
+        };
+        let mut grants = Grants::default();
+        assert!(!allowed(&grants, &read));
+        grants.admin_read = true;
+        assert!(allowed(&grants, &read));
+        assert!(!allowed(&grants, &control));
+        grants.admin_control = true;
+        assert!(allowed(&grants, &control));
+        assert!(!allowed(&grants, &terminal));
+        grants.terminal = true;
+        assert!(allowed(&grants, &terminal));
+    }
 
     #[tokio::test]
     async fn power_capabilities_are_read_only() {

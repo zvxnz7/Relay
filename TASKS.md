@@ -171,3 +171,9 @@ in explicitly authorized desktop sessions.
 - [done] Add an explicitly dispatched GitHub draft-release workflow.
 - [ ] Configure production signing and validate a published update on both
       platforms. See docs/UPDATES.md.
+
+## Task 013 — Advanced server administration
+
+- [done] Add paired, host-authorized Docker, Compose, systemd, Windows service and scheduled-task management, with bounded output and confirmation.
+- [done] Add container terminals, configured shortcuts, device groups, local resource history and CPU alerts. Existing shared libraries remain available from the dashboard.
+- [blocked] Validate Docker and systemd operations and Windows service/task mutations on dedicated, authorized test resources. See docs/SERVER_ADMINISTRATION.md.

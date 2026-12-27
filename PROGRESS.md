@@ -487,3 +487,9 @@ transport (see docs/ROADMAP.md M1).
 - No production signing key, GitHub repository or release is configured.
   Actual signed installation and the GitHub workflow remain unverified.
   Standalone artifacts were not built.
+
+### Task 013 — Server administration
+
+- Added typed, separately authorized administration for Docker, Compose, systemd, Windows services and scheduled tasks. Added container terminals and locally configured shortcuts.
+- Added device dashboards with groups, bounded local resource history and CPU alerts. Linked existing shared libraries.
+- Added confirmation and permission tests. Native Docker, systemd and Windows mutation validation remains outstanding. The restricted service remains metrics-only.

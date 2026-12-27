@@ -95,13 +95,34 @@ impl Terminal {
         rows: u16,
         cols: u16,
     ) -> Result<(Self, mpsc::Receiver<Output>)> {
+        Self::open_command(command(shell)?, rows, cols)
+    }
+
+    pub(crate) fn open_container(
+        id: &str,
+        rows: u16,
+        cols: u16,
+    ) -> Result<(Self, mpsc::Receiver<Output>)> {
+        if !crate::administration::valid_id(id) {
+            return Err("Invalid container identifier".into());
+        }
+        let mut command = CommandBuilder::new("docker");
+        command.args(["exec", "-it", id, "/bin/sh"]);
+        Self::open_command(command, rows, cols)
+    }
+
+    fn open_command(
+        command: CommandBuilder,
+        rows: u16,
+        cols: u16,
+    ) -> Result<(Self, mpsc::Receiver<Output>)> {
         let pair = native_pty_system().openpty(size(rows, cols)?)?;
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         #[cfg(windows)]
         let job = create_job()?;
         #[allow(unused_mut)]
-        let mut child = pair.slave.spawn_command(command(shell)?)?;
+        let mut child = pair.slave.spawn_command(command)?;
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;

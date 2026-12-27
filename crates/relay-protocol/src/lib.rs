@@ -9,6 +9,7 @@
 //! defines *what* is exchanged. Stream-level transport lives in
 //! `relay-transport`.
 
+pub mod administration;
 pub mod error;
 pub mod frame;
 pub mod management;

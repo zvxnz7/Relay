@@ -13,6 +13,7 @@
 //! edits the pending-pairing JSON file and the running agent polls for the
 //! change, so a headless machine can be paired from its own console.
 
+mod administration;
 mod admission;
 #[cfg(feature = "desktop")]
 pub mod desktop;

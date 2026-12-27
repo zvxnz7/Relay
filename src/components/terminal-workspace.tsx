@@ -125,10 +125,12 @@ export function TerminalWorkspace({
   peer,
   endpoint,
   os,
+  container,
 }: {
   peer: string;
   endpoint: string;
   os?: string;
+  container?: string;
 }) {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<number>();
@@ -221,6 +223,7 @@ export function TerminalWorkspace({
         peer,
         endpoint,
         shell,
+        container,
         rows: 24,
         cols: 80,
       });
@@ -257,21 +260,23 @@ export function TerminalWorkspace({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Terminal shell"
-          value={shell}
-          onChange={(e) => setShell(e.target.value as Shell)}
-          className="rounded-md border bg-background p-2 text-sm"
-        >
-          <option value="default">Default shell</option>
-          {os === "windows" && (
-            <>
-              <option value="powerShell">PowerShell</option>
-              <option value="commandPrompt">Command Prompt</option>
-            </>
-          )}
-          {os === "linux" && <option value="bash">Bash</option>}
-        </select>
+        {!container && (
+          <select
+            aria-label="Terminal shell"
+            value={shell}
+            onChange={(e) => setShell(e.target.value as Shell)}
+            className="rounded-md border bg-background p-2 text-sm"
+          >
+            <option value="default">Default shell</option>
+            {os === "windows" && (
+              <>
+                <option value="powerShell">PowerShell</option>
+                <option value="commandPrompt">Command Prompt</option>
+              </>
+            )}
+            {os === "linux" && <option value="bash">Bash</option>}
+          </select>
+        )}
         <Button
           disabled={!ready || busy || tabs.length >= 8}
           onClick={() => void open()}

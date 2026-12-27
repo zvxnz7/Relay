@@ -11,6 +11,7 @@ import {
 import { useDevices } from "@/hooks/use-devices";
 import { errorMessage } from "@/lib/tauri";
 import { ProcessPanel } from "@/components/process-panel";
+import { ServerPanel } from "@/components/server-panel";
 import {
   ManagementPanel,
   HostPermissions,
@@ -431,6 +432,14 @@ export function SystemMonitorPage() {
             key={`${peer.deviceId}:${endpoint}`}
             peer={peer.deviceId}
             endpoint={endpoint.trim()}
+          />
+        )}
+        {peer && endpoint.trim() && (
+          <ServerPanel
+            key={peer.deviceId + endpoint}
+            peer={peer.deviceId}
+            endpoint={endpoint.trim()}
+            deviceName={peer.name}
           />
         )}
         <ManagementPanel

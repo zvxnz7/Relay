@@ -12,6 +12,10 @@ pub struct Grants {
     pub processes: bool,
     #[serde(default)]
     pub terminate_processes: bool,
+    #[serde(default)]
+    pub admin_read: bool,
+    #[serde(default)]
+    pub admin_control: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +91,16 @@ pub enum Request {
     ScheduledPower,
     CancelPower {
         id: u64,
+    },
+    /// Typed host-side server administration.
+    Administration {
+        request: crate::administration::AdminRequest,
+    },
+    /// An interactive shell inside a named container.
+    ContainerTerminal {
+        container: String,
+        rows: u16,
+        cols: u16,
     },
 }
 
@@ -231,6 +245,9 @@ pub enum Response {
     },
     PowerScheduled {
         operation: ScheduledOperation,
+    },
+    Administration {
+        result: crate::administration::AdminResponse,
     },
 }
 
