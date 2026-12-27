@@ -1,0 +1,102 @@
+# Task 007 completion report
+
+## Scope and implementation
+
+The unified repository already contained the standalone clipboard and file
+engines from the media worktree. This pass validated those engines, corrected
+native clipboard behavior and expanded the transfer demonstrations. The main
+Tauri frontend and networking protocol were left unchanged.
+
+The clipboard engine supports explicit activation, negotiated formats and
+directions, bounded payloads, content hashes, revision conflict resolution and
+echo suppression. Native adapters support Unicode, rich text, HTML, images and
+local file references where the desktop permits them. File references become
+authorized transfer offers rather than remote filesystem paths.
+
+The file engine provides scoped shares and grants, paginated browsing,
+metadata and file operations, bounded streaming, integrity verification,
+collision policies, cancellation and checkpoint recovery. Its scheduler
+provides concurrency and bandwidth controls. Transport messages and bounded
+in-process channels remain independent of networking.
+
+## Files and decisions
+
+The implementation changes cover `crates/relay-clipboard/src/native.rs`,
+`wayland_monitor.rs`, `lib.rs`, the clipboard manifest and both private-display
+test scripts. The new Wayland monitor listens for ext or wlr data-control
+selection events without reading clipboard payloads. Windows HTML reads remove
+the exact wrapper introduced by the native adapter.
+
+The file crate adds a sparse-file test, a richer recovery demo and an opt-in
+native drag-out example with a bundled icon. The manifests and `Cargo.lock`
+include the needed Wayland protocol bindings, platform test bindings and optional
+GTK, Tao and drag dependencies. The example creates only a temporary synthetic
+file. The crate READMEs describe interfaces, licensing and integration.
+
+`docs/DECISIONS.md` records the Wayland decision. `PROGRESS.md`, `TASKS.md` and
+`REMAINING_TASKS.md` record the validation and remaining work. Local benchmark
+details are in the file crate's Windows and Linux benchmark documents.
+
+## Verification
+
+| Environment            | Result                                                                                                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows                | Workspace check and Clippy passed. Workspace tests passed with 146 passing and 9 ignored. Private noninteractive window-station clipboard test and the sparse-file test passed separately.                          |
+| Windows frontend       | Formatting, type checking, lint, production build and 21 Vitest tests passed.                                                                                                                                       |
+| Drag example | Windows Cargo check and Clippy passed. Linux type checking and Clippy passed with a metadata-only pkg-config stub. Linux native linking and physical dragging remain unverified. |
+| Ubuntu                 | The clipboard, files, media, input and rendering suites passed with 54 passing and 12 ignored. Clipboard/files Clippy passed.                                                                                       |
+| Private Linux displays | Three Xvfb and four headless Sway clipboard tests passed. The Sway tests include repeated image changes with unchanged MIME types. XTest input, XDamage and software codec round-trip regression tests also passed. |
+| Large offsets          | Windows and Linux both read a real sparse file beyond 4 GiB.                                                                                                                                                        |
+
+The native clipboard tests use synthetic data and isolated displays or a private
+Windows window station. They do not establish physical desktop behavior.
+The ext-only Wayland path compiles but has not been tested with an ext-only
+compositor. The standalone drag example needs interactive verification.
+
+## Measured performance
+
+These are single-run local filesystem measurements with verification enabled.
+They include cache and storage effects and do not measure network throughput.
+
+| Workload                         |     Windows |      Ubuntu |
+| -------------------------------- | ----------: | ----------: |
+| 1,000 small files                |     2.291 s |     1.395 s |
+| 3,000 small files                |    11.931 s |     4.155 s |
+| 100 MiB pseudo-random            | 951.01 MB/s | 839.01 MB/s |
+| 100 MiB compressible with resume | 523.42 MB/s | 545.66 MB/s |
+| 1 GiB compressible with resume   |  55.72 MB/s | 514.50 MB/s |
+
+Ubuntu also completed a 2 GiB run at 227.31 MB/s. The benchmark documents include
+CPU, peak memory, compression, hashing, cancellation and resume timings.
+The Gigabit Ethernet objective remains unmeasured over a network.
+
+## Security and integration
+
+Shares require local configuration and per-device grants. Paths are confined
+using directory handles and no-follow checks. Receivers verify chunks and final
+hashes, stage incomplete data separately and require explicit overwrite approval.
+Clipboard synchronization requires activation, bounds payloads and avoids
+persisting clipboard contents. Native file references stay local until the host
+creates an authorized offer.
+
+Bind each request to an authenticated peer, bound frames before decoding and
+prioritize input and video over bulk transfers. Present offers for acceptance,
+retain checkpoints in protected local state and publish only verified downloads.
+The existing agent already uses `NativeSession`. Future remote-panel drop targets
+should map to `DropOffer` and obtain local approval before transfer.
+
+## Limitations
+
+Physical Windows and Linux clipboard behavior, native drag-out and ext-only
+Wayland notifications remain unverified. Clipboard file promises and Windows
+virtual-file COM providers are not implemented. Native format fidelity depends
+on the clipboard owner. Local users able to modify a share are trusted, and
+filesystem semantics vary on network mounts. Standalone drag-out is opt-in and
+remote-panel drop targets still require host integration.
+
+## Commits
+
+The earlier unified history contains `f926294` for the file engine, `e4d629c`
+for the clipboard engine and `6aea095` for their documentation. This validation
+adds `36cb35d` for native monitoring and the drag example, followed by
+`c136432` for sparse-file testing and the recovery demo.

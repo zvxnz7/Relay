@@ -322,3 +322,16 @@ porting requirements in docs/PLATFORMS.md.
 **Rationale:** the packages support the current platforms without installing
 services or changing firewall settings. macOS needs native adapters and
 hardware validation before it can be offered.
+
+## D025 — Observe Wayland clipboard selection events
+
+**Status** — Accepted for Task 007 validation (2026-12-27)
+
+**Decision** — Use the standard ext and wlr data-control protocols for
+Wayland clipboard notifications. Keep clipboard payload access in the existing
+native adapter and stop the notification worker when its session ends.
+
+**Rationale** — MIME polling can miss image-only changes with unchanged formats.
+Selection events also avoid reading clipboard contents just to detect changes.
+The wlr path is tested with a private headless Sway compositor. The ext-only
+path still needs validation on a supporting compositor.

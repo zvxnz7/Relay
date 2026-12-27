@@ -33,7 +33,28 @@ cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin
 cargo run --release --locked --manifest-path crates/relay-files/Cargo.toml --bin relay-files-demo -- --bench --mib 1024 --resume
 ```
 
-The demo creates and removes a fresh temporary directory. It checks free space first. Options include --compress, --random, --resume, --files, --jobs and --profile-integrity. Compression is optional per chunk and skips common compressed extensions and high-entropy samples. Local throughput includes verification and filesystem I/O. It is not a network measurement. Large benchmarks use roughly twice the test data size in disk space.
+The demo creates and removes a fresh temporary directory. It checks free space first. The default demonstration shows a scoped listing, denied access, corrupt-chunk rejection, cancellation, checkpoint recovery and transfer progress. Options include --compress, --random, --resume, --files, --jobs and --profile-integrity. Compression is optional per chunk and skips common compressed extensions and high-entropy samples. Local throughput includes verification and filesystem I/O. It is not a network measurement. Large benchmarks use roughly twice the test data size in disk space.
+
+The opt-in sparse-file test exercises a real read beyond 4 GiB without allocating that much disk space.
+
+```sh
+cargo test --locked --release -p relay-files --test engine sparse_file_reads_beyond_four_gib -- --ignored --exact
+```
+
+Windows requires a filesystem that supports sparse files. The test stops before extending the file if Windows cannot mark it sparse.
+
+An optional native drag-out demonstration opens a host window with a synthetic
+temporary file. Drag from the window into a file manager. Close the window to
+remove the source. It never accepts a user-supplied path.
+
+```sh
+cargo run --locked -p relay-files --features native-drag-demo --example native-drag -- --confirm-drag
+```
+
+The example uses GTK on Linux and Tao on Windows with the `drag` library.
+Physical drag-and-drop still requires interactive validation. The feature adds
+desktop dependencies only when enabled. A future host can map drops to
+`DropOffer` and request local approval before starting a transfer.
 
 ## Rust usage
 
@@ -69,4 +90,4 @@ Cap-std and cap-fs-ext use Apache-2.0 with LLVM exception, Apache-2.0 or MIT. BL
 
 ## Measurements
 
-See benchmarks/windows.md for measured local results and conditions.
+See [Windows measurements](benchmarks/windows.md) and [Ubuntu measurements](benchmarks/linux.md) for measured local results and conditions.

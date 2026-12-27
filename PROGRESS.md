@@ -279,3 +279,26 @@ transport (see docs/ROADMAP.md M1).
 - The Windows dev launch reports the existing next-themes React script-tag
   warning. Tauri also warns about the existing `com.relay.app` identifier for
   macOS bundles. The identifier was retained to preserve application data.
+
+## Task 007 — Clipboard and file engine validation (2026-12-27)
+
+- Rechecked the merged clipboard and file engines against the updated Task 007
+  specification. The existing engine commits are part of the unified history.
+- Fixed Windows HTML fragment round-tripping after a private window-station
+  test exposed the extra CF_HTML wrapper. Added native clipboard tests for
+  Unicode, rich formats, image alpha, file references, notifications and echoes.
+- Replaced Wayland clipboard polling with standard data-control selection
+  events. Private headless Sway testing verified repeated image changes with
+  identical MIME types. The ext-only path is compiled and remains unverified.
+- Added private Xvfb and headless Sway test scripts. The Windows test creates a
+  noninteractive window station in a subprocess and never switches desktops.
+- Extended the standalone file demo with progress, corruption rejection and
+  checkpoint recovery. Windows and Ubuntu both passed a sparse-file read beyond
+  4 GiB. Ubuntu local benchmark results are in the file crate's benchmarks
+  directory. The measurements do not represent network throughput.
+- Physical desktop clipboard and native drag-and-drop still need interactive
+  validation. Standalone drag-and-drop requires a host window; the integrated
+  application already supports native drag-out for verified downloads.
+- Added an opt-in standalone native drag-out example with a temporary synthetic
+  file. The Windows example compiles and passes Clippy. Interactive dragging
+  remains unverified.
