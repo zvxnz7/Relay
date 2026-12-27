@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Computer, Link2, Radio, ShieldCheck, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
+import { SavedConnections } from "@/components/saved-connections";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -147,6 +148,7 @@ export function DevicesPage() {
         description="Discover computers and manage trusted connections."
       />
       <div className="grid items-start gap-4 p-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,1fr)]">
+        <SavedConnections />
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">

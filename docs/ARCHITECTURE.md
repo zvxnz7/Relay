@@ -32,8 +32,9 @@ peer at both ends. Revocation is checked during active sessions.
 
 ## Desktop sessions
 
-Desktop protocol version 5 multiplexes control, video, clipboard, file data,
-audio, library requests and transfer receipts over separate QUIC streams.
+Desktop protocol version 7 multiplexes control, video, clipboard, file data,
+system audio, library requests, transfer receipts and microphone audio over
+separate QUIC streams.
 The host and controller independently enable each optional capability.
 Version 5 requires receiver approval for copied file contents. Both peers must
 run a compatible version before a desktop session can start.
@@ -65,7 +66,10 @@ Interrupted transfers must be requested again.
 
 Windows system audio uses WASAPI loopback and CPAL output. Linux uses the
 PulseAudio-compatible default sink monitor through `pactl`, `parec` and
-`paplay`. The opt-in stream uses bounded 48 kHz stereo PCM packets.
+`paplay`. Opus encodes bounded 20 ms stereo frames at 48 kHz. The receiver
+adapts its jitter buffer and aligns system audio to the presented video clock.
+The controller microphone uses a separate permission and stream. Only one
+audio direction is enabled per shared display to reduce feedback risk.
 
 Host users configure read-only library roots locally. Peers browse relative
 paths and library IDs without receiving absolute host paths. Received files
@@ -109,9 +113,9 @@ Tauri provides desktop packaging. Separate scripts package the Windows and
 Linux agents. The Linux package includes disabled user and system systemd
 units. Windows provides a restricted Service Control Manager host, with
 registration left to an administrator. The desktop supports opt-in login
-startup and tray operation. Only the pairing host is restored automatically.
-Interactive screen sharing requires explicit selection in the logged-in
-session. No package changes firewall rules. See [INSTALLATION.md](INSTALLATION.md)
+startup and tray operation. The pairing host and explicitly remembered display
+access can be restored. Screen sharing requires an initial authorization in
+the logged-in session. No package changes firewall rules. See [INSTALLATION.md](INSTALLATION.md)
 and [PLATFORMS.md](PLATFORMS.md) for deployment and platform limitations.
 
 ## Quality checks

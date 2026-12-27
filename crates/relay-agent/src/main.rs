@@ -137,6 +137,9 @@ struct ShareOptions {
     /// Share the system output audio with the controller.
     #[arg(long)]
     audio: bool,
+    /// Accept the controller's microphone for playback on this computer.
+    #[arg(long, conflicts_with = "audio")]
+    microphone: bool,
 }
 
 #[derive(Subcommand)]
@@ -666,6 +669,7 @@ async fn share(
         files,
         clipboard_files,
         audio,
+        microphone,
     } = options;
     use relay_agent::desktop::{Desktop, Request};
     #[cfg(target_os = "linux")]
@@ -725,7 +729,7 @@ async fn share(
         println!("One-use fingerprint {}", desktop.status()?.fingerprint);
     }
     println!(
-        "Share {} · control {control} · clipboard {clipboard} · files {files} · audio {audio}.",
+        "Share {} · control {control} · clipboard {clipboard} · files {files} · audio {audio} · microphone {microphone}.",
         display.name
     );
     let peer = match peer {
@@ -755,6 +759,8 @@ async fn share(
         files,
         clipboard_files,
         audio,
+        microphone,
+        audio_options: Default::default(),
         internet: relay_url.map(|relay_url| relay_connectivity::InternetConfig {
             relay_url,
             ticket: String::new(),

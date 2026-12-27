@@ -64,6 +64,7 @@ pub async fn publish(
     display: &Display,
     state: &Shared,
     network: Option<&super::wire::Network>,
+    start: Instant,
 ) -> Result<()> {
     let config = EncoderConfig {
         input_size: display.size,
@@ -77,7 +78,6 @@ pub async fn publish(
     capture.set_frame_rate_limit(60)?;
     let mut tick = interval(FRAME);
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let start = Instant::now();
     let mut latest = None;
     let mut seq = 0;
     let mut last_packet = Instant::now();
@@ -129,6 +129,7 @@ pub async fn view(
     size: Size,
     active: tokio::sync::watch::Sender<bool>,
     state: &Shared,
+    clock: Option<tokio::sync::watch::Sender<Option<(MediaTime, Instant)>>>,
 ) -> Result<()> {
     let size = coded(size)?;
     let mut config = RenderConfig::new(display.clone());
@@ -156,6 +157,9 @@ pub async fn view(
                         while let Some(decoded)=decoder.receive(ZERO)?{newest=Some(decoded.frame)}
                         if let Some(frame)=newest {
                             renderer.present(&frame,None)?;
+                            if let Some(clock)=&clock {
+                                clock.send_replace(Some((frame.timestamp, Instant::now())));
+                            }
                             last=Instant::now();
                             if !*active.borrow(){active.send(true)?;}
                             update(state,|s|{s.frames+=1;if s.frames==1{s.detail="Viewing · H.264".into();}});

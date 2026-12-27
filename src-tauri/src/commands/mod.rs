@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod background;
+pub mod connections;
 pub mod devices;
 pub mod management;
 pub mod native;

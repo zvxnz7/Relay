@@ -521,3 +521,29 @@ Prepare release drafts only through a manually dispatched workflow.
 **Rationale** - Signed artifacts remove manual file copying while protecting
 against modified or relabelled releases. Unconfigured builds make no update
 requests. The explicit installation step protects active remote sessions.
+
+## D041 - Use Opus for bounded interactive audio
+
+**Status** - Accepted for Task 012 (2026-12-27)
+
+**Decision** - Encode 48 kHz stereo in 20 ms Opus frames on separate QUIC
+streams. Use WASAPI loopback on Windows and PulseAudio-compatible utilities on
+Linux. Align system audio playout to the presented video clock and adapt the
+receiver buffer. Require separate consent for controller microphone forwarding.
+
+**Rationale** - Established codecs and OS audio APIs keep bandwidth bounded.
+Audio errors are reported independently so video and input remain available.
+Physical audio quality and end-to-end delay still require device testing.
+
+## D042 - Remember explicitly authorized desktop access
+
+**Status** - Accepted for Task 012 (2026-12-27)
+
+**Decision** - Store selected connection settings locally with private file
+permissions. Restore only host access explicitly marked for remembering and
+recheck the paired identity and display. Allow one-click controller reconnect,
+pause and revocation. Never persist relay access tokens.
+
+**Rationale** - Repeated connections should not require simultaneous approval.
+Remembering access is a deliberate host grant tied to one paired controller
+and selected permissions. It works only while Relay runs in the user session.

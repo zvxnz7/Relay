@@ -36,6 +36,8 @@ async fn isolated_reconnect() -> Result<()> {
         clipboard_files: false,
         files: false,
         audio: false,
+        microphone: false,
+        audio_options: Default::default(),
         internet: None,
     })?;
 
@@ -52,6 +54,8 @@ async fn isolated_reconnect() -> Result<()> {
                 clipboard_files: false,
                 files: false,
                 audio: false,
+                microphone: false,
+                audio_quality: AudioQuality::Standard,
                 width: display.size.width,
                 height: display.size.height,
                 display: "test".into(),
@@ -209,6 +213,8 @@ async fn isolated_host() -> Result<()> {
         clipboard_files: false,
         files: true,
         audio: false,
+        microphone: false,
+        audio_quality: AudioQuality::Standard,
         width: 1280,
         height: 720,
         display: "test".into(),
@@ -306,7 +312,7 @@ async fn isolated_host() -> Result<()> {
     };
     let result = timeout(30 * SECOND, async {
         tokio::select! {
-            r=video::view(c.video.1,&screen,size,active,&state)=>r,
+            r=video::view(c.video.1,&screen,size,active,&state,None)=>r,
             r=exercise=>r,
             r=status=>r,
         }

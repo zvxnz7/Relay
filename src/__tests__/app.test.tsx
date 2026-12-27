@@ -33,6 +33,8 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: vi.fn((command: string) => {
+    if (command === "connections_list")
+      return Promise.resolve({ connections: [], errors: [] });
     if (command === "updates_get")
       return Promise.resolve({
         configured: false,
@@ -300,6 +302,7 @@ describe("Relay application shell", () => {
       screen.getByRole("button", { name: "Allow this peer to view my screen" }),
     );
     expect(invoke).toHaveBeenCalledWith("session_start", {
+      rememberAccess: false,
       request: expect.objectContaining({
         host: true,
         peer,
@@ -420,6 +423,7 @@ describe("Relay application shell", () => {
     );
     await user.click(start);
     expect(invoke).toHaveBeenCalledWith("session_start", {
+      rememberAccess: true,
       request: {
         address: "127.0.0.1:51821",
         display: "screen",
@@ -432,6 +436,14 @@ describe("Relay application shell", () => {
         files: false,
         clipboardFiles: false,
         audio: false,
+        microphone: false,
+        audioOptions: {
+          quality: "standard",
+          volume: 100,
+          muted: false,
+          device: null,
+          microphoneDevice: null,
+        },
       },
     });
   });

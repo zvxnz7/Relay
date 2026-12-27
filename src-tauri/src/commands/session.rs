@@ -29,9 +29,27 @@ struct HostBinding {
     port: u16,
     clipboard: bool,
     audio: bool,
+    microphone: bool,
 }
 
 impl Session {
+    pub(crate) fn start_request(&self, request: Request) -> Result<()> {
+        self.0.lock().map_err(error)?.start(request)
+    }
+
+    pub(crate) fn stop_host_if_present(&self, peer: &str, display: &str) -> Result<()> {
+        let id = format!("host:{display}");
+        let mut pool = self.0.lock().map_err(error)?;
+        if pool
+            .list()?
+            .iter()
+            .any(|session| session.id == id && session.status.peer == peer)
+        {
+            pool.stop(Some(&id))?;
+        }
+        Ok(())
+    }
+
     /// Updates must not interrupt a connecting or connected desktop.
     pub(crate) fn has_active(&self) -> Result<bool> {
         Ok(self
@@ -147,7 +165,9 @@ impl Pool {
                     "Choose a different listen port for each shared display",
                 ));
             }
-            if (binding.clipboard && request.clipboard) || (binding.audio && request.audio) {
+            if (binding.clipboard && request.clipboard)
+                || ((binding.audio || binding.microphone) && (request.audio || request.microphone))
+            {
                 return Err(error(
                     "Clipboard and audio can each be enabled on one shared display",
                 ));
@@ -217,6 +237,7 @@ impl Pool {
             port: request.address.port(),
             clipboard: request.clipboard,
             audio: request.audio,
+            microphone: request.microphone,
         });
         if !request.host && request.control {
             if self.flow.as_ref().is_none_or(Flow::is_stopped) {
@@ -304,14 +325,49 @@ pub fn sessions_list(state: State<'_, Session>) -> Result<Vec<SessionInfo>> {
 
 /// The local user authorizes a specific key, display and capabilities.
 #[tauri::command]
-pub fn session_start(state: State<'_, Session>, request: Request) -> Result<()> {
-    state.0.lock().map_err(error)?.start(request)
+pub fn session_start(
+    state: State<'_, Session>,
+    connections: State<'_, super::connections::Connections>,
+    mut request: Request,
+    remember_access: Option<bool>,
+) -> Result<()> {
+    let remember = remember_access.unwrap_or(false);
+    if remember && request.host {
+        request.keep_available = true;
+    }
+    state.start_request(request.clone())?;
+    if remember && let Err(e) = connections.remember(request.clone()) {
+        let id = format!(
+            "{}:{}",
+            if request.host { "host" } else { "view" },
+            request.display
+        );
+        state.0.lock().map_err(error)?.stop(Some(&id))?;
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Stop one session or, when no ID is supplied, all sessions.
 #[tauri::command]
-pub fn session_stop(state: State<'_, Session>, id: Option<String>) -> Result<()> {
-    state.0.lock().map_err(error)?.stop(id.as_deref())
+pub fn session_stop(
+    state: State<'_, Session>,
+    connections: State<'_, super::connections::Connections>,
+    id: Option<String>,
+    forget_access: Option<bool>,
+) -> Result<()> {
+    let stopped = state.0.lock().map_err(error)?.stop(id.as_deref());
+    if !forget_access.unwrap_or(true) {
+        return stopped;
+    }
+    let revoked = match id.as_deref() {
+        Some(id) => match id.strip_prefix("host:") {
+            Some(display) => connections.forget_host(None, Some(display)),
+            None => Ok(()),
+        },
+        None => connections.forget_host(None, None),
+    };
+    stopped.and(revoked)
 }
 
 /// Accept only a local path for an explicitly authorized file session.
@@ -456,6 +512,7 @@ mod tests {
                 port: 51821,
                 clipboard: true,
                 audio: false,
+                microphone: false,
             },
         );
         let existing = SessionInfo {
@@ -479,6 +536,8 @@ mod tests {
             files: false,
             clipboard_files: false,
             audio: true,
+            microphone: false,
+            audio_options: Default::default(),
             internet: None,
         };
         assert!(pool.validate_host_shares(&[&existing], &request).is_ok());

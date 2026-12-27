@@ -1,6 +1,10 @@
 //! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
 mod adaptive;
 mod audio;
+mod audio_codec;
+pub use audio::inputs as audio_inputs;
+pub use audio::outputs as audio_outputs;
+pub use audio::{Options as AudioOptions, Quality as AudioQuality};
 mod clipboard_approval;
 mod exchange;
 mod flow;
@@ -33,8 +37,8 @@ use tokio::sync::{mpsc, oneshot};
 use wire::{Pair, recv, send};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const SECOND: Duration = Duration::from_secs(1);
-// Version 5 requires receiver approval before clipboard file contents are sent.
-const DESKTOP_PROTOCOL_VERSION: u16 = 5;
+// Version 7 adds separately authorized microphone forwarding.
+const DESKTOP_PROTOCOL_VERSION: u16 = 7;
 
 /// A lost input lease or stalled video requires releasing input before reconnecting.
 #[derive(Debug, thiserror::Error)]
@@ -46,7 +50,7 @@ struct Interrupted;
 #[error("{0}")]
 struct InputStopped(String);
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
     pub host: bool,
@@ -63,6 +67,10 @@ pub struct Request {
     pub clipboard_files: bool,
     #[serde(default)]
     pub audio: bool,
+    #[serde(default)]
+    pub microphone: bool,
+    #[serde(default)]
+    pub audio_options: audio::Options,
     /// Optional self-hosted internet path. Direct connections are still tried first.
     #[serde(default)]
     pub internet: Option<relay_connectivity::InternetConfig>,
@@ -79,6 +87,7 @@ pub struct Status {
     pub files: bool,
     pub clipboard_files: bool,
     pub audio: bool,
+    pub microphone: bool,
     pub frames: u64,
     pub host: bool,
     pub display: String,
@@ -86,6 +95,11 @@ pub struct Status {
     pub internet_ticket: Option<String>,
     pub path: Option<relay_connectivity::PathStats>,
     pub video_bitrate: Option<u32>,
+    pub audio_bitrate: Option<u32>,
+    pub audio_buffer_ms: Option<u64>,
+    pub audio_playout_ms: Option<u64>,
+    pub audio_error: Option<String>,
+    pub microphone_bitrate: Option<u32>,
 }
 type Shared = Arc<Mutex<Status>>;
 fn update(state: &Shared, f: impl FnOnce(&mut Status)) {
@@ -218,6 +232,13 @@ impl Desktop {
     }
 
     fn start_inner(&mut self, req: Request, flow: Option<FlowHandle>) -> Result<()> {
+        req.audio_options.validate()?;
+        if req.audio && req.microphone {
+            return Err(
+                "Choose system audio or microphone forwarding to avoid an audio feedback loop"
+                    .into(),
+            );
+        }
         let status = self.status()?;
         if req.keep_available && !req.host {
             return Err("Only a host can allow repeat connections".into());
@@ -308,6 +329,7 @@ impl Desktop {
                     s.files = false;
                     s.clipboard_files = false;
                     s.audio = false;
+                    s.microphone = false;
                 });
             });
         if let Err(e) = started {
@@ -352,6 +374,8 @@ struct Offer {
     files: bool,
     clipboard_files: bool,
     audio: bool,
+    microphone: bool,
+    audio_quality: audio::Quality,
     width: u32,
     height: u32,
     display: String,
@@ -448,6 +472,7 @@ async fn run(
                     s.clipboard_files = false;
                     s.files = false;
                     s.audio = false;
+                    s.microphone = false;
                 });
             }
             SessionEnd::Stopped => return Ok(()),
@@ -462,6 +487,7 @@ async fn run(
                     s.clipboard_files = false;
                     s.files = false;
                     s.audio = false;
+                    s.microphone = false;
                 });
             }
             SessionEnd::ConnectFailed(message) if deadline.is_none() => return Err(message.into()),
@@ -498,6 +524,7 @@ async fn run(
             s.clipboard_files = false;
             s.files = false;
             s.audio = false;
+            s.microphone = false;
         });
         let remaining = deadline
             .expect("reconnect deadline")
@@ -593,6 +620,8 @@ async fn run_once(
         files: req.files,
         clipboard_files: req.clipboard && req.files && req.clipboard_files,
         audio: req.audio,
+        microphone: req.microphone,
+        audio_quality: req.audio_options.quality,
         width: display.size.width,
         height: display.size.height,
         display: display.id.0.clone(),
@@ -606,9 +635,13 @@ async fn run_once(
     let exchange = req.files && peer.files;
     let clipboard_files = clip && exchange && req.clipboard_files && peer.clipboard_files;
     let audio = req.audio && peer.audio;
+    let microphone = req.microphone && peer.microphone;
+    let audio_quality = req.audio_options.quality.min(peer.audio_quality);
     let source = if host { &hello } else { &peer };
     let size = relay_media::Size::new(source.width, source.height)?;
     let (active, ready) = tokio::sync::watch::channel(false);
+    let (video_clock, video_time) = tokio::sync::watch::channel(None);
+    let session_start = Instant::now();
     update(state, |s| {
         s.phase = "connected".into();
         s.detail = "Authenticated · waiting for video".into();
@@ -617,12 +650,28 @@ async fn run_once(
         s.files = exchange;
         s.clipboard_files = clipboard_files;
         s.audio = audio;
+        s.microphone = microphone;
     });
     let video = async {
         if host {
-            video::publish(channels.video.0, display, state, network.as_ref()).await
+            video::publish(
+                channels.video.0,
+                display,
+                state,
+                network.as_ref(),
+                session_start,
+            )
+            .await
         } else {
-            video::view(channels.video.1, display, size, active, state).await
+            video::view(
+                channels.video.1,
+                display,
+                size,
+                active,
+                state,
+                Some(video_clock),
+            )
+            .await
         }
     };
     let result = tokio::select! {
@@ -646,7 +695,8 @@ async fn run_once(
         r=resumable::drive(channels.files,channels.receipts,&mut workers.files,resumable::Session {
             enabled: exchange, clipboard_files, me: id.device_id(), peer: &req.peer, state,
         })=>r,
-        r=audio::stream(channels.audio,host,audio)=>r,
+        r=audio::stream(channels.audio,host,audio,&req.audio_options,audio_quality,session_start,video_time,state)=>r,
+        r=audio::microphone(channels.microphone,host,microphone,&req.audio_options,audio_quality,session_start,state)=>r,
         r=libraries::drive(channels.library,exchange,&mut workers.library,libraries::Service {
             host, directory:workers.directory.clone(), me:id.device_id(), peer:&req.peer, state,
         })=>r,

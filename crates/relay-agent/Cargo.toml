@@ -35,7 +35,11 @@ tempfile = "3"
 portable-pty = "0.9"
 nvml-wrapper = "0.13"
 [features]
-desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3"]
+desktop = ["dep:relay-input", "dep:relay-media", "dep:relay-render", "dep:relay-files", "dep:relay-clipboard", "dep:quinn", "dep:bincode", "dep:cpal", "dep:uuid", "dep:blake3", "dep:opus"]
+
+[dependencies.opus]
+version = "0.4"
+optional = true
 
 [dependencies.relay-connectivity]
 path = "../relay-connectivity"

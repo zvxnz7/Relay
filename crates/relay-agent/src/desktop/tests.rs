@@ -45,6 +45,8 @@ fn desktop_session_rejects_peers_without_paste_approval() -> Result<()> {
         files: true,
         clipboard_files: true,
         audio: false,
+        microphone: false,
+        audio_quality: AudioQuality::Standard,
         width: 1280,
         height: 720,
         display: "test".into(),
@@ -74,6 +76,8 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         clipboard_files: false,
         files: false,
         audio: false,
+        microphone: false,
+        audio_options: Default::default(),
         internet: None,
     });
     assert!(result.unwrap_err().to_string().contains("Pair this device"));
@@ -297,13 +301,23 @@ async fn pair_and_exchange() -> Result<()> {
 }
 
 #[tokio::test]
-async fn audio_channel_carries_bounded_pcm_packets() -> Result<()> {
-    let (mut host, mut controller, _, _) = peers().await?;
+async fn audio_channel_carries_decoded_opus_packets() -> Result<()> {
+    let (host, controller, _, _) = peers().await?;
+    let state: Shared = Arc::new(Mutex::new(Status::default()));
+    let (_, clock) = tokio::sync::watch::channel(None);
+    let mut sender = audio_codec::Sender::new(
+        host.audio.0,
+        AudioQuality::Standard,
+        Instant::now(),
+        &state,
+        false,
+    )?;
+    let mut receiver =
+        audio_codec::Receiver::new(controller.audio.1, clock, Default::default(), &state, false)?;
     let packet = vec![0x42; audio::PACKET_BYTES];
-    host.audio.0.write_all(&packet).await?;
-    let mut received = vec![0; audio::PACKET_BYTES];
-    timeout(SECOND, controller.audio.1.read_exact(&mut received)).await??;
-    assert_eq!(received, packet);
+    sender.send(&packet).await?;
+    let received = timeout(SECOND, receiver.next()).await??;
+    assert_eq!(received.len(), packet.len());
     Ok(())
 }
 
@@ -389,8 +403,8 @@ async fn physical_loopback() -> Result<()> {
     let viewer = Shared::default();
     let result = timeout(45 * SECOND, async {
         tokio::select! {
-            r=video::publish(h.video.0,&displays[0],&host,None)=>r,
-            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer)=>r,
+            r=video::publish(h.video.0,&displays[0],&host,None,Instant::now())=>r,
+            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer,None)=>r,
             r=ready.changed()=>{r?;tokio::task::yield_now().await;Ok(())}
         }
     })

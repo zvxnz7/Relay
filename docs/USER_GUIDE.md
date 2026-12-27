@@ -10,12 +10,15 @@
    enter the host's reachable IP and port, usually 51820. For an internet
    connection, add the host's internet ticket first.
 3. On the host, open **Remote Desktop**, choose the paired controller and
-   display, and enable **Allow repeat connections** if desired. Set the
-   permissions and start sharing. The controller can connect later while
-   Relay is running. Stop sharing to revoke this availability.
+   display, and enable **Remember access on this computer** if desired. Set
+   the permissions and start sharing. Relay restores remembered access on
+   launch. Stop sharing or revoke access in **Devices** to remove it.
 4. On the controller, select the paired host in **Remote Desktop** and connect
    to the displayed port, usually 51821. A host with repeat connections enabled
    automatically waits for the next connection from that same controller.
+   Keep **Remember this connection** enabled on the controller. After setup,
+   use **Devices → Saved connections → Reconnect** to connect in one click.
+   Pausing sharing retains remembered access for the next Relay launch.
 
 The original six-digit comparison flow remains available through **Pair**.
 For headless hosts, `relay-agent pair invite` creates an invitation using the
@@ -24,7 +27,9 @@ Keep the invitation private. Anyone holding it can pair one controller before
 it expires. Pairing alone grants no management permissions.
 
 The host and controller must both enable each optional permission. Input,
-clipboard, files and system audio can reveal or change private information.
+clipboard, files, system audio and microphone forwarding can reveal or change
+private information. Audio options include device selection, quality and
+playback volume. System audio and microphone forwarding are mutually exclusive.
 On Windows, Ctrl+Alt+Shift+F12 restores local input and ends routing.
 Linux controllers can view sessions without input suppression.
 
@@ -51,7 +56,7 @@ account's filesystem and process permissions.
 
 Optional login startup and tray operation are configured in **Settings**.
 See [installation and background operation](INSTALLATION.md) for user and
-system services. Screen sharing must be explicitly started in the interactive
-session after login.
+system services. Screen sharing requires an initial explicit authorization in
+the interactive session. Remembered access resumes when Relay launches.
 
 See [troubleshooting](TROUBLESHOOTING.md) for connection and platform issues.

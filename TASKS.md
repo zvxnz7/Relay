@@ -171,3 +171,13 @@ in explicitly authorized desktop sessions.
 - [done] Add an explicitly dispatched GitHub draft-release workflow.
 - [ ] Configure production signing and validate a published update on both
       platforms. See docs/UPDATES.md.
+
+## Task 012 — Remote audio and remembered access
+
+- [done] Add bounded Opus system audio, adaptive buffering, video alignment,
+  device selection, playback controls and measured receiver delay.
+- [done] Add separately authorized microphone forwarding and per-session audio.
+- [done] Remember explicit host grants and controller settings for one-click
+  reconnection, with local revocation and no stored relay access tokens.
+- [ ] Validate physical audio devices, hot-plug behavior, perceived quality
+      and end-to-end synchronization on Windows and Linux.

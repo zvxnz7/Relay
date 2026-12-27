@@ -22,11 +22,17 @@ export interface Session {
   clipboardFiles: boolean;
   files: boolean;
   audio: boolean;
+  microphone: boolean;
   frames: number;
   detail: string;
   transfer: string;
   internetTicket?: string | null;
   videoBitrate?: number | null;
+  audioBitrate?: number | null;
+  audioBufferMs?: number | null;
+  audioPlayoutMs?: number | null;
+  audioError?: string | null;
+  microphoneBitrate?: number | null;
   path?: {
     kind: string;
     rttMs: number | null;
@@ -119,6 +125,7 @@ const idleSession: Session = {
   clipboardFiles: false,
   files: false,
   audio: false,
+  microphone: false,
   frames: 0,
   detail: "",
   transfer: "",

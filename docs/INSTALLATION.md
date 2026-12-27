@@ -21,7 +21,7 @@ quit Relay. Quitting stops the host and clears its saved automatic restoration.
 
 When background operation is enabled, starting the pairing service saves its
 listen address. The next launch restores that service and retries failed core
-tasks with bounded backoff. Screen sharing and input control still require
+tasks with bounded backoff. Remembered screen access requires an initial
 explicit selection in the interactive desktop session. A hidden window keeps
 the application process running. A process crash requires a new application
 launch unless an OS-managed agent is configured separately.
@@ -92,6 +92,10 @@ cargo build --locked --release -p relay-agent --features desktop
 The agent-only installer requires administrator approval and installs into
 Program Files. It does not register or start a service. FFmpeg remains a
 separate runtime dependency for desktop sharing.
+
+Audio encoding uses bundled libopus, which requires CMake and a C compiler
+when building. Linux audio capture and playback require a PulseAudio-compatible
+server and the `pactl`, `parec` and `paplay` utilities.
 
 The `service` command implements a restricted Windows Service Control Manager
 host. An administrator may register it with a dedicated low-privilege

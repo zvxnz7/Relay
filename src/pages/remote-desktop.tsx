@@ -16,6 +16,8 @@ import { useSession, useSessionDisplays } from "@/hooks/use-session";
 import { DisplayLayout } from "@/components/display-layout";
 import { useDevices } from "@/hooks/use-devices";
 import { useHost } from "@/hooks/use-host";
+import { AudioOptionsPanel } from "@/components/audio-options";
+import { DEFAULT_AUDIO } from "@/lib/audio";
 
 /** Desktop streaming uses the UDP port immediately after the pairing port. */
 function desktopAddress(endpoint: string): string {
@@ -63,6 +65,11 @@ const permissions = [
     "System audio",
     "Play the host's system output on the controller. Audio may include private conversations.",
   ],
+  [
+    "microphone",
+    "Controller microphone",
+    "Send the controller's microphone to this host for playback. Both computers must enable this permission.",
+  ],
 ] as const;
 function PairForm() {
   const { run, busy, live } = useSession();
@@ -73,6 +80,9 @@ function PairForm() {
   const requested = params.get("device");
   const [host, setHost] = useState(() => live.some((s) => s.host));
   const [keepAvailable, setKeepAvailable] = useState(false);
+  const [rememberAccess, setRememberAccess] = useState(
+    () => !live.some((s) => s.host),
+  );
   const [selectedPeer, setPeer] = useState<string | null>(
     () => live.find((s) => s.host)?.peer ?? null,
   );
@@ -82,12 +92,14 @@ function PairForm() {
   const [relayUrl, setRelayUrl] = useState("");
   const [ticket, setTicket] = useState("");
   const [relayToken, setRelayToken] = useState("");
+  const [audioOptions, setAudioOptions] = useState(DEFAULT_AUDIO);
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
     files: false,
     clipboardFiles: false,
     audio: false,
+    microphone: false,
   });
   const trusted = host
     ? hostStatus.status === "ready"
@@ -136,7 +148,9 @@ function PairForm() {
           void run("session_start", {
             request: {
               host,
-              keepAvailable: host && keepAvailable,
+              keepAvailable:
+                host &&
+                (keepAvailable || (rememberAccess && !relayToken.trim())),
               address: address.trim() || "0.0.0.0:1",
               peer,
               display,
@@ -148,7 +162,9 @@ function PairForm() {
                   }
                 : null,
               ...grants,
+              audioOptions,
             },
+            rememberAccess: rememberAccess && !relayToken.trim(),
           });
       }}
     >
@@ -171,6 +187,7 @@ function PairForm() {
                 aria-pressed={host === value}
                 onClick={() => {
                   setHost(value);
+                  setRememberAccess(!value);
                   setAddress(null);
                   setPeer(
                     value ? (live.find((s) => s.host)?.peer ?? "") : null,
@@ -181,6 +198,7 @@ function PairForm() {
                     files: false,
                     clipboardFiles: false,
                     audio: false,
+                    microphone: false,
                   });
                 }}
               >
@@ -284,7 +302,29 @@ function PairForm() {
             )}
           </div>
           <div className="space-y-3 border-t pt-4">
-            {host && (
+            <label className="flex items-start gap-4">
+              <span className="flex-1">
+                {host
+                  ? "Remember access on this computer"
+                  : "Remember this connection"}
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  {host
+                    ? "Allow this paired computer to reconnect with these permissions whenever Relay runs. Revoke access in Devices."
+                    : "Save these settings for one-click reconnection from Devices."}
+                </span>
+              </span>
+              <Switch
+                checked={rememberAccess && !relayToken.trim()}
+                disabled={Boolean(relayToken.trim())}
+                onCheckedChange={setRememberAccess}
+              />
+            </label>
+            {relayToken.trim() && (
+              <p className="text-xs text-muted-foreground">
+                Connections using a relay access token cannot be saved.
+              </p>
+            )}
+            {host && !rememberAccess && (
               <label className="flex items-start gap-4">
                 <span className="flex-1">
                   Allow repeat connections
@@ -322,11 +362,21 @@ function PairForm() {
                       ...((key === "clipboard" || key === "files") && !v
                         ? { clipboardFiles: false }
                         : {}),
+                      ...(key === "audio" && v ? { microphone: false } : {}),
+                      ...(key === "microphone" && v ? { audio: false } : {}),
                     })
                   }
                 />
               </label>
             ))}
+            {(grants.audio || grants.microphone) && (
+              <AudioOptionsPanel
+                host={host}
+                microphone={grants.microphone}
+                value={audioOptions}
+                onChange={setAudioOptions}
+              />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -448,6 +498,26 @@ export function RemoteDesktopPage() {
                       Mbps
                     </p>
                   )}
+                  {s.audioBitrate && (
+                    <p className="text-xs text-muted-foreground">
+                      Audio · {Math.round(s.audioBitrate / 1000)} kbps
+                      {s.audioBufferMs ? ` · ${s.audioBufferMs} ms buffer` : ""}
+                      {s.audioPlayoutMs
+                        ? ` · ${s.audioPlayoutMs} ms receiver delay`
+                        : ""}
+                    </p>
+                  )}
+                  {s.microphoneBitrate && (
+                    <p className="text-xs text-muted-foreground">
+                      Microphone · {Math.round(s.microphoneBitrate / 1000)} kbps
+                      {s.audioBufferMs ? ` · ${s.audioBufferMs} ms buffer` : ""}
+                    </p>
+                  )}
+                  {s.audioError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      Audio unavailable · {s.audioError}
+                    </p>
+                  )}
                   {permissions.map(([key, title]) => (
                     <p key={key}>
                       {title} · {s[key] ? "Enabled" : "Off"}
@@ -478,8 +548,22 @@ export function RemoteDesktopPage() {
                     disabled={busy}
                     onClick={() => void run("session_stop", { id: s.id })}
                   >
-                    Disconnect
+                    {s.host ? "Stop sharing and revoke access" : "Disconnect"}
                   </Button>
+                  {s.host && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run("session_stop", {
+                          id: s.id,
+                          forgetAccess: false,
+                        })
+                      }
+                    >
+                      Pause sharing
+                    </Button>
+                  )}
                 </div>
               )}
             </CardContent>

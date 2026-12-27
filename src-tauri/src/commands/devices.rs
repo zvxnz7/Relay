@@ -42,6 +42,20 @@ pub struct DevicesState {
     tunnels: Mutex<HashMap<String, Tunnel>>,
 }
 
+impl DevicesState {
+    /// Resolve a paired device's latest discovered address. TLS pinning still
+    /// verifies the device before any desktop data is exchanged.
+    pub(crate) fn current_lan_address(&self, peer: &str) -> Option<std::net::SocketAddr> {
+        self.runtime()
+            .ok()?
+            .devices()
+            .into_iter()
+            .find(|device| device.device_id == peer && device.trusted && !device.internet)?
+            .endpoint
+            .parse()
+            .ok()
+    }
+}
 /// Tracks an explicitly requested host and retries failed core tasks with a cap.
 #[derive(Default)]
 pub(crate) struct HostState {
@@ -315,13 +329,17 @@ pub fn device_disconnect(state: tauri::State<'_, DevicesState>, device_id: Strin
 
 /// Revokes trust and returns the device to the unpaired state.
 #[tauri::command]
-pub async fn device_forget(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
+pub async fn device_forget(
+    state: tauri::State<'_, DevicesState>,
+    connections: tauri::State<'_, super::connections::Connections>,
+    device_id: String,
+) -> Result<()> {
     state
         .runtime()?
         .forget(&device_id)
         .map_err(controller_error)?;
     state.tunnels.lock().await.remove(&device_id);
-    Ok(())
+    connections.forget_controller(&device_id)
 }
 
 fn controller_error(error: impl std::fmt::Display) -> AppError {
@@ -572,7 +590,11 @@ pub async fn host_pair_respond(
 
 /// Revoke an inbound controller's trust. Active desktop sessions observe this change.
 #[tauri::command]
-pub async fn host_revoke(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
+pub async fn host_revoke(
+    state: tauri::State<'_, DevicesState>,
+    connections: tauri::State<'_, super::connections::Connections>,
+    device_id: String,
+) -> Result<()> {
     let host = state.host.lock().await;
     if let Some(runtime) = host.runtime.as_ref() {
         runtime
@@ -590,6 +612,7 @@ pub async fn host_revoke(state: tauri::State<'_, DevicesState>, device_id: Strin
     relay_agent::management::GrantStore::new(directory)
         .set(&trust, &device_id, Default::default())
         .map_err(controller_error)?;
+    connections.forget_host(Some(&device_id), None)?;
     Ok(())
 }
 

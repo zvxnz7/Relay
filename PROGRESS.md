@@ -487,3 +487,20 @@ transport (see docs/ROADMAP.md M1).
 - No production signing key, GitHub repository or release is configured.
   Actual signed installation and the GitHub workflow remain unverified.
   Standalone artifacts were not built.
+
+### Task 012 — Remote audio and remembered connections
+
+- Replaced raw system audio with bounded 20 ms Opus frames over encrypted
+  QUIC. Added adaptive buffering, video-clock alignment, quality, output
+  selection, volume, mute and receiver delay reporting.
+- Added separately authorized controller microphone forwarding and input
+  selection. Audio device errors are reported with bounded retry attempts.
+- Added locally saved connection settings, one-click reconnect and opt-in
+  remembered host access with explicit revocation. Relay access tokens are
+  never saved. Remembered access restores only in the interactive user session.
+- Windows workspace compilation, Clippy and tests and frontend checks and
+  build passed. Linux isolated desktop compilation and Clippy passed, and
+  loopback tests exercise Opus over the authenticated transport. A QUIC stream
+  limit regression discovered by those tests was corrected.
+- Physical capture, playback, device changes, audio quality and end-to-end
+  synchronization remain unverified. No standalone artifacts were built.

@@ -91,3 +91,18 @@ mod tests {
         assert!(inspect(vec![display(0), display(1)]).is_err());
     }
 }
+/// List local system audio outputs without opening a capture stream.
+#[tauri::command]
+pub async fn audio_outputs() -> crate::Result<Vec<String>> {
+    relay_agent::desktop::audio_outputs()
+        .await
+        .map_err(|e| crate::AppError::Controller(e.to_string()))
+}
+
+/// List local input devices without opening a microphone.
+#[tauri::command]
+pub async fn audio_inputs() -> crate::Result<Vec<String>> {
+    relay_agent::desktop::audio_inputs()
+        .await
+        .map_err(|e| crate::AppError::Controller(e.to_string()))
+}

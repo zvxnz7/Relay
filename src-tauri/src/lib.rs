@@ -41,6 +41,7 @@ pub fn run() {
         .manage(commands::session::Session::default())
         .manage(commands::management::TerminalState::default())
         .manage(commands::updates::Updates::new())
+        .manage(commands::connections::Connections::new())
         .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
             #[cfg(target_os = "linux")]
@@ -52,6 +53,7 @@ pub fn run() {
             commands::background::setup(app)?;
             commands::shortcuts::setup(app);
             commands::updates::setup(app);
+            commands::connections::setup(app);
             Ok(())
         })
         .on_window_event(commands::background::window_event)
@@ -81,6 +83,8 @@ pub fn run() {
             commands::management::terminal_resize,
             commands::management::terminal_stop,
             commands::native::native_report,
+            commands::native::audio_outputs,
+            commands::native::audio_inputs,
             commands::devices::devices_list,
             commands::devices::device_pair,
             commands::devices::device_confirm,
@@ -104,6 +108,9 @@ pub fn run() {
             commands::updates::updates_automatic,
             commands::updates::updates_check,
             commands::updates::updates_install,
+            commands::connections::connections_list,
+            commands::connections::connection_reconnect,
+            commands::connections::connection_forget,
         ]);
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());

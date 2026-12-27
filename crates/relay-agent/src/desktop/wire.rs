@@ -28,6 +28,7 @@ pub struct Channels {
     pub clipboard: Pair,
     pub files: Pair,
     pub audio: Pair,
+    pub microphone: Pair,
     pub library: Pair,
     pub receipts: Pair,
     pub network: Option<Network>,
@@ -219,6 +220,7 @@ pub async fn connect_with_internet(
     let audio = channel(&connection, host, 4).await?;
     let library = channel(&connection, host, 5).await?;
     let receipts = channel(&connection, host, 6).await?;
+    let microphone = channel(&connection, host, 7).await?;
     Ok(Channels {
         connection,
         control: (tx, rx),
@@ -226,6 +228,7 @@ pub async fn connect_with_internet(
         clipboard,
         files,
         audio,
+        microphone,
         library,
         receipts,
         network,

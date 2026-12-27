@@ -268,7 +268,7 @@ impl DeviceIdentity {
             .create(true)
             .truncate(true)
             .open(&temp)?;
-        apply_file_permissions(&temp)?;
+        restrict_private_file(&temp)?;
         file.write_all(json.as_bytes())?;
         file.sync_all()?;
         drop(file);
@@ -409,7 +409,7 @@ fn ensure_identity_directory(directory: &Path) -> std::io::Result<()> {
 }
 
 /// Sets file permissions: owner-only on Unix, owner+SYSTEM DACL on Windows.
-fn apply_file_permissions(path: &Path) -> std::io::Result<()> {
+pub fn restrict_private_file(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

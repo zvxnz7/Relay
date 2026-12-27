@@ -14,7 +14,7 @@ Work through the following milestones in order. Verify dependencies before begin
 - [x] Complete Task 010 engineering work. Physical validation and standalone
       release artifacts remain outstanding.
 - [x] Complete Task 011 engineering work. Independent internet and deployment validation remain.
-- [ ] Complete Task 012.
+- [x] Complete Task 012 engineering work. Physical audio validation remains.
 - [ ] Complete Task 013.
 - [ ] Complete Task 014.
 - [ ] Complete Task 015.
@@ -249,20 +249,21 @@ Acceptance criterion: Two authorized computers on different internet connections
 
 Implement low-latency remote audio streaming.
 
-- [ ] Windows system audio capture.
-- [ ] Linux system audio capture.
-- [ ] Audio device enumeration.
-- [ ] Audio output selection.
-- [ ] Low-latency Opus encoding and decoding.
-- [ ] Audio and video synchronization.
-- [ ] Adaptive jitter buffering.
-- [ ] Volume control.
-- [ ] Mute controls.
-- [ ] Configurable audio quality.
-- [ ] Audio device change recovery.
-- [ ] Multiple remote session audio handling.
-- [ ] Optional microphone forwarding with explicit permission.
-- [ ] Audio bandwidth and latency measurements.
+- [x] Windows system audio capture.
+- [x] Linux system audio capture.
+- [x] Audio device enumeration.
+- [x] Audio output selection.
+- [x] Low-latency Opus encoding and decoding.
+- [x] Audio and video synchronization.
+- [x] Adaptive jitter buffering.
+- [x] Volume control.
+- [x] Mute controls.
+- [x] Configurable audio quality.
+- [x] Audio device change recovery. Bounded retries are implemented.
+- [x] Multiple remote session audio handling.
+- [x] Optional microphone forwarding with explicit permission.
+- [x] Audio bandwidth and receiver-delay measurements. Physical end-to-end
+      latency, device changes and audio quality remain unverified.
 
 Acceptance criterion: Remote desktop sessions provide synchronized, low-latency audio without significantly affecting video or input responsiveness.
 

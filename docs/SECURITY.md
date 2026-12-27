@@ -43,14 +43,14 @@ a cloud in the middle.
   Trusted sessions compare the complete saved certificate.
   Revocation ends an active session when the next trust check runs, normally
   within two seconds. Re-pairing requires a new comparison and approval.
-- Input, clipboard, file and system-audio permissions are granted only when enabled at
+- Input, clipboard, file, system-audio and microphone permissions are granted only when enabled at
   both endpoints. Stopping the session ends access.
 - The optional repeat-connections setting keeps the selected display available
   only to the explicitly selected paired controller. It ends when sharing is
   stopped or Relay closes. Certificate checks and trust revocation remain active.
-- System audio captures the host's default output and may include private
-  calls or notifications. It is off by default and requires consent from both
-  endpoints.
+- System audio can include private calls or notifications. Microphone
+  forwarding opens the controller's selected input only after both endpoints
+  grant it. Both permissions are off by default and cannot be combined.
 - QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard, files
   and audio over separate streams. No custom cryptography is used.
 - Unauthenticated connections have bounded concurrency, handshake timeouts
@@ -159,10 +159,11 @@ requests are discarded on interruption.
 
 ## Background services
 
-Startup and background operation are opt-in. The desktop restores only an
-explicitly saved pairing listener. It never silently resumes screen sharing
-or input control after a login or process restart. The tray can stop hosting
-and clear the saved listener.
+Startup and background operation are opt-in. The desktop can restore an
+explicitly saved pairing listener and explicitly remembered display access.
+Remembered access is restricted to the paired certificate, selected display
+and selected permissions. The user can revoke it in Devices or stop sharing.
+It only operates while Relay runs in the interactive user session.
 
 The Windows service and Linux system unit run with a dedicated low-privilege
 account and permit only locally granted read-only metrics. They cannot access
