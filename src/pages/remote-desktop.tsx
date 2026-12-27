@@ -19,6 +19,8 @@ import { useHost } from "@/hooks/use-host";
 import { AudioOptionsPanel } from "@/components/audio-options";
 import { DEFAULT_AUDIO } from "@/lib/audio";
 import { VideoOptions } from "@/components/video-options";
+import { KeyboardOptions } from "@/components/keyboard-options";
+import type { KeyboardMapping } from "@/lib/keyboard";
 import type { VideoProfile } from "@/lib/video";
 import { useLocale } from "@/hooks/use-locale";
 
@@ -98,6 +100,8 @@ function PairForm() {
   const [relayToken, setRelayToken] = useState("");
   const [audioOptions, setAudioOptions] = useState(DEFAULT_AUDIO);
   const [videoProfile, setVideoProfile] = useState<VideoProfile>("automatic");
+  const [keyboardMapping, setKeyboardMapping] =
+    useState<KeyboardMapping>("physical");
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
@@ -169,6 +173,7 @@ function PairForm() {
               ...grants,
               audioOptions,
               ...(host ? { videoProfile } : {}),
+              ...(!host ? { keyboardMapping } : {}),
             },
             rememberAccess: rememberAccess && !relayToken.trim(),
           });
@@ -271,6 +276,12 @@ function PairForm() {
           </p>
           {host && (
             <VideoOptions value={videoProfile} onChange={setVideoProfile} />
+          )}
+          {!host && grants.control && (
+            <KeyboardOptions
+              value={keyboardMapping}
+              onChange={setKeyboardMapping}
+            />
           )}
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-center justify-between gap-3">

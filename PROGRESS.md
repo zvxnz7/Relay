@@ -550,3 +550,12 @@ transport (see docs/ROADMAP.md M1).
 - Localized the Remote Desktop controls and video options in Polish. Frontend
   checks and the production build passed. Windows physical monitor identity
   behavior remains unverified.
+
+### Task 015 follow-up — keyboard mappings and shared-folder reliability
+
+- Added optional controller-side letter-position mappings for QWERTY, QWERTZ
+  and AZERTY. Physical keys remain the default. Symbols and numbers follow the
+  host layout. Tests cover reversible mappings and key release and repeat.
+- Synchronized shared-folder configuration readers with atomic updates. This
+  addresses a Windows access-denied race observed in a loopback test. Added a
+  concurrent read and update regression test.

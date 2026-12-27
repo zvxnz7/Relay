@@ -57,7 +57,29 @@ impl LibraryStore {
         }
     }
 
+    fn lock_file(&self) -> Result<fs::File> {
+        Ok(fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.directory.join(".libraries.lock"))?)
+    }
+
     fn read(&self) -> Result<Vec<Library>> {
+        match fs::metadata(&self.directory) {
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        }
+        // Windows cannot reliably replace a file while another process has
+        // it open. Keep readers and atomic replacements mutually consistent.
+        let lock = self.lock_file()?;
+        FileExt::lock_shared(&lock)?;
+        self.read_unlocked()
+    }
+
+    fn read_unlocked(&self) -> Result<Vec<Library>> {
         let file = match fs::File::open(self.directory.join("libraries.json")) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -86,14 +108,9 @@ impl LibraryStore {
 
     fn change<T>(&self, update: impl FnOnce(&mut Vec<Library>) -> Result<T>) -> Result<T> {
         fs::create_dir_all(&self.directory)?;
-        let lock = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.directory.join(".libraries.lock"))?;
-        lock.lock_exclusive()?;
-        let mut libraries = self.read()?;
+        let lock = self.lock_file()?;
+        FileExt::lock_exclusive(&lock)?;
+        let mut libraries = self.read_unlocked()?;
         let result = update(&mut libraries)?;
         let data =
             serde_json::to_vec_pretty(&libraries).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -179,6 +196,32 @@ fn valid_name(name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::{RelPath, scope::ListOptions};
+
+    #[test]
+    fn readers_can_recheck_grants_during_atomic_updates() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("shared");
+        fs::create_dir(&root).unwrap();
+        let directory = temp.path().join("config");
+        let store = LibraryStore::new(&directory);
+        let initial = store.add("Shared".into(), &root).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let reader_barrier = Arc::clone(&barrier);
+        let reader = std::thread::spawn(move || {
+            let store = LibraryStore::new(directory);
+            reader_barrier.wait();
+            for _ in 0..100 {
+                assert!(store.list().unwrap().len() <= 1);
+            }
+        });
+        barrier.wait();
+        store.remove(initial.id).unwrap();
+        for _ in 0..20 {
+            let library = store.add("Shared".into(), &root).unwrap();
+            store.remove(library.id).unwrap();
+        }
+        reader.join().unwrap();
+    }
 
     #[test]
     fn persisted_roots_are_scoped_and_revoked() {

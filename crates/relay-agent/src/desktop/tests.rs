@@ -91,6 +91,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         microphone: false,
         audio_options: Default::default(),
         video_profile: Default::default(),
+        keyboard_mapping: Default::default(),
         internet: None,
     });
     assert!(result.unwrap_err().to_string().contains("Pair this device"));

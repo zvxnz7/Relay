@@ -33,6 +33,11 @@ playback volume. System audio and microphone forwarding are mutually exclusive.
 On Windows, Ctrl+Alt+Shift+F12 restores local input and ends routing.
 Linux controllers can view sessions without input suppression.
 
+For a viewer session with keyboard control, choose a **Keyboard letter
+mapping** if the local and host keyboards use different QWERTY, QWERTZ or
+AZERTY letter positions. Physical keys remain the default. Symbols and number
+keys follow the host layout. Reconnect after changing the mapping.
+
 ## Manage a host
 
 Use **System Monitor** to select a paired device. The host must grant each

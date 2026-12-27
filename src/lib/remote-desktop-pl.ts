@@ -1,5 +1,9 @@
 /** Polish interface text for desktop sessions and streaming profiles. */
 export const remoteDesktopPolish: Record<string, string> = {
+  "Keyboard letter mapping": "Mapowanie liter klawiatury",
+  "Physical keys": "Klawisze fizyczne",
+  "Map letter positions from the local layout to the host layout. Symbols and number keys follow the host layout.":
+    "Mapuj położenia liter z lokalnego układu na układ hosta. Symbole i cyfry zależą od układu hosta.",
   "Start a desktop session": "Rozpocznij sesję pulpitu",
   "Choose a previously paired computer. The host must also authorize this session.":
     "Wybierz wcześniej sparowany komputer. Host musi również zatwierdzić tę sesję.",

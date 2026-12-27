@@ -39,6 +39,7 @@ async fn isolated_reconnect() -> Result<()> {
         microphone: false,
         audio_options: Default::default(),
         video_profile: Default::default(),
+        keyboard_mapping: Default::default(),
         internet: None,
     })?;
 

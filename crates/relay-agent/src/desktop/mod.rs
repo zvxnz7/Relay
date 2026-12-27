@@ -11,6 +11,7 @@ mod clipboard_approval;
 mod exchange;
 mod flow;
 mod input;
+mod keyboard_layout;
 #[cfg(test)]
 mod lan_test;
 pub mod libraries;
@@ -21,6 +22,7 @@ mod video;
 mod wire;
 
 pub use flow::{Flow, FlowHandle};
+pub use keyboard_layout::KeyboardMapping;
 
 /// Maximum number of regular files accepted in one local selection.
 pub const MAX_FILE_SELECTION: usize = 16;
@@ -75,6 +77,9 @@ pub struct Request {
     pub audio_options: audio::Options,
     #[serde(default)]
     pub video_profile: VideoProfile,
+    /// Controller-side letter-position mapping. Physical keys are the default.
+    #[serde(default)]
+    pub keyboard_mapping: KeyboardMapping,
     /// Optional self-hosted internet path. Direct connections are still tried first.
     #[serde(default)]
     pub internet: Option<relay_connectivity::InternetConfig>,

@@ -15,6 +15,16 @@ pub(super) enum Control {
     Event(InputEvent),
     Release,
 }
+
+impl Control {
+    /// Apply the controller's fixed mapping to both key presses and releases.
+    fn map_keyboard(self, mapping: super::KeyboardMapping) -> Self {
+        match self {
+            Self::Event(event) => Self::Event(mapping.event(event)),
+            other => other,
+        }
+    }
+}
 pub(super) fn authorize(host: bool, enabled: bool, msg: &Control) -> Result<()> {
     if !matches!(msg, Control::Pulse) && !(host && enabled) {
         return Err("Unauthorized input".into());
@@ -115,6 +125,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                     let Ok(message) = incoming.try_recv() else {
                         break;
                     };
+                    let message = message.map_keyboard(req.keyboard_mapping);
                     tokio::time::timeout(Duration::from_millis(500), send(&mut tx, &message, 256))
                         .await??;
                 }
@@ -178,6 +189,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                             RouteAction::ReleaseAll(_) if !host => Control::Release,
                             _ => continue,
                         };
+                        let msg = msg.map_keyboard(req.keyboard_mapping);
                         tokio::time::timeout(Duration::from_millis(500), send(&mut tx, &msg, 256))
                             .await??;
                     }

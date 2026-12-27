@@ -429,6 +429,7 @@ describe("Relay application shell", () => {
         display: "screen",
         host: false,
         keepAvailable: false,
+        keyboardMapping: "physical",
         internet: null,
         peer: "b".repeat(64),
         control: false,

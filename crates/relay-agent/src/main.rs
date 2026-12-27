@@ -786,6 +786,7 @@ async fn share(
         microphone,
         audio_options: Default::default(),
         video_profile: Default::default(),
+        keyboard_mapping: Default::default(),
         internet: relay_url.map(|relay_url| relay_connectivity::InternetConfig {
             relay_url,
             ticket: String::new(),
