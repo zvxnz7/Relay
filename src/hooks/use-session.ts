@@ -18,6 +18,7 @@ export interface Session {
   control: boolean;
   clipboard: boolean;
   files: boolean;
+  audio: boolean;
   frames: number;
   detail: string;
   transfer: string;

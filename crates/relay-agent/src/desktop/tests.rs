@@ -21,6 +21,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         control: false,
         clipboard: false,
         files: false,
+        audio: false,
     });
     assert!(result.unwrap_err().to_string().contains("Pair this device"));
     Ok(())
@@ -118,6 +119,17 @@ async fn pair_and_exchange() -> Result<()> {
     assert!(input::authorize(true, false, &release).is_err());
     assert!(input::authorize(false, true, &release).is_err());
     input::authorize(true, true, &release)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn audio_channel_carries_bounded_pcm_packets() -> Result<()> {
+    let (mut host, mut controller, _, _) = peers().await?;
+    let packet = vec![0x42; audio::PACKET_BYTES];
+    host.audio.0.write_all(&packet).await?;
+    let mut received = vec![0; audio::PACKET_BYTES];
+    timeout(SECOND, controller.audio.1.read_exact(&mut received)).await??;
+    assert_eq!(received, packet);
     Ok(())
 }
 

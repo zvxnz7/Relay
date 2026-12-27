@@ -34,10 +34,13 @@ a cloud in the middle.
 - Both endpoints require saved trust before a desktop session starts.
   Revocation ends an active session when the next trust check runs, normally
   within two seconds. Re-pairing requires a new comparison and approval.
-- Input, clipboard and file permissions are granted only when enabled at
+- Input, clipboard, file and system-audio permissions are granted only when enabled at
   both endpoints. Stopping the session ends access.
-- QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard and
-  files over separate streams. No custom cryptography is used.
+- System audio captures the host's default output and may include private
+  calls or notifications. It is off by default and requires consent from both
+  endpoints.
+- QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard, files
+  and audio over separate streams. No custom cryptography is used.
 - Windows input routing includes Ctrl+Alt+Shift+F12 for emergency release.
   Linux can host X11 input but cannot safely suppress input as a viewer.
 

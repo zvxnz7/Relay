@@ -25,6 +25,9 @@ pub struct Options {
     /// Allow incoming files in ~/Relay Inbox.
     #[arg(long)]
     files: bool,
+    /// Share system output audio when a PulseAudio server is available.
+    #[arg(long)]
+    audio: bool,
 }
 
 pub fn launch(
@@ -92,6 +95,7 @@ pub fn launch(
         (options.control, "--control"),
         (options.clipboard, "--clipboard"),
         (options.files, "--files"),
+        (options.audio, "--audio"),
     ] {
         if enabled {
             cmd.arg(flag);

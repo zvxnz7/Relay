@@ -81,6 +81,9 @@ struct ShareOptions {
     /// Allow inbox file exchange.
     #[arg(long)]
     files: bool,
+    /// Share the system output audio with the controller.
+    #[arg(long)]
+    audio: bool,
 }
 
 #[derive(Subcommand)]
@@ -378,6 +381,7 @@ async fn share(
         control,
         clipboard,
         files,
+        audio,
     } = options;
     use relay_agent::desktop::{Desktop, Request};
     #[cfg(target_os = "linux")]
@@ -431,7 +435,7 @@ async fn share(
         println!("One-use fingerprint {}", desktop.status()?.fingerprint);
     }
     println!(
-        "Share {} · control {control} · clipboard {clipboard} · files {files}.",
+        "Share {} · control {control} · clipboard {clipboard} · files {files} · audio {audio}.",
         display.name
     );
     let peer = match peer {
@@ -458,6 +462,7 @@ async fn share(
         control,
         clipboard,
         files,
+        audio,
     })?;
     let mut last = String::new();
     loop {

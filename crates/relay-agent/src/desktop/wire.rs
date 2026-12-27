@@ -10,6 +10,7 @@ pub struct Channels {
     pub video: Pair,
     pub clipboard: Pair,
     pub files: Pair,
+    pub audio: Pair,
     // Retain the socket for the entire authenticated session.
     _server: Option<AgentServer>,
     _client: Option<ClientTransport>,
@@ -111,12 +112,14 @@ pub async fn connect(
     let video = channel(&connection, host, 1).await?;
     let clipboard = channel(&connection, host, 2).await?;
     let files = channel(&connection, host, 3).await?;
+    let audio = channel(&connection, host, 4).await?;
     Ok(Channels {
         connection,
         control: (tx, rx),
         video,
         clipboard,
         files,
+        audio,
         _server: server,
         _client: client,
     })

@@ -1,0 +1,47 @@
+# Relay remaining milestones
+
+The original checklist was empty. This ordered checklist follows the existing
+requirements in TASKS.md and docs/ROADMAP.md. Verification on physical hardware
+is tracked separately from automated and virtual-display tests.
+
+## M2 — Streaming
+
+- [x] Foreground encrypted H.264 desktop sessions and native viewer.
+- [x] Remote system audio with explicit permission and bounded buffering.
+- [ ] Concurrent desktop sessions.
+- [ ] Measure latency and verify GPU capture and input on physical Windows displays.
+- [ ] Verify a physical Windows-to-Linux session and cross-machine discovery.
+
+## M3 — Displays and input
+
+- [ ] Interactive physical display layout with per-monitor session assignment.
+- [ ] One input router for simultaneous sessions and emergency recovery.
+- [ ] Verify pointer crossing on physical multi-monitor hardware.
+
+## M4 — Files and clipboard
+
+- [x] Authorized single-file exchange and text/image clipboard synchronization.
+- [ ] Scoped remote file browsing and shared libraries.
+- [ ] Drag-and-drop, progress and resumable transfers.
+- [ ] Opt-in clipboard file synchronization.
+
+## M5 — Monitoring and management
+
+- [ ] Local and authorized remote system metrics.
+- [ ] Explicitly authorized remote terminal.
+- [ ] Authorized power actions and Wake-on-LAN.
+- [ ] Authorized Linux Docker and systemd management.
+
+## M6 — Daily use and distribution
+
+- [ ] Register and persist configurable global shortcuts.
+- [ ] Replace template icons and finish branding.
+- [ ] Validate Windows installer and Linux packaging.
+- [ ] Review performance, resource lifetime and errors.
+- [ ] Evaluate macOS target support and record validation requirements.
+
+## Validation boundaries
+
+Run automated checks and record actual results at each milestone. Physical
+display, GPU, audio and network tests require suitable hardware and permission.
+Relay must never change firewall rules without explicit approval.

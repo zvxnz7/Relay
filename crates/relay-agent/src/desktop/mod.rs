@@ -1,4 +1,5 @@
 //! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
+mod audio;
 mod exchange;
 mod input;
 #[cfg(test)]
@@ -33,6 +34,8 @@ pub struct Request {
     pub control: bool,
     pub clipboard: bool,
     pub files: bool,
+    #[serde(default)]
+    pub audio: bool,
 }
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +47,7 @@ pub struct Status {
     pub control: bool,
     pub clipboard: bool,
     pub files: bool,
+    pub audio: bool,
     pub frames: u64,
     pub host: bool,
     pub display: String,
@@ -210,6 +214,7 @@ impl Desktop {
                     s.control = false;
                     s.clipboard = false;
                     s.files = false;
+                    s.audio = false;
                 });
             });
         if let Err(e) = started {
@@ -251,6 +256,7 @@ struct Offer {
     control: bool,
     clipboard: bool,
     files: bool,
+    audio: bool,
     width: u32,
     height: u32,
     display: String,
@@ -275,11 +281,12 @@ async fn run(
     .await
     .map_err(|_| "Pairing timed out. Check the IP, port and fingerprints.")??;
     let hello = Offer {
-        version: 1,
+        version: 2,
         host,
         control: req.control,
         clipboard: req.clipboard,
         files: req.files,
+        audio: req.audio,
         width: display.size.width,
         height: display.size.height,
         display: display.id.0.clone(),
@@ -287,12 +294,13 @@ async fn run(
     send(&mut channels.control.0, &hello, 4096).await?;
     let peer: Offer =
         tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096)).await??;
-    if peer.host == host || peer.version != 1 {
+    if peer.host == host || peer.version != 2 {
         return Err("Incompatible session".into());
     }
     let control = req.control && peer.control;
     let clip = req.clipboard && peer.clipboard;
     let exchange = req.files && peer.files;
+    let audio = req.audio && peer.audio;
     let source = if host { &hello } else { &peer };
     let size = relay_media::Size::new(source.width, source.height)?;
     let (active, ready) = tokio::sync::watch::channel(false);
@@ -302,6 +310,7 @@ async fn run(
         s.control = control;
         s.clipboard = clip;
         s.files = exchange;
+        s.audio = audio;
     });
     let video = async {
         if host {
@@ -315,6 +324,7 @@ async fn run(
         r=input::drive(channels.control,&display,displays,source,&req,control,ready)=>r,
         r=exchange::clipboard(channels.clipboard,clip,id.device_id(),&req.peer)=>r,
         r=exchange::files(channels.files,exchange,files,id.device_id(),&req.peer,state)=>r,
+        r=audio::stream(channels.audio,host,audio)=>r,
     };
     let peer_ended = matches!(
         channels.connection.close_reason(),

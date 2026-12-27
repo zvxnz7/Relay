@@ -58,7 +58,7 @@ it being `ready` or explicitly approved.
 - [ ] Measure capture latency and validate hardware encoding and input
       routing on physical Windows displays.
 - [ ] Support simultaneous desktop sessions.
-- [ ] Audio streaming (remote audio to controller).
+- [done] Opt-in system-output audio over a separate encrypted stream.
 
 ## M3 — Monitors & input flow
 

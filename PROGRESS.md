@@ -184,3 +184,13 @@ transport (see docs/ROADMAP.md M1).
   had already been integrated and extended in the primary branch.
 - Restored the branch's low-bandwidth transfer scheduling fixes and added the
   corresponding regression test. The media worktree remains available.
+
+## Task 009 — System audio streaming (2026-12-27)
+
+- Added opt-in system-output audio to desktop protocol version 2, using WASAPI
+  loopback on Windows and PulseAudio utilities on Linux. Headless sharing
+  accepts `--audio` when a PulseAudio server is available.
+- Added bounded 20 ms PCM packets, Windows device-format conversion, and a
+  separate QUIC stream. The QUIC server stream limit now covers audio.
+- Windows audio conversion and QUIC exchange are tested automatically.
+  Physical audio capture/playback and Linux audio devices remain unverified.

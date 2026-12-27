@@ -186,6 +186,7 @@ describe("Relay application shell", () => {
         control: false,
         clipboard: false,
         files: false,
+        audio: false,
       },
     });
   });

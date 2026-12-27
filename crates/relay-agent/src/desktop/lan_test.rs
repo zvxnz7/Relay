@@ -79,18 +79,19 @@ async fn isolated_host() -> Result<()> {
     }
     let mut c = timeout(12 * SECOND, wire::connect(&id, peer, addr, false, |_| {})).await??;
     let offer = Offer {
-        version: 1,
+        version: 2,
         host: false,
         control: true,
         clipboard: true,
         files: true,
+        audio: false,
         width: 1280,
         height: 720,
         display: "test".into(),
     };
     send(&mut c.control.0, &offer, 4096).await?;
     let host: Offer = recv(&mut c.control.1, 4096).await?;
-    assert!(host.control && host.host && host.files && host.clipboard && host.version == 1);
+    assert!(host.control && host.host && host.files && host.clipboard && host.version == 2);
     let size = relay_media::Size::new(host.width, host.height)?;
     let screen = relay_media::enumerate_displays()?
         .pop()

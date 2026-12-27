@@ -19,6 +19,14 @@ Only one desktop session is active per controller today. File exchange currently
 transfers single files to the Relay Inbox, and clipboard sync supports text and
 images.
 
+Desktop protocol version 2 adds an independently authorized audio stream.
+Windows uses WASAPI loopback and the default output device through CPAL.
+Linux uses the default PulseAudio or PipeWire Pulse sink monitor through
+`pactl`, `parec` and `paplay`. Audio is 48 kHz stereo signed PCM in
+20 ms packets, with bounded device queues. Both users must enable audio.
+An unavailable audio device or missing Linux utilities ends the opted-in
+session with an error.
+
 ## Discovery and pairing
 
 The Tauri application starts a controller runtime that browses for

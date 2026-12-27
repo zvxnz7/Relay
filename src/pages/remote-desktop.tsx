@@ -111,6 +111,11 @@ const permissions = [
     "File exchange",
     "Allow both computers to send files to Relay Inbox. Limit of 1 GiB per direction.",
   ],
+  [
+    "audio",
+    "System audio",
+    "Play the host's system output on the controller. Audio may include private conversations.",
+  ],
 ] as const;
 function PairForm() {
   const { run, busy } = useSession();
@@ -127,6 +132,7 @@ function PairForm() {
     control: false,
     clipboard: false,
     files: false,
+    audio: false,
   });
   const trusted = host
     ? hostStatus.status === "ready"
@@ -191,7 +197,12 @@ function PairForm() {
                   setHost(value);
                   setAddress(null);
                   setPeer(value ? "" : null);
-                  setGrants({ control: false, clipboard: false, files: false });
+                  setGrants({
+                    control: false,
+                    clipboard: false,
+                    files: false,
+                    audio: false,
+                  });
                 }}
               >
                 {value ? "Share this PC" : "View another PC"}

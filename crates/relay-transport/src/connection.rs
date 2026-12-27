@@ -266,7 +266,8 @@ impl AgentServer {
         let mut transport = quinn::TransportConfig::default();
         transport
             .max_idle_timeout(Some(quinn::IdleTimeout::from(VarInt::from_u32(30_000))))
-            .max_concurrent_bidi_streams(VarInt::from_u32(4))
+            // Desktop uses control, video, clipboard, files and audio.
+            .max_concurrent_bidi_streams(VarInt::from_u32(5))
             .max_concurrent_uni_streams(VarInt::from_u32(0));
         server_config.transport = Arc::new(transport);
 
