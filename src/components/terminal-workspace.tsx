@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -318,7 +319,7 @@ function TerminalWorkspaceSession({
           disabled={!ready || busy || tabs.length >= 8}
           onClick={() => void open()}
         >
-          Open terminal
+          <Localized text={"Open terminal"} />
         </Button>
       </div>
       {tabs.length > 0 && (
@@ -347,7 +348,9 @@ function TerminalWorkspaceSession({
         tabs.some((tab) => tab.id === active && !tab.ended) && (
           <div className="space-y-2 rounded-md border p-3 text-sm">
             <label className="flex flex-wrap items-center gap-2">
-              <span>Terminal shortcut</span>
+              <span>
+                <Localized text={"Terminal shortcut"} />
+              </span>
               <select
                 className="rounded-md border bg-background p-2"
                 value={shortcut}
@@ -369,25 +372,29 @@ function TerminalWorkspaceSession({
                 disabled={!shortcut}
                 onClick={() => setConfirmShortcut(true)}
               >
-                Review command
+                <Localized text={"Review command"} />
               </Button>
             </label>
             {confirmShortcut && (
               <div className="space-y-2">
-                <p>Run this command on the selected remote computer?</p>
+                <p>
+                  <Localized
+                    text={"Run this command on the selected remote computer?"}
+                  />
+                </p>
                 <code className="block break-all">
                   {shortcuts.find((item) => item.id === shortcut)?.command}
                 </code>
                 <div className="flex gap-2">
                   <Button size="sm" onClick={() => void runShortcut()}>
-                    Run command
+                    <Localized text={"Run command"} />
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => setConfirmShortcut(false)}
                   >
-                    Cancel
+                    <Localized text={"Cancel"} />
                   </Button>
                 </div>
               </div>

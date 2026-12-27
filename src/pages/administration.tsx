@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
@@ -24,7 +25,11 @@ import type { DeviceView } from "@/lib/tauri";
 function History({ samples }: { samples: AdminSample[] }) {
   const last = samples.at(-1);
   if (!last)
-    return <p className="text-sm text-muted-foreground">No samples yet.</p>;
+    return (
+      <p className="text-sm text-muted-foreground">
+        <Localized text={"No samples yet."} />
+      </p>
+    );
   const points = (kind: "cpu" | "memory") =>
     samples
       .map(
@@ -88,15 +93,15 @@ function RemoveWorkspace({ peer }: { peer: string }) {
   return confirm ? (
     <div className="flex flex-wrap gap-2 text-sm">
       <Button size="sm" variant="destructive" onClick={remove}>
-        Remove settings and history
+        <Localized text={"Remove settings and history"} />
       </Button>
       <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>
-        Cancel
+        <Localized text={"Cancel"} />
       </Button>
     </div>
   ) : (
     <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}>
-      Remove workspace settings
+      <Localized text={"Remove workspace settings"} />
     </Button>
   );
 }
@@ -146,7 +151,7 @@ function DeviceDashboard({
         <div className="flex flex-wrap gap-2">
           <Button asChild size="sm" variant="outline">
             <Link to={`/system-monitor?device=${device.deviceId}`}>
-              Open management
+              <Localized text={"Open management"} />
             </Link>
           </Button>
           <select
@@ -164,7 +169,9 @@ function DeviceDashboard({
           </select>
         </div>
         <label className="flex items-center justify-between gap-3 text-sm">
-          <span>Monitor and alert while Relay is open</span>
+          <span>
+            <Localized text={"Monitor and alert while Relay is open"} />
+          </span>
           <Switch
             disabled={!settings && workspace.devices.length >= 32}
             checked={config.monitor}
@@ -216,9 +223,11 @@ function WorkspaceSettings() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Device groups</CardTitle>
+          <CardTitle>
+            <Localized text={"Device groups"} />
+          </CardTitle>
           <CardDescription>
-            Organize paired devices on this controller.
+            <Localized text={"Organize paired devices on this controller."} />
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -251,7 +260,7 @@ function WorkspaceSettings() {
                 workspace.groups.length >= 32
               }
             >
-              Add group
+              <Localized text={"Add group"} />
             </Button>
           </form>
           {workspace.groups.map((name) => (
@@ -273,7 +282,7 @@ function WorkspaceSettings() {
                   }))
                 }
               >
-                Remove
+                <Localized text={"Remove"} />
               </Button>
             </div>
           ))}
@@ -281,10 +290,15 @@ function WorkspaceSettings() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Terminal shortcuts</CardTitle>
+          <CardTitle>
+            <Localized text={"Terminal shortcuts"} />
+          </CardTitle>
           <CardDescription>
-            Saved locally in plain text. Avoid passwords and tokens. Commands
-            require confirmation in an authorized terminal.
+            <Localized
+              text={
+                "Saved locally in plain text. Avoid passwords and tokens. Commands require confirmation in an authorized terminal."
+              }
+            />
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -332,7 +346,7 @@ function WorkspaceSettings() {
                 workspace.shortcuts.length >= 32
               }
             >
-              Add shortcut
+              <Localized text={"Add shortcut"} />
             </Button>
           </form>
           {workspace.shortcuts.map((shortcut) => (
@@ -356,7 +370,7 @@ function WorkspaceSettings() {
                   }))
                 }
               >
-                Remove
+                <Localized text={"Remove"} />
               </Button>
             </div>
           ))}
@@ -404,25 +418,27 @@ export function AdministrationPage() {
                     setConfirmReset(false);
                   }}
                 >
-                  Confirm reset
+                  <Localized text={"Confirm reset"} />
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => setConfirmReset(false)}
                 >
-                  Cancel
+                  <Localized text={"Cancel"} />
                 </Button>
               </>
             ) : (
               <Button variant="outline" onClick={() => setConfirmReset(true)}>
-                Reset workspace data
+                <Localized text={"Reset workspace data"} />
               </Button>
             )}
           </div>
         )}
         <WorkspaceSettings />
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">Device dashboards</h2>
+          <h2 className="text-lg font-semibold">
+            <Localized text={"Device dashboards"} />
+          </h2>
           <select
             aria-label="Filter device group"
             value={selectedGroup === null ? "" : "g:" + selectedGroup}
@@ -443,7 +459,7 @@ export function AdministrationPage() {
         {devices.status === "error" && <p role="alert">{devices.message}</p>}
         {!visible.length && (
           <p className="text-sm text-muted-foreground">
-            No paired devices in this view.
+            <Localized text={"No paired devices in this view."} />
           </p>
         )}
         <div className="grid gap-4 lg:grid-cols-2">
@@ -470,7 +486,9 @@ export function AdministrationPage() {
                       {saved.name ?? saved.peer.slice(0, 12)}
                     </CardTitle>
                     <CardDescription>
-                      Saved device · currently unavailable
+                      <Localized
+                        text={"Saved device · currently unavailable"}
+                      />
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -482,14 +500,22 @@ export function AdministrationPage() {
         </div>
         <Card>
           <CardHeader>
-            <CardTitle>Recent alerts</CardTitle>
+            <CardTitle>
+              <Localized text={"Recent alerts"} />
+            </CardTitle>
             <CardDescription>
-              Threshold crossings from devices with monitoring enabled.
+              <Localized
+                text={
+                  "Threshold crossings from devices with monitoring enabled."
+                }
+              />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {!workspace.alerts.length && (
-              <p className="text-muted-foreground">No alerts recorded.</p>
+              <p className="text-muted-foreground">
+                <Localized text={"No alerts recorded."} />
+              </p>
             )}
             {[...workspace.alerts].reverse().map((alert, index) => (
               <p key={`${alert.time}-${index}`}>

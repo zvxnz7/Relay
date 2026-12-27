@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -97,9 +98,15 @@ export function ProcessPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Remote processes</CardTitle>
+        <CardTitle>
+          <Localized text={"Remote processes"} />
+        </CardTitle>
         <CardDescription>
-          Listing and termination require separate permissions on the host.
+          <Localized
+            text={
+              "Listing and termination require separate permissions on the host."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -108,7 +115,7 @@ export function ProcessPanel({
             disabled={busy || !endpoint.trim()}
             onClick={() => void refresh()}
           >
-            Refresh processes
+            <Localized text={"Refresh processes"} />
           </Button>
           <Input
             className="max-w-56"
@@ -131,16 +138,16 @@ export function ProcessPanel({
         </div>
         {pending && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
-            Terminate {pending.name} (PID {pending.pid})?
+            <Localized text={"Terminate"} /> {pending.name} (PID {pending.pid})?
             <Button
               variant="destructive"
               disabled={busy}
               onClick={() => void terminate()}
             >
-              Confirm termination
+              <Localized text={"Confirm termination"} />
             </Button>
             <Button variant="outline" onClick={() => setPending(undefined)}>
-              Cancel
+              <Localized text={"Cancel"} />
             </Button>
           </div>
         )}
@@ -149,10 +156,16 @@ export function ProcessPanel({
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 bg-muted">
                 <tr>
-                  <th className="p-2">Process</th>
+                  <th className="p-2">
+                    <Localized text={"Process"} />
+                  </th>
                   <th className="p-2">CPU</th>
-                  <th className="p-2">Memory</th>
-                  <th className="p-2">Action</th>
+                  <th className="p-2">
+                    <Localized text={"Memory"} />
+                  </th>
+                  <th className="p-2">
+                    <Localized text={"Action"} />
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -172,7 +185,7 @@ export function ProcessPanel({
                         disabled={!p.started || busy}
                         onClick={() => setPending(p)}
                       >
-                        Terminate
+                        <Localized text={"Terminate"} />
                       </Button>
                     </td>
                   </tr>
@@ -183,7 +196,7 @@ export function ProcessPanel({
         )}
         {truncated && (
           <p className="text-xs text-muted-foreground">
-            The host returned its first 1,024 processes.
+            <Localized text={"The host returned its first 1,024 processes."} />
           </p>
         )}
         {message && (

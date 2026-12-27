@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { lazy, Suspense, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -142,10 +143,15 @@ function AdministrationSession({
   return (
     <div className="space-y-4 border-t pt-4">
       <div>
-        <h3 className="text-sm font-medium">Server administration</h3>
+        <h3 className="text-sm font-medium">
+          <Localized text={"Server administration"} />
+        </h3>
         <p className="text-xs text-muted-foreground">
-          Inventories require server read access. Changes require server control
-          access. Container terminals also require shell access.
+          <Localized
+            text={
+              "Inventories require server read access. Changes require server control access. Container terminals also require shell access."
+            }
+          />
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -176,7 +182,7 @@ function AdministrationSession({
             ))}
         </select>
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
-          Load resources
+          <Localized text={"Load resources"} />
         </Button>
       </div>
       {message && (
@@ -187,11 +193,17 @@ function AdministrationSession({
       {pending && (
         <div className="space-y-2 rounded-md border p-3 text-sm">
           <p>
-            Confirm {pending.label}?
+            <Localized text={"Confirm"} /> {pending.label}?
             {typeof pending.request === "object" &&
               "composeControl" in pending.request &&
-              pending.request.composeControl.action === "down" &&
-              " Compose down removes containers and networks."}
+              pending.request.composeControl.action === "down" && (
+                <span>
+                  {" "}
+                  <Localized
+                    text={"Compose down removes containers and networks."}
+                  />
+                </span>
+              )}
           </p>
           <div className="flex gap-2">
             <Button
@@ -200,14 +212,14 @@ function AdministrationSession({
               disabled={busy}
               onClick={() => void confirm()}
             >
-              Confirm
+              <Localized text={"Confirm"} />
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => setPending(undefined)}
             >
-              Cancel
+              <Localized text={"Cancel"} />
             </Button>
           </div>
         </div>
@@ -247,7 +259,7 @@ function AdministrationSession({
                   disabled={busy}
                   onClick={() => void showLog("docker", item.id)}
                 >
-                  Logs
+                  <Localized text={"Logs"} />
                 </Button>
                 <Button
                   size="sm"
@@ -255,19 +267,19 @@ function AdministrationSession({
                   disabled={busy || item.state !== "running"}
                   onClick={() => setContainer({ id: item.id, name: item.name })}
                 >
-                  Container terminal
+                  <Localized text={"Container terminal"} />
                 </Button>
               </div>
             </details>
           ))}
           {!result.containers.containers.length && (
             <p className="text-sm text-muted-foreground">
-              No containers found.
+              <Localized text={"No containers found."} />
             </p>
           )}
           {result.containers.truncated && (
             <p className="text-xs text-muted-foreground">
-              Showing the first 128 containers.
+              <Localized text={"Showing the first 128 containers."} />
             </p>
           )}
           {result.containers.usageError && (
@@ -281,7 +293,7 @@ function AdministrationSession({
         <div className="space-y-2">
           {result.projects.truncated && (
             <p className="text-xs text-muted-foreground">
-              Showing the first 128 projects.
+              <Localized text={"Showing the first 128 projects."} />
             </p>
           )}
           {result.projects.projects.map((project) => (
@@ -338,7 +350,9 @@ function AdministrationSession({
                 </p>
               ))}
               {!result.assets[kind].length && (
-                <p className="text-xs text-muted-foreground">None found.</p>
+                <p className="text-xs text-muted-foreground">
+                  <Localized text={"None found."} />
+                </p>
               )}
             </div>
           ))}
@@ -383,7 +397,7 @@ function AdministrationSession({
                     disabled={busy}
                     onClick={() => void showLog("systemd", service.name)}
                   >
-                    Logs
+                    <Localized text={"Logs"} />
                   </Button>
                 )}
               </div>
@@ -391,7 +405,7 @@ function AdministrationSession({
           ))}
           {result.services.truncated && (
             <p className="text-xs text-muted-foreground">
-              Showing the first 128 services.
+              <Localized text={"Showing the first 128 services."} />
             </p>
           )}
         </div>
@@ -419,13 +433,13 @@ function AdministrationSession({
                   })
                 }
               >
-                Run
+                <Localized text={"Run"} />
               </Button>
             </div>
           ))}
           {result.tasks.truncated && (
             <p className="text-xs text-muted-foreground">
-              Showing the first 128 tasks.
+              <Localized text={"Showing the first 128 tasks."} />
             </p>
           )}
         </div>
@@ -449,13 +463,13 @@ function AdministrationSession({
                   })
                 }
               >
-                Run
+                <Localized text={"Run"} />
               </Button>
             </div>
           ))}
           {!result.shortcuts.names.length && (
             <p className="text-sm text-muted-foreground">
-              No host shortcuts configured.
+              <Localized text={"No host shortcuts configured."} />
             </p>
           )}
         </div>
@@ -463,7 +477,7 @@ function AdministrationSession({
       {log && (
         <div className="space-y-2">
           <Button size="sm" variant="ghost" onClick={() => setLog("")}>
-            Close logs
+            <Localized text={"Close logs"} />
           </Button>
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted p-3 text-xs">
             {log}
@@ -479,10 +493,16 @@ function AdministrationSession({
               variant="ghost"
               onClick={() => setContainer(undefined)}
             >
-              Close
+              <Localized text={"Close"} />
             </Button>
           </div>
-          <Suspense fallback={<p>Loading terminal…</p>}>
+          <Suspense
+            fallback={
+              <p>
+                <Localized text={"Loading terminal…"} />
+              </p>
+            }
+          >
             <TerminalWorkspace
               peer={peer}
               endpoint={endpoint}

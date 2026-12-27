@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,10 @@ import { DetailRow } from "@/components/detail-row";
 import { ThemePicker } from "@/components/theme-picker";
 import { BackgroundPanel } from "@/components/background-panel";
 import { UpdatePanel } from "@/components/update-panel";
+import { LanguagePicker } from "@/components/language-picker";
+import { SettingsTransfer } from "@/components/settings-transfer";
+import { DiagnosticsPanel } from "@/components/diagnostics-panel";
+import { useLocale } from "@/hooks/use-locale";
 import {
   Card,
   CardContent,
@@ -42,10 +47,15 @@ function NativeCheck() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Local compatibility</CardTitle>
+        <CardTitle>
+          <Localized text={"Local compatibility"} />
+        </CardTitle>
         <CardDescription>
-          Check display layout and transfer limits without capturing your screen
-          or reading your clipboard.
+          <Localized
+            text={
+              "Check display layout and transfer limits without capturing your screen or reading your clipboard."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -55,7 +65,11 @@ function NativeCheck() {
           disabled={state.status === "loading"}
           onClick={check}
         >
-          {state.status === "loading" ? "Checking…" : "Check this computer"}
+          {state.status === "loading" ? (
+            <Localized text={"Checking…"} />
+          ) : (
+            <Localized text={"Check this computer"} />
+          )}
         </Button>
         <div aria-live="polite">
           {state.status === "error" && (
@@ -98,7 +112,7 @@ function AboutSection() {
     return (
       <div className="space-y-1 text-[13px]">
         <p className="text-muted-foreground">
-          Application information is unavailable.
+          <Localized text={"Application information is unavailable."} />
         </p>
         <p className="text-xs text-muted-foreground/80">{state.message}</p>
       </div>
@@ -123,6 +137,7 @@ function AboutSection() {
  * information.
  */
 export function SettingsPage() {
+  const { t } = useLocale();
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -132,46 +147,69 @@ export function SettingsPage() {
       <div className="max-w-2xl space-y-4 p-6">
         <Card>
           <CardHeader>
-            <CardTitle>Appearance</CardTitle>
+            <CardTitle>
+              <Localized text={"Appearance"} />
+            </CardTitle>
             <CardDescription>
-              Choose how Relay looks on this machine.
+              <Localized text={"Choose how Relay looks on this machine."} />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <ThemePicker />
             <p className="text-xs text-muted-foreground/80">
-              The system option follows your operating system colour scheme.
-              Your choice is stored locally on this machine.
+              <Localized
+                text={
+                  "The system option follows your operating system colour scheme. Your choice is stored locally on this machine."
+                }
+              />
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>About</CardTitle>
-            <CardDescription>Relay and the machine it runs on.</CardDescription>
+            <CardTitle>{t("Language")}</CardTitle>
+            <CardDescription>
+              {t("Choose the language used by Relay.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LanguagePicker />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Localized text={"About"} />
+            </CardTitle>
+            <CardDescription>
+              <Localized text={"Relay and the machine it runs on."} />
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <AboutSection />
           </CardContent>
         </Card>
 
+        <SettingsTransfer />
+        <DiagnosticsPanel />
         <BackgroundPanel />
         <UpdatePanel />
         <NativeCheck />
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
           <Info className="size-3.5" aria-hidden />
-          Manage paired computers, shortcuts and host permissions in{" "}
+          {t("Manage paired computers, shortcuts and host permissions in")}{" "}
           <Link className="underline" to="/devices">
-            Devices
+            <Localized text={"Devices"} />
           </Link>
           ,{" "}
           <Link className="underline" to="/shortcuts">
-            Shortcuts
+            <Localized text={"Shortcuts"} />
           </Link>{" "}
-          and{" "}
+          {t("and")}{" "}
           <Link className="underline" to="/system-monitor">
-            System Monitor
+            <Localized text={"System Monitor"} />
           </Link>
           .
         </p>

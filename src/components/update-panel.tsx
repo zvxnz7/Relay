@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -70,25 +71,36 @@ export function UpdatePanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Application updates</CardTitle>
+        <CardTitle>
+          <Localized text={"Application updates"} />
+        </CardTitle>
         <CardDescription>
-          Download signed releases automatically and install them when you are
-          ready.
+          <Localized
+            text={
+              "Download signed releases automatically and install them when you are ready."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!status && !failure && (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading update settings…
+            <Localized text={"Loading update settings…"} />
           </p>
         )}
         {status && (
           <>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">Automatic updates</p>
+                <p className="text-sm font-medium">
+                  <Localized text={"Automatic updates"} />
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  Check periodically and verify new releases in the background.
+                  <Localized
+                    text={
+                      "Check periodically and verify new releases in the background."
+                    }
+                  />
                 </p>
               </div>
               <Switch
@@ -101,17 +113,19 @@ export function UpdatePanel() {
               />
             </div>
             <p role="status" className="text-sm text-muted-foreground">
-              {!status.configured
-                ? status.reason
-                : status.phase === "checking"
-                  ? "Checking for updates…"
-                  : status.phase === "downloading"
-                    ? `Downloading version ${status.version ?? ""}…`
-                    : status.phase === "ready"
-                      ? `Version ${status.version ?? ""} is verified and ready to install.`
-                      : status.phase === "current"
-                        ? "Relay is up to date."
-                        : "No update check has completed yet."}
+              {!status.configured ? (
+                status.reason
+              ) : status.phase === "checking" ? (
+                "Checking for updates…"
+              ) : status.phase === "downloading" ? (
+                `Downloading version ${status.version ?? ""}…`
+              ) : status.phase === "ready" ? (
+                `Version ${status.version ?? ""} is verified and ready to install.`
+              ) : status.phase === "current" ? (
+                <Localized text={"Relay is up to date."} />
+              ) : (
+                <Localized text={"No update check has completed yet."} />
+              )}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -124,7 +138,7 @@ export function UpdatePanel() {
                 }
                 onClick={() => void action("updates_check")}
               >
-                Check for updates
+                <Localized text={"Check for updates"} />
               </Button>
               {status.phase === "ready" && (
                 <Button
@@ -132,14 +146,17 @@ export function UpdatePanel() {
                   disabled={busy}
                   onClick={() => void action("updates_install")}
                 >
-                  Install and restart
+                  <Localized text={"Install and restart"} />
                 </Button>
               )}
             </div>
             {status.phase === "ready" && (
               <p className="text-xs text-muted-foreground">
-                Stop desktop sessions, terminals and the pairing host before
-                installing.
+                <Localized
+                  text={
+                    "Stop desktop sessions, terminals and the pairing host before installing."
+                  }
+                />
               </p>
             )}
           </>

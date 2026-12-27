@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Switch } from "@/components/ui/switch";
@@ -68,11 +69,13 @@ export function AudioOptionsPanel({
       </label>
       {failure && (
         <p role="status" className="text-xs text-muted-foreground">
-          Device list unavailable · {failure}
+          <Localized text={"Device list unavailable ·"} /> {failure}
         </p>
       )}
       <label className="block space-y-1">
-        <span>Audio quality</span>
+        <span>
+          <Localized text={"Audio quality"} />
+        </span>
         <select
           className="h-9 w-full rounded-md border bg-background px-3"
           value={value.quality}
@@ -104,7 +107,9 @@ export function AudioOptionsPanel({
             />
           </label>
           <label className="flex items-center justify-between">
-            <span>Mute playback</span>
+            <span>
+              <Localized text={"Mute playback"} />
+            </span>
             <Switch
               checked={value.muted}
               onCheckedChange={(muted) => onChange({ ...value, muted })}

@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -186,19 +187,27 @@ export function FilesPage() {
       <div className="grid gap-4 p-6 xl:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Remote files</CardTitle>
+            <CardTitle>
+              <Localized text={"Remote files"} />
+            </CardTitle>
             <CardDescription>
-              Browse folders the host has explicitly shared. Downloads go to
-              Relay Inbox.
+              <Localized
+                text={
+                  "Browse folders the host has explicitly shared. Downloads go to Relay Inbox."
+                }
+              />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {!session ? (
               <p className="text-sm text-muted-foreground">
-                Connect a desktop with file exchange enabled to browse its
-                libraries.{" "}
+                <Localized
+                  text={
+                    "Connect a desktop with file exchange enabled to browse its libraries."
+                  }
+                />{" "}
                 <Link className="underline" to="/remote-desktop">
-                  Remote Desktop
+                  <Localized text={"Remote Desktop"} />
                 </Link>
               </p>
             ) : (
@@ -221,11 +230,11 @@ export function FilesPage() {
                 </select>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={() => chooseLibrary("")}>
-                    Libraries
+                    <Localized text={"Libraries"} />
                   </Button>
                   {library && (
                     <Button variant="outline" onClick={() => navigate("")}>
-                      Root
+                      <Localized text={"Root"} />
                     </Button>
                   )}
                   {path && (
@@ -235,7 +244,7 @@ export function FilesPage() {
                         navigate(path.split("/").slice(0, -1).join("/"))
                       }
                     >
-                      Parent folder
+                      <Localized text={"Parent folder"} />
                     </Button>
                   )}
                 </div>
@@ -253,7 +262,7 @@ export function FilesPage() {
                     ))
                   ) : (
                     <p className="text-sm text-muted-foreground">
-                      The host has no shared libraries.
+                      <Localized text={"The host has no shared libraries."} />
                     </p>
                   )
                 ) : (
@@ -262,7 +271,9 @@ export function FilesPage() {
                       {libraries.find((l) => l.id === library)?.name} / {path}
                     </p>
                     {!page ? (
-                      <p className="text-sm">Loading folder…</p>
+                      <p className="text-sm">
+                        <Localized text={"Loading folder…"} />
+                      </p>
                     ) : page.entries.length ? (
                       page.entries.map((entry) => (
                         <div
@@ -285,7 +296,7 @@ export function FilesPage() {
                               variant="outline"
                               onClick={() => navigate(entry.path)}
                             >
-                              Open
+                              <Localized text={"Open"} />
                             </Button>
                           ) : (
                             <div className="flex shrink-0 gap-2">
@@ -343,7 +354,8 @@ export function FilesPage() {
                                   })
                                 }
                               >
-                                <ArrowDownToLine /> Download
+                                <ArrowDownToLine />{" "}
+                                <Localized text={"Download"} />
                               </Button>
                             </div>
                           )}
@@ -351,7 +363,7 @@ export function FilesPage() {
                       ))
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        This folder is empty.
+                        <Localized text={"This folder is empty."} />
                       </p>
                     )}
                     {page && (
@@ -361,14 +373,14 @@ export function FilesPage() {
                           disabled={offset === 0}
                           onClick={() => setOffset(Math.max(0, offset - 128))}
                         >
-                          Previous
+                          <Localized text={"Previous"} />
                         </Button>
                         <Button
                           variant="outline"
                           disabled={offset + 128 >= page.total}
                           onClick={() => setOffset(offset + 128)}
                         >
-                          Next
+                          <Localized text={"Next"} />
                         </Button>
                       </div>
                     )}
@@ -379,8 +391,12 @@ export function FilesPage() {
                   className="space-y-2 rounded-lg border border-dashed p-4"
                 >
                   <p className="text-sm text-muted-foreground">
-                    <Upload className="mr-1 inline size-4" /> Drop up to 16
-                    local files here or enter an absolute path.
+                    <Upload className="mr-1 inline size-4" />{" "}
+                    <Localized
+                      text={
+                        "Drop up to 16 local files here or enter an absolute path."
+                      }
+                    />
                   </p>
                   <Input
                     aria-label="Local file path"
@@ -404,7 +420,7 @@ export function FilesPage() {
                       })
                     }
                   >
-                    Send file
+                    <Localized text={"Send file"} />
                   </Button>
                 </div>
                 <p
@@ -419,10 +435,15 @@ export function FilesPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Shared libraries on this computer</CardTitle>
+            <CardTitle>
+              <Localized text={"Shared libraries on this computer"} />
+            </CardTitle>
             <CardDescription>
-              Grant paired desktop sessions read-only access to selected
-              folders. Removing a library revokes access.
+              <Localized
+                text={
+                  "Grant paired desktop sessions read-only access to selected folders. Removing a library revokes access."
+                }
+              />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -454,7 +475,7 @@ export function FilesPage() {
             ))}
             {!local.length && (
               <p className="text-sm text-muted-foreground">
-                No folders are shared.
+                <Localized text={"No folders are shared."} />
               </p>
             )}
             <Input
@@ -483,7 +504,7 @@ export function FilesPage() {
                 })
               }
             >
-              Share folder
+              <Localized text={"Share folder"} />
             </Button>
           </CardContent>
         </Card>

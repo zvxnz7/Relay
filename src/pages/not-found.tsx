@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { Link } from "react-router-dom";
 import { FileQuestion } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -15,7 +16,9 @@ export function NotFoundPage() {
         description="The page you tried to open doesn't exist in Relay."
         action={
           <Button asChild>
-            <Link to="/overview">Back to Overview</Link>
+            <Link to="/overview">
+              <Localized text={"Back to Overview"} />
+            </Link>
           </Button>
         }
       />

@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -72,14 +73,14 @@ export function DeviceActions({
               variant="destructive"
               onClick={() => void sleep()}
             >
-              Confirm sleep
+              <Localized text={"Confirm sleep"} />
             </Button>
             <Button
               size="sm"
               variant="outline"
               onClick={() => setConfirmSleep(false)}
             >
-              Cancel
+              <Localized text={"Cancel"} />
             </Button>
           </>
         ) : (
@@ -89,7 +90,7 @@ export function DeviceActions({
             disabled={!endpoint}
             onClick={() => setConfirmSleep(true)}
           >
-            Sleep host
+            <Localized text={"Sleep host"} />
           </Button>
         )}
         {wake && (
@@ -110,7 +111,7 @@ export function DeviceActions({
               })()
             }
           >
-            Wake host
+            <Localized text={"Wake host"} />
           </Button>
         )}
         <Button
@@ -122,7 +123,7 @@ export function DeviceActions({
             setDestination(wake?.endpoint ?? "");
           }}
         >
-          Wake settings
+          <Localized text={"Wake settings"} />
         </Button>
       </div>
       {editing && (
@@ -159,7 +160,7 @@ export function DeviceActions({
             onChange={(e) => setDestination(e.target.value)}
           />
           <Button size="sm" type="submit">
-            Save wake settings
+            <Localized text={"Save wake settings"} />
           </Button>
         </form>
       )}

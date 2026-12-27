@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Switch } from "@/components/ui/switch";
@@ -65,25 +66,34 @@ export function BackgroundPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Startup and background</CardTitle>
+        <CardTitle>
+          <Localized text={"Startup and background"} />
+        </CardTitle>
         <CardDescription>
-          Choose when Relay starts and whether hosting continues after closing
-          the window.
+          <Localized
+            text={
+              "Choose when Relay starts and whether hosting continues after closing the window."
+            }
+          />
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!status && !failure && (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading startup settings…
+            <Localized text={"Loading startup settings…"} />
           </p>
         )}
         {status && (
           <>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">Launch at login</p>
+                <p className="text-sm font-medium">
+                  <Localized text={"Launch at login"} />
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  Register Relay for this user’s desktop session.
+                  <Localized
+                    text={"Register Relay for this user’s desktop session."}
+                  />
                 </p>
               </div>
               <Switch
@@ -97,10 +107,15 @@ export function BackgroundPanel() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">Keep running in the tray</p>
+                <p className="text-sm font-medium">
+                  <Localized text={"Keep running in the tray"} />
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  Closing the window keeps the host available. Quit from the
-                  tray to stop hosting.
+                  <Localized
+                    text={
+                      "Closing the window keeps the host available. Quit from the tray to stop hosting."
+                    }
+                  />
                 </p>
               </div>
               <Switch
@@ -112,9 +127,13 @@ export function BackgroundPanel() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-medium">Start in the tray</p>
+                <p className="text-sm font-medium">
+                  <Localized text={"Start in the tray"} />
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  Hide the window when Relay launches at login.
+                  <Localized
+                    text={"Hide the window when Relay launches at login."}
+                  />
                 </p>
               </div>
               <Switch
@@ -131,7 +150,9 @@ export function BackgroundPanel() {
             </div>
             {!status.trayAvailable && (
               <p className="text-xs text-muted-foreground">
-                The system tray is unavailable on this desktop.
+                <Localized
+                  text={"The system tray is unavailable on this desktop."}
+                />
               </p>
             )}
             {status.settingsError && (

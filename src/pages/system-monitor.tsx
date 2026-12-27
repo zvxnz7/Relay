@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSearchParams } from "react-router-dom";
@@ -189,7 +190,7 @@ function MetricsPanel({
       <CardHeader>
         <CardTitle>{peer ? "Remote metrics" : "This computer"}</CardTitle>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          Sample interval
+          <Localized text={"Sample interval"} />
           <select
             aria-label="Sample interval"
             className="rounded-md border bg-background p-1"
@@ -214,13 +215,13 @@ function MetricsPanel({
               className="text-sm underline"
               onClick={() => setRetry((n) => n + 1)}
             >
-              Retry sampling
+              <Localized text={"Retry sampling"} />
             </button>
           </div>
         )}
         {!sample && !failure && (
           <p className="text-sm text-muted-foreground">
-            Sampling system metrics…
+            <Localized text={"Sampling system metrics…"} />
           </p>
         )}
         {sample && (
@@ -273,7 +274,7 @@ function MetricsPanel({
                     )!;
                     return (
                       <p className="text-xs text-muted-foreground">
-                        Read{" "}
+                        <Localized text={"Read"} />{" "}
                         {activity.readPerSecond === null
                           ? "unavailable"
                           : bytes(activity.readPerSecond) + "/s"}{" "}
@@ -290,8 +291,8 @@ function MetricsPanel({
               <div key={n.name} className="rounded-lg border p-3">
                 <p className="text-sm font-medium">Network · {n.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  Receive {bytes(n.receivedPerSecond)}/s · Send{" "}
-                  {bytes(n.sentPerSecond)}/s
+                  <Localized text={"Receive"} /> {bytes(n.receivedPerSecond)}/s
+                  · Send {bytes(n.sentPerSecond)}/s
                 </p>
               </div>
             ))}
@@ -304,7 +305,9 @@ function MetricsPanel({
             ))}
             {!sample.temperatures.length && (
               <p className="text-xs text-muted-foreground">
-                Temperature sensors are unavailable on this system.
+                <Localized
+                  text={"Temperature sensors are unavailable on this system."}
+                />
               </p>
             )}
             {snapshot?.gpus.map((gpu, i) => (
@@ -328,7 +331,9 @@ function MetricsPanel({
             ))}
             {!snapshot?.gpus.length && (
               <p className="text-xs text-muted-foreground">
-                GPU telemetry is unavailable on this host.
+                <Localized
+                  text={"GPU telemetry is unavailable on this host."}
+                />
               </p>
             )}
             {snapshot?.batteries.map((battery) => (
@@ -381,9 +386,15 @@ export function SystemMonitorPage() {
         <MetricsPanel />
         <Card>
           <CardHeader>
-            <CardTitle>Remote host</CardTitle>
+            <CardTitle>
+              <Localized text={"Remote host"} />
+            </CardTitle>
             <CardDescription>
-              Choose a paired host. Its local account must grant each operation.
+              <Localized
+                text={
+                  "Choose a paired host. Its local account must grant each operation."
+                }
+              />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">

@@ -1,3 +1,4 @@
+import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Monitor, MonitorUp } from "lucide-react";
@@ -39,14 +40,23 @@ export function DisplaysPage() {
       <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
         <Card>
           <CardHeader>
-            <CardTitle>Display arrangement</CardTitle>
+            <CardTitle>
+              <Localized text={"Display arrangement"} />
+            </CardTitle>
             <CardDescription>
-              Select a display to inspect or assign a remote desktop. The
-              arrangement follows the operating system.
+              <Localized
+                text={
+                  "Select a display to inspect or assign a remote desktop. The arrangement follows the operating system."
+                }
+              />
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {displays.status === "loading" && <p>Reading displays…</p>}
+            {displays.status === "loading" && (
+              <p>
+                <Localized text={"Reading displays…"} />
+              </p>
+            )}
             {displays.status === "error" && (
               <p role="alert" className="text-sm text-destructive">
                 {displays.message}
@@ -72,7 +82,11 @@ export function DisplaysPage() {
                       <Monitor className="size-4" aria-hidden />
                       {index + 1} · {d.label}
                       <span className="ml-auto text-xs text-muted-foreground">
-                        {assigned.includes(d.id) ? "Remote" : "Local"}
+                        {assigned.includes(d.id) ? (
+                          <Localized text={"Remote"} />
+                        ) : (
+                          <Localized text={"Local"} />
+                        )}
                       </span>
                     </Button>
                   ))}

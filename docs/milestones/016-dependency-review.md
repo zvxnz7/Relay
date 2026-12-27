@@ -1,0 +1,146 @@
+# Dependency license review
+
+Review date 2026-12-27. This inventory records package metadata for the locked dependencies. It is not legal advice or a substitute for reviewing the actual notices of distributed binaries.
+
+## Scope
+
+The npm inventory includes the full lockfile, including development and optional platform packages. The Rust inventory uses Cargo metadata for the x86_64-pc-windows-msvc resolved graph. Linux-only dependencies and external runtime binaries need a separate release review. Workspace packages do not declare a license in their manifests, so distribution terms need a project-owner decision.
+
+## Review findings
+
+Direct npm packages use MIT, Apache-2.0, ISC or OFL-1.1 metadata. The Geist font carries OFL-1.1. Preserve notices for dependencies and fonts shipped in the application. The lockfile contains 548 npm package entries and the filtered Windows Cargo graph contains 543 third-party packages.
+
+The npm lockfile entries requiring additional license review are
+
+- lightningcss 1.33.0 (MPL-2.0)
+- lightningcss-android-arm64 1.33.0 (MPL-2.0)
+- lightningcss-darwin-arm64 1.33.0 (MPL-2.0)
+- lightningcss-darwin-x64 1.33.0 (MPL-2.0)
+- lightningcss-freebsd-x64 1.33.0 (MPL-2.0)
+- lightningcss-linux-arm-gnueabihf 1.33.0 (MPL-2.0)
+- lightningcss-linux-arm64-gnu 1.33.0 (MPL-2.0)
+- lightningcss-linux-arm64-musl 1.33.0 (MPL-2.0)
+- lightningcss-linux-x64-gnu 1.33.0 (MPL-2.0)
+- lightningcss-linux-x64-musl 1.33.0 (MPL-2.0)
+- lightningcss-win32-arm64-msvc 1.33.0 (MPL-2.0)
+- lightningcss-win32-x64-msvc 1.33.0 (MPL-2.0)
+
+The Windows Cargo entries requiring additional license review are
+
+- cssparser 0.38.0 (MPL-2.0)
+- cssparser-macros 0.7.1 (MPL-2.0)
+- dtoa-short 0.3.5 (MPL-2.0)
+- option-ext 0.2.0 (MPL-2.0)
+- selectors 0.41.0 (MPL-2.0)
+
+MPL-2.0 entries carry file-level obligations. Review the exact files and notices included in the release. FFmpeg licensing depends on the separately supplied build and enabled codecs. Check its configuration, notices and any applicable codec patent obligations before distribution. The optional native FFmpeg feature and Linux package dependencies require their own release review.
+
+## Direct npm dependencies
+
+| Package                     | Locked version | Declared license  |
+| --------------------------- | -------------- | ----------------- |
+| @eslint/js                  | 10.0.1         | MIT               |
+| @fontsource-variable/geist  | 6.0.0          | OFL-1.1           |
+| @tailwindcss/vite           | 4.3.5          | MIT               |
+| @tauri-apps/api             | 2.13.0         | Apache-2.0 OR MIT |
+| @tauri-apps/cli             | 2.13.1         | Apache-2.0 OR MIT |
+| @testing-library/jest-dom   | 8.0.0          | MIT               |
+| @testing-library/react      | 16.3.3         | MIT               |
+| @testing-library/user-event | 14.6.15        | MIT               |
+| @types/node                 | 26.6.12        | MIT               |
+| @types/react                | 19.3.4         | MIT               |
+| @types/react-dom            | 19.3.0         | MIT               |
+| @vitejs/plugin-react        | 6.4.0          | MIT               |
+| @xterm/addon-fit            | 0.11.0         | MIT               |
+| @xterm/xterm                | 6.0.0          | MIT               |
+| class-variance-authority    | 0.7.1          | Apache-2.0        |
+| clsx                        | 2.1.1          | MIT               |
+| cn                          | 0.5.2          | MIT               |
+| eslint                      | 10.17.0        | MIT               |
+| eslint-plugin-react-hooks   | 7.1.1          | MIT               |
+| eslint-plugin-react-refresh | 0.5.8          | MIT               |
+| globals                     | 17.15.1        | MIT               |
+| jsdom                       | 31.3.0         | MIT               |
+| lucide-react                | 1.96.0         | ISC               |
+| next-themes                 | 0.4.6          | MIT               |
+| prettier                    | 3.10.3         | MIT               |
+| radix-ui                    | 1.10.0         | MIT               |
+| react                       | 19.3.1         | MIT               |
+| react-dom                   | 19.3.1         | MIT               |
+| react-router-dom            | 7.18.8         | MIT               |
+| shadcn                      | 4.24.1         | MIT               |
+| sonner                      | 2.0.8          | MIT               |
+| tailwind-merge              | 3.7.3          | MIT               |
+| tailwindcss                 | 4.3.5          | MIT               |
+| tw-animate-css              | 1.5.0          | MIT               |
+| typescript                  | 6.0.3          | Apache-2.0        |
+| typescript-eslint           | 8.77.0         | MIT               |
+| vite                        | 8.4.6          | MIT               |
+| vitest                      | 5.1.2          | MIT               |
+| zustand                     | 5.1.1          | MIT               |
+
+## Direct Rust dependencies
+
+Direct dependencies of workspace members in the filtered Windows graph, including build and development dependencies
+
+| Package                      | Locked version | Declared license                                        |
+| ---------------------------- | -------------- | ------------------------------------------------------- |
+| base64                       | 0.23.1         | MIT OR Apache-2.0                                       |
+| bincode                      | 1.3.3          | MIT                                                     |
+| blake3                       | 1.8.9          | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception |
+| bytes                        | 1.12.2         | MIT                                                     |
+| cap-fs-ext                   | 4.0.3          | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT     |
+| cap-std                      | 4.0.3          | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT     |
+| clap                         | 4.6.10         | MIT OR Apache-2.0                                       |
+| clipboard-rs                 | 0.3.6          | MIT                                                     |
+| cpal                         | 0.16.0         | Apache-2.0                                              |
+| crossbeam-channel            | 0.5.17         | MIT OR Apache-2.0                                       |
+| dirs                         | 6.0.0          | MIT OR Apache-2.0                                       |
+| drag                         | 2.2.0          | Apache-2.0 OR MIT                                       |
+| flate2                       | 1.1.11         | MIT OR Apache-2.0                                       |
+| fs2                          | 0.4.3          | MIT/Apache-2.0                                          |
+| hkdf                         | 0.12.4         | MIT OR Apache-2.0                                       |
+| hostname                     | 0.4.2          | MIT                                                     |
+| if-addrs                     | 0.13.4         | MIT OR BSD-3-Clause                                     |
+| image                        | 0.25.10        | MIT OR Apache-2.0                                       |
+| iroh                         | 1.7.0          | MIT OR Apache-2.0                                       |
+| junction                     | 1.4.2          | MIT                                                     |
+| mdns-sd                      | 0.13.11        | Apache-2.0 OR MIT                                       |
+| notify                       | 8.2.2          | CC0-1.0                                                 |
+| nvml-wrapper                 | 0.13.0         | MIT OR Apache-2.0                                       |
+| opus                         | 0.4.0          | MIT/Apache-2.0                                          |
+| percent-encoding             | 2.3.2          | MIT OR Apache-2.0                                       |
+| portable-pty                 | 0.9.0          | MIT                                                     |
+| postcard                     | 1.2.0          | MIT OR Apache-2.0                                       |
+| quinn                        | 0.11.12        | MIT OR Apache-2.0                                       |
+| rand                         | 0.10.5         | MIT OR Apache-2.0                                       |
+| rcgen                        | 0.14.12        | MIT OR Apache-2.0                                       |
+| rustls                       | 0.23.49        | Apache-2.0 OR ISC OR MIT                                |
+| rustls-pki-types             | 1.16.0         | MIT OR Apache-2.0                                       |
+| serde                        | 1.0.230        | MIT OR Apache-2.0                                       |
+| serde_json                   | 1.0.157        | MIT OR Apache-2.0                                       |
+| sha2                         | 0.10.9         | MIT OR Apache-2.0                                       |
+| smallvec                     | 1.16.7         | MIT OR Apache-2.0                                       |
+| subtle                       | 2.6.1          | BSD-3-Clause                                            |
+| sysinfo                      | 0.37.2         | MIT                                                     |
+| tauri                        | 2.13.1         | Apache-2.0 OR MIT                                       |
+| tauri-build                  | 2.8.1          | Apache-2.0 OR MIT                                       |
+| tauri-plugin-autostart       | 2.5.1          | Apache-2.0 OR MIT                                       |
+| tauri-plugin-global-shortcut | 2.3.2          | Apache-2.0 OR MIT                                       |
+| tauri-plugin-notification    | 2.4.0          | Apache-2.0 OR MIT                                       |
+| tauri-plugin-single-instance | 2.4.5          | Apache-2.0 OR MIT                                       |
+| tauri-plugin-updater         | 2.12.0         | Apache-2.0 OR MIT                                       |
+| tempfile                     | 3.27.0         | MIT OR Apache-2.0                                       |
+| thiserror                    | 2.0.24         | MIT OR Apache-2.0                                       |
+| tokio                        | 1.55.0         | MIT                                                     |
+| tracing                      | 0.1.45         | MIT                                                     |
+| tracing-subscriber           | 0.3.24         | MIT                                                     |
+| uuid                         | 1.30.0         | Apache-2.0 OR MIT                                       |
+| windows                      | 0.62.2         | MIT OR Apache-2.0                                       |
+| windows-service              | 0.8.1          | MIT OR Apache-2.0                                       |
+| windows-sys                  | 0.61.2         | MIT OR Apache-2.0                                       |
+| x509-parser                  | 0.18.1         | MIT OR Apache-2.0                                       |
+
+## Repeating the review
+
+Run npm audit and npm run audit:rust for each release target. Generate Cargo metadata with cargo metadata --locked --format-version 1 --filter-platform <target> and inspect package license and license_file fields. Review the actual distribution notices, native runtime binaries and platform-specific graphs before publishing.
