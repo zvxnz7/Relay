@@ -8,8 +8,9 @@ mod tests;
 mod video;
 mod wire;
 
-use relay_identity::DeviceIdentity;
+use relay_identity::{DataRole, DeviceIdentity, default_data_dir};
 use relay_media::Display;
+use relay_pairing::TrustStore;
 use serde::{Deserialize, Serialize};
 use std::{
     net::SocketAddr,
@@ -54,6 +55,7 @@ fn update(state: &Shared, f: impl FnOnce(&mut Status)) {
 }
 pub struct Desktop {
     identity: Option<DeviceIdentity>,
+    persistent: Option<(DeviceIdentity, PathBuf)>,
     state: Shared,
     stop: Option<oneshot::Sender<()>>,
     outgoing: Option<mpsc::Sender<PathBuf>>,
@@ -68,15 +70,41 @@ impl Desktop {
         };
         Ok(Self {
             identity: Some(id),
+            persistent: None,
             state: Arc::new(Mutex::new(state)),
             stop: None,
             outgoing: None,
         })
     }
+
+    /// Use the same identity and trust store as the pairing service.
+    pub fn paired(directory: PathBuf) -> Result<Self> {
+        let id = DeviceIdentity::load_or_create(&directory)?;
+        let state = Status {
+            phase: "idle".into(),
+            fingerprint: id.device_id().into(),
+            ..Default::default()
+        };
+        Ok(Self {
+            identity: Some(id.clone()),
+            persistent: Some((id, directory)),
+            state: Arc::new(Mutex::new(state)),
+            stop: None,
+            outgoing: None,
+        })
+    }
+
+    /// Persistent desktop identity for the local controller or host.
+    pub fn for_role(role: DataRole) -> Result<Self> {
+        Self::paired(default_data_dir(role))
+    }
     pub fn status(&mut self) -> Result<Status> {
         let mut state = self.state.lock().map_err(|_| "Session state unavailable")?;
         if self.identity.is_none() && matches!(state.phase.as_str(), "idle" | "error") {
-            let id = DeviceIdentity::generate()?;
+            let id = match &self.persistent {
+                Some((identity, _)) => identity.clone(),
+                None => DeviceIdentity::generate()?,
+            };
             state.fingerprint = id.device_id().into();
             self.identity = Some(id);
             self.stop = None;
@@ -117,6 +145,12 @@ impl Desktop {
                     .into(),
             );
         }
+        if let Some((_, directory)) = &self.persistent {
+            let trust = TrustStore::open(TrustStore::in_directory(directory))?;
+            if !trust.contains(&req.peer) {
+                return Err("Pair this device in Devices before starting a desktop session".into());
+            }
+        }
         let displays = relay_media::enumerate_displays()?;
         let display = displays
             .iter()
@@ -146,6 +180,8 @@ impl Desktop {
             ..Default::default()
         }));
         let shared = state.clone();
+        let trust_directory = self.persistent.as_ref().map(|(_, dir)| dir.clone());
+        let trust_peer = req.peer.clone();
         let started = std::thread::Builder::new()
             .name("relay-session".into())
             .spawn(move || {
@@ -159,6 +195,7 @@ impl Desktop {
                             tokio::select! {
                                 biased;
                                 _=rx=>Ok(()),
+                                result=watch_trust(trust_directory, &trust_peer)=>result,
                                 result=run(id,req,display,displays,files,&shared)=>result
                             }
                         })
@@ -176,7 +213,10 @@ impl Desktop {
                 });
             });
         if let Err(e) = started {
-            self.identity = Some(DeviceIdentity::generate()?);
+            self.identity = Some(match &self.persistent {
+                Some((identity, _)) => identity.clone(),
+                None => DeviceIdentity::generate()?,
+            });
             update(&self.state, |s| {
                 s.fingerprint = self.identity.as_ref().unwrap().device_id().into()
             });
@@ -186,6 +226,21 @@ impl Desktop {
         self.stop = Some(stop);
         self.outgoing = Some(outgoing);
         Ok(())
+    }
+}
+
+async fn watch_trust(directory: Option<PathBuf>, peer: &str) -> Result<()> {
+    let Some(directory) = directory else {
+        return std::future::pending().await;
+    };
+    let store = TrustStore::open(TrustStore::in_directory(&directory))?;
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    loop {
+        tick.tick().await;
+        store.refresh()?;
+        if !store.contains(peer) {
+            return Err("Device trust was revoked. Session ended.".into());
+        }
     }
 }
 

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
-use relay_discovery::{DiscoveryRegistry, DiscoveryService, RegistryConfig};
+use relay_discovery::{DiscoveredDevice, DiscoveryRegistry, DiscoveryService, RegistryConfig};
 use relay_identity::DeviceIdentity;
 use relay_pairing::TrustStore;
 
@@ -55,7 +55,9 @@ pub struct ControllerRuntime {
     trust: Arc<TrustStore>,
     registry: Arc<DiscoveryRegistry>,
     /// Kept alive so the browsing session lives as long as the runtime.
-    _browser: DiscoveryService,
+    _browser: Option<DiscoveryService>,
+    discovery_error: Option<String>,
+    manual: Arc<Mutex<HashMap<String, DiscoveredDevice>>>,
     views: Arc<Mutex<HashMap<String, DeviceView>>>,
     slots: Arc<Mutex<HashMap<String, DeviceSlot>>>,
     events: broadcast::Sender<DeviceEvent>,
@@ -72,7 +74,6 @@ impl ControllerRuntime {
     ///
     /// Propagates identity, trust store, discovery and IO failures.
     pub async fn start(config: ControllerConfig) -> Result<Self, ControllerError> {
-        std::fs::create_dir_all(&config.data_dir)?;
         let identity = Arc::new(DeviceIdentity::load_or_create(&config.data_dir)?);
         let trust = Arc::new(TrustStore::open(TrustStore::in_directory(
             &config.data_dir,
@@ -81,7 +82,35 @@ impl ControllerRuntime {
         let registry = Arc::new(DiscoveryRegistry::new(RegistryConfig {
             stale_after: config.registry_stale_after,
         }));
-        let browser = DiscoveryService::browse(Arc::clone(&registry))?;
+        let (browser, discovery_error) = match config.discovery_enabled {
+            false => (None, None),
+            true => match DiscoveryService::browse(Arc::clone(&registry)) {
+                Ok(browser) => (Some(browser), None),
+                Err(error) => (None, Some(error.to_string())),
+            },
+        };
+        let manual = Arc::new(Mutex::new(HashMap::new()));
+        for device in trust.list() {
+            if device.manual_endpoint
+                && let Some(endpoint) = device.endpoint_hint.clone()
+                && endpoint.parse::<std::net::SocketAddr>().is_ok()
+            {
+                manual.lock().expect("new mutex").insert(
+                    device.device_id.clone(),
+                    DiscoveredDevice {
+                        device_id: device.device_id,
+                        name: device.name,
+                        os: device.os,
+                        arch: "unknown".into(),
+                        protocol_version: device.protocol_version,
+                        agent_version: "unknown".into(),
+                        endpoint,
+                        fullname: "saved".into(),
+                        last_seen_ms: relay_pairing::current_time_ms(),
+                    },
+                );
+            }
+        }
 
         let (events, _) = broadcast::channel(64);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -93,6 +122,7 @@ impl ControllerRuntime {
             trust: Arc::clone(&trust),
             events: events.clone(),
             views: Arc::clone(&views),
+            manual: Arc::clone(&manual),
             config: config.clone(),
             started: Instant::now(),
             shutdown: shutdown_rx.clone(),
@@ -100,6 +130,7 @@ impl ControllerRuntime {
 
         let tasks = vec![tokio::spawn(watch_discovery(
             Arc::clone(&registry),
+            Arc::clone(&manual),
             Arc::clone(&views),
             Arc::clone(&slots),
             context.clone(),
@@ -115,6 +146,8 @@ impl ControllerRuntime {
             trust,
             registry,
             _browser: browser,
+            discovery_error,
+            manual,
             views,
             slots,
             events,
@@ -122,6 +155,86 @@ impl ControllerRuntime {
             tasks,
             config,
         })
+    }
+
+    /// An unavailable mDNS browser does not prevent connecting by address.
+    pub fn discovery_error(&self) -> Option<&str> {
+        self.discovery_error.as_deref()
+    }
+
+    /// Resolve a direct address through TLS and add its authenticated identity
+    /// to the list. This does not grant trust or start pairing.
+    pub async fn add_endpoint(
+        &self,
+        address: std::net::SocketAddr,
+    ) -> Result<String, ControllerError> {
+        use relay_transport::{ClientTransport, ConnectMode};
+        let bind = if address.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        }
+        .parse()
+        .expect("literal address");
+        let client = ClientTransport::new(bind).map_err(std::io::Error::other)?;
+        let mut connection = tokio::time::timeout(
+            Duration::from_secs(15),
+            client.connect(&self.identity, address, ConnectMode::Pairing),
+        )
+        .await
+        .map_err(std::io::Error::other)?
+        .map_err(std::io::Error::other)?;
+        let id = connection.peer_device_id().to_owned();
+        if id == self.device_id() {
+            return Err(std::io::Error::other("This address belongs to this computer").into());
+        }
+        let info = relay_protocol::PeerInfo {
+            device_id: self.identity.device_id().into(),
+            name: hostname::get()
+                .ok()
+                .and_then(|n| n.into_string().ok())
+                .unwrap_or_else(|| "Relay controller".into()),
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            agent_version: env!("CARGO_PKG_VERSION").into(),
+            uptime_ms: 0,
+        };
+        let peer = tokio::time::timeout(Duration::from_secs(5), connection.handshake(info))
+            .await
+            .map_err(std::io::Error::other)?
+            .map_err(std::io::Error::other)?;
+        connection.close("address resolved");
+        let device = DiscoveredDevice {
+            device_id: id.clone(),
+            name: peer.name,
+            os: peer.os,
+            arch: peer.arch,
+            protocol_version: relay_protocol::PROTOCOL_VERSION,
+            agent_version: peer.agent_version,
+            endpoint: address.to_string(),
+            fullname: "manual".into(),
+            last_seen_ms: relay_pairing::current_time_ms(),
+        };
+        self.trust.set_manual_endpoint(&id, address.to_string())?;
+        self.manual
+            .lock()
+            .map_err(|_| std::io::Error::other("Device list unavailable"))?
+            .insert(id.clone(), device);
+        Ok(id)
+    }
+
+    /// Remove local trust before requesting that any active connection stop.
+    pub fn forget(&self, id: &str) -> Result<bool, ControllerError> {
+        let removed = self.trust.remove(id)?;
+        if let Ok(slots) = self.slots.lock()
+            && let Some(slot) = slots.get(id)
+        {
+            let _ = slot.command_tx.try_send(DeviceCommand::Forget);
+        }
+        if let Ok(mut manual) = self.manual.lock() {
+            manual.remove(id);
+        }
+        Ok(removed)
     }
 
     /// The controller's persistent identity.
@@ -177,6 +290,9 @@ impl ControllerRuntime {
     /// Sends a command to one device's state machine. Returns whether the
     /// device is currently managed.
     pub fn send(&self, device_id: &str, command: DeviceCommand) -> bool {
+        if command == DeviceCommand::Forget {
+            return self.forget(device_id).is_ok_and(|removed| removed);
+        }
         let Ok(slots) = self.slots.lock() else {
             return false;
         };
@@ -225,6 +341,7 @@ impl ControllerRuntime {
 /// shared views' untrusted claims current.
 async fn watch_discovery(
     registry: Arc<DiscoveryRegistry>,
+    manual: Arc<Mutex<HashMap<String, DiscoveredDevice>>>,
     views: Arc<Mutex<HashMap<String, DeviceView>>>,
     slots: Arc<Mutex<HashMap<String, DeviceSlot>>>,
     context: DeviceContext,
@@ -239,11 +356,48 @@ async fn watch_discovery(
             _ = ticker.tick() => {}
         }
 
-        let current: HashMap<String, relay_discovery::DiscoveredDevice> = registry
+        if let Err(error) = context.trust.refresh() {
+            tracing::error!(%error, "cannot refresh trusted devices");
+            continue;
+        }
+
+        let mut current: HashMap<String, relay_discovery::DiscoveredDevice> = registry
             .list()
             .into_iter()
             .map(|device| (device.device_id.clone(), device))
             .collect();
+        if let Ok(manual) = manual.lock() {
+            current.extend(
+                manual
+                    .iter()
+                    .map(|(id, device)| (id.clone(), device.clone())),
+            );
+        }
+        for device in context.trust.list() {
+            if let Some(discovered) = current.get_mut(&device.device_id) {
+                // Advertisements are untrusted. Retain the name and OS from
+                // the authenticated pairing for already trusted identities.
+                discovered.name = device.name.clone();
+                discovered.os = device.os.clone();
+            }
+            if let Some(endpoint) = device.endpoint_hint.clone()
+                && endpoint.parse::<std::net::SocketAddr>().is_ok()
+            {
+                current
+                    .entry(device.device_id.clone())
+                    .or_insert(DiscoveredDevice {
+                        device_id: device.device_id,
+                        name: device.name,
+                        os: device.os,
+                        arch: "unknown".into(),
+                        protocol_version: device.protocol_version,
+                        agent_version: "unknown".into(),
+                        endpoint,
+                        fullname: "saved".into(),
+                        last_seen_ms: relay_pairing::current_time_ms(),
+                    });
+            }
+        }
 
         let mut slots = match slots.lock() {
             Ok(slots) => slots,
@@ -273,7 +427,9 @@ async fn watch_discovery(
             if slots.contains_key(device_id) {
                 // Known device: keep the untrusted claims current.
                 if let Some(view) = views.get_mut(device_id) {
-                    let changed = view.name != device.name
+                    let trusted = context.trust.contains(device_id);
+                    let changed = view.trusted != trusted
+                        || view.name != device.name
                         || view.endpoint != device.endpoint
                         || view.os != device.os
                         || view.arch != device.arch
@@ -286,6 +442,7 @@ async fn watch_discovery(
                             "watcher: refreshing device claims"
                         );
                         view.name = device.name.clone();
+                        view.trusted = trusted;
                         view.endpoint = device.endpoint.clone();
                         view.os = device.os.clone();
                         view.arch = device.arch.clone();

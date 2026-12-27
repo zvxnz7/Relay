@@ -1,8 +1,9 @@
 """Run an opt-in, loopback-only headless desktop integration test on Linux.
 
 Requires Cargo, Xvfb, xauth, xterm, xclip and FFmpeg. Run as an unprivileged user.
-The test uses temporary homes and private X displays. It sends a key event to
-the private terminal and exchanges a temporary file and clipboard text.
+The test uses temporary homes and private X displays. It compares pairing
+codes, persists trust, and exchanges input, a file and clipboard text.
+Pass --one-use to test the legacy flow.
 """
 
 import json
@@ -41,6 +42,7 @@ def stream_lines(process):
         for line in process.stdout:
             print(line.rstrip(), flush=True)
             result.put(line)
+        result.put(None)
     threading.Thread(target=consume, daemon=True).start()
     return result
 
@@ -52,6 +54,8 @@ def wait_for(lines, pattern, seconds=20):
             line = lines.get(timeout=max(0.01, end - time.monotonic()))
         except queue.Empty:
             break
+        if line is None:
+            raise RuntimeError(f"Process exited before reporting {pattern}")
         match = re.search(pattern, line)
         if match:
             return match
@@ -132,13 +136,29 @@ if sys.platform != "linux":
     raise SystemExit("This test requires Linux.")
 if os.geteuid() == 0:
     raise SystemExit("Run this test as an unprivileged user.")
+if sys.argv[1:] not in ([], ["--one-use"]):
+    raise SystemExit("Usage: test-headless-linux.py [--one-use]")
+paired = not sys.argv[1:]
 
 workspace = pathlib.Path(__file__).resolve().parents[1]
 agent = build_artifact(workspace, ["build"], "relay-agent")
 harness = build_artifact(workspace, ["test", "--lib", "--no-run"], "relay_agent", test=True)
-with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-    sock.bind(("127.0.0.1", 0))
-    address = f"127.0.0.1:{sock.getsockname()[1]}"
+for _ in range(100):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as desktop, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as pairing:
+        desktop.bind(("127.0.0.1", 0))
+        port = desktop.getsockname()[1]
+        if port < 2:
+            continue
+        try:
+            pairing.bind(("127.0.0.1", port - 1))
+        except OSError:
+            continue
+        address = f"127.0.0.1:{port}"
+        pairing_address = f"127.0.0.1:{port - 1}"
+        break
+else:
+    raise RuntimeError("Could not reserve adjacent loopback ports")
 
 with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
     root = pathlib.Path(temporary)
@@ -153,22 +173,51 @@ with tempfile.TemporaryDirectory(prefix="relay-headless-e2e-") as temporary:
                   text=True, bufsize=1, start_new_session=True)
     host = client = clip = None
     try:
-        host = subprocess.Popen([agent, "--bind", address, "headless",
-                                 "--control", "--clipboard", "--files"], env=env, **common)
+        host_args = [agent, "--bind", address, "headless"]
+        if not paired:
+            host_args.append("--one-use")
+        host = subprocess.Popen([*host_args, "--control", "--clipboard", "--files"],
+                                env=env, **common)
         host_lines = stream_lines(host)
-        host_key = wait_for(host_lines, r"One-use fingerprint ([a-f0-9]{64})").group(1)
+        if paired:
+            host_key = wait_for(host_lines, r"Pairing service \S+ · fingerprint ([a-f0-9]{64})").group(1)
+        else:
+            host_key = wait_for(host_lines, r"One-use fingerprint ([a-f0-9]{64})").group(1)
         client_env = dict(env, RELAY_TEST_XVFB_HOST=address)
+        if paired:
+            client_env.update(RELAY_TEST_PAIRED="1", RELAY_TEST_PAIRING_ADDR=pairing_address,
+                              RELAY_TEST_CONTROLLER_DIR=str(root / "controller"),
+                              RELAY_TEST_HOST_ID=host_key)
         client = subprocess.Popen(["xvfb-run", "-a", "-n", "191", "-s",
                                    "-screen 0 1280x720x24 -nolisten tcp -noreset -fp built-ins",
                                    harness, "--ignored", "--nocapture", "--exact",
                                    "desktop::lan_test::isolated_host"], env=client_env, **common)
         client_lines = stream_lines(client)
+        if paired:
+            code = wait_for(client_lines, r"Controller pairing code (\d{6})").group(1)
+            deadline = time.monotonic() + 10
+            while True:
+                listing = subprocess.run([agent, "pair", "list"], env=env, capture_output=True,
+                                         text=True, check=True).stdout
+                match = re.search(r"^([a-f0-9]{8}-[a-f0-9]{32})\s+.+?\s+(\d{6})\s+\d+s\s+AwaitingApproval",
+                                  listing, re.MULTILINE)
+                if match:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("No pending host pairing request")
+                time.sleep(0.1)
+            if match.group(2) != code:
+                raise RuntimeError("Pairing codes differ")
+            subprocess.run([agent, "pair", "approve", match.group(1)], env=env, check=True)
+            client.stdin.write("match\n")
+            client.stdin.flush()
         client_key = wait_for(client_lines, r"Test controller ([a-f0-9]{64})").group(1)
         host.stdin.write(client_key + "\n")
         host.stdin.flush()
         wait_for(host_lines, r"Waiting for the approved controller")
-        client.stdin.write(host_key + "\n")
-        client.stdin.flush()
+        if not paired:
+            client.stdin.write(host_key + "\n")
+            client.stdin.flush()
         wait_for(client_lines, r"File verified", 40)
         xenv = terminal_env(host.pid, env)
         for _ in range(20):

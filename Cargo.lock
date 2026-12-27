@@ -3416,13 +3416,16 @@ dependencies = [
  "relay-clipboard",
  "relay-controller",
  "relay-files",
+ "relay-identity",
  "relay-input",
  "relay-media",
+ "relay-pairing",
  "relay-render",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tokio",
  "tracing",
 ]
@@ -3438,6 +3441,7 @@ dependencies = [
  "quinn",
  "rand",
  "relay-clipboard",
+ "relay-controller",
  "relay-discovery",
  "relay-files",
  "relay-identity",
@@ -3530,6 +3534,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "dirs 6.0.0",
+ "fs2",
  "rcgen",
  "rustls-pki-types",
  "serde",
@@ -3576,7 +3581,9 @@ dependencies = [
 name = "relay-pairing"
 version = "0.1.0"
 dependencies = [
+ "fs2",
  "hkdf",
+ "relay-protocol",
  "serde",
  "serde_json",
  "sha2 0.10.9",

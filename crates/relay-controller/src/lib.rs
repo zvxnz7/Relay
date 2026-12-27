@@ -27,6 +27,8 @@ pub use runtime::{ControllerRuntime, DEFAULT_HEARTBEAT_INTERVAL, DEFAULT_HEARTBE
 /// Controller runtime configuration.
 #[derive(Debug, Clone)]
 pub struct ControllerConfig {
+    /// Browse for mDNS advertisements. Direct addresses work without browsing.
+    pub discovery_enabled: bool,
     /// Directory holding the controller identity and trust store.
     pub data_dir: std::path::PathBuf,
     /// How often paired devices are pinged.
@@ -48,6 +50,7 @@ impl Default for ControllerConfig {
         use relay_identity::default_data_dir;
 
         Self {
+            discovery_enabled: true,
             data_dir: default_data_dir(DataRole::Controller),
             heartbeat_interval: DEFAULT_HEARTBEAT_INTERVAL,
             heartbeat_timeout: DEFAULT_HEARTBEAT_TIMEOUT,

@@ -44,7 +44,7 @@ const ED25519_SPKI_PREFIX: [u8; 12] = [
 pub const PAIRING_TLS_NAME: &str = "relay-agent.local";
 
 /// A device's persistent cryptographic identity.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DeviceIdentity {
     key_pem: String,
     cert_pem: String,
@@ -52,8 +52,17 @@ pub struct DeviceIdentity {
     device_id: String,
 }
 
+impl std::fmt::Debug for DeviceIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DeviceIdentity")
+            .field("device_id", &self.device_id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The on-disk representation of a [`DeviceIdentity`].
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct IdentityDocument {
     version: u16,
     device_id: String,
@@ -121,6 +130,11 @@ impl DeviceIdentity {
         let device_id = spki_fingerprint(key_pair.public_key_raw());
         let cert_der = CertificateDer::from_pem_slice(cert_pem.as_bytes())
             .map_err(|e| IdentityError::Crypto(format!("certificate parse: {e}")))?;
+        if device_id_from_cert_der(cert_der.as_ref())? != device_id {
+            return Err(IdentityError::Invalid(
+                "certificate does not match private key".into(),
+            ));
+        }
         Ok(Self {
             key_pem: key_pem.to_owned(),
             cert_pem: cert_pem.to_owned(),
@@ -179,6 +193,16 @@ impl DeviceIdentity {
     ///
     /// Propagates IO, JSON and crypto errors from loading or generation.
     pub fn load_or_create(directory: &Path) -> Result<Self, IdentityError> {
+        use fs2::FileExt;
+        ensure_identity_directory(directory)?;
+        // The desktop and the CLI may start at the same time.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(directory.join(".identity.lock"))?;
+        lock.lock_exclusive()?;
         let path = Self::identity_path(directory);
         if path.exists() {
             tracing::debug!(path = %path.display(), "loading device identity");
@@ -220,11 +244,10 @@ impl DeviceIdentity {
     ///
     /// # Errors
     ///
-    /// Propagates IO errors; on Windows, DACL failures are best-effort and
-    /// reported but do not fail the write.
+    /// Propagates IO and permission errors before writing private key material.
     pub fn save(&self, directory: &Path) -> Result<(), IdentityError> {
-        fs::create_dir_all(directory)?;
-        apply_directory_permissions(directory);
+        use std::io::Write;
+        ensure_identity_directory(directory)?;
 
         let document = IdentityDocument {
             version: 1,
@@ -240,10 +263,16 @@ impl DeviceIdentity {
             name.push(".tmp");
             PathBuf::from(name)
         };
-        fs::write(&temp, json)?;
-        apply_file_permissions(&temp);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temp)?;
+        apply_file_permissions(&temp)?;
+        file.write_all(json.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
         fs::rename(&temp, &path)?;
-        apply_file_permissions(&path);
         Ok(())
     }
 }
@@ -352,25 +381,29 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Sets directory permissions: owner-only on Unix.
-fn apply_directory_permissions(directory: &Path) {
+// Restrict newly created directories without changing permissions on an
+// existing directory supplied by the user.
+fn ensure_identity_directory(directory: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(directory, fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)
     }
     #[cfg(not(unix))]
     {
-        let _ = directory;
+        fs::create_dir_all(directory)
     }
 }
 
 /// Sets file permissions: owner-only on Unix, owner+SYSTEM DACL on Windows.
-fn apply_file_permissions(path: &Path) {
+fn apply_file_permissions(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     }
     #[cfg(windows)]
     {
@@ -404,11 +437,7 @@ fn apply_file_permissions(path: &Path) {
                 std::ptr::null_mut(),
             );
             if converted == 0 || security_descriptor.is_null() {
-                tracing::warn!(
-                    path = %path.display(),
-                    "failed to build identity DACL"
-                );
-                return;
+                return Err(std::io::Error::last_os_error());
             }
 
             let applied = SetFileSecurityW(
@@ -416,19 +445,18 @@ fn apply_file_permissions(path: &Path) {
                 DACL_SECURITY_INFORMATION,
                 security_descriptor,
             );
-            if applied == 0 {
-                tracing::warn!(
-                    path = %path.display(),
-                    "failed to apply identity DACL"
-                );
-            }
+            let error = (applied == 0).then(std::io::Error::last_os_error);
             LocalFree(security_descriptor);
+            if let Some(error) = error {
+                return Err(error);
+            }
         }
     }
     #[cfg(not(windows))]
     {
         let _ = path;
     }
+    Ok(())
 }
 
 /// The Relay role a data directory belongs to.
@@ -469,6 +497,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn debug_output_excludes_private_key() {
+        let identity = DeviceIdentity::generate().expect("identity");
+        let output = format!("{identity:?}");
+        assert!(output.contains(identity.device_id()));
+        assert!(!output.contains(identity.key_pem()));
+        assert!(!output.contains("PRIVATE KEY"));
+    }
+
+    #[test]
     fn generated_identity_has_stable_shape() {
         let identity = DeviceIdentity::generate().expect("generate");
         assert_eq!(identity.device_id().len(), 64);
@@ -493,6 +530,45 @@ mod tests {
         let rebuilt =
             DeviceIdentity::from_pem(first.key_pem(), first.cert_pem()).expect("from pem");
         assert_eq!(rebuilt.device_id(), first.device_id());
+    }
+
+    #[test]
+    fn mismatched_certificate_and_private_key_are_rejected() {
+        let first = DeviceIdentity::generate().unwrap();
+        let second = DeviceIdentity::generate().unwrap();
+        assert!(DeviceIdentity::from_pem(first.key_pem(), second.cert_pem()).is_err());
+    }
+
+    #[test]
+    fn concurrent_creation_uses_one_identity() {
+        let directory = std::env::temp_dir().join(format!(
+            "relay-identity-concurrent-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let barrier = std::sync::Barrier::new(4);
+        let ids = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        DeviceIdentity::load_or_create(&directory)
+                            .unwrap()
+                            .device_id()
+                            .to_owned()
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(ids.iter().all(|id| id == &ids[0]));
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[test]

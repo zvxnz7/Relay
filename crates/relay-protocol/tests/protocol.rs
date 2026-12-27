@@ -114,9 +114,10 @@ fn malformed_payload_is_rejected() {
 
 #[test]
 fn version_compatibility() {
-    assert!(check_version(1).is_ok());
+    assert!(check_version(PROTOCOL_VERSION).is_ok());
     assert!(check_version(0).is_err());
-    assert!(check_version(2).is_err());
+    assert!(check_version(1).is_err());
+    assert!(check_version(PROTOCOL_VERSION + 1).is_err());
     assert!(check_version(u16::MAX).is_err());
 
     let error = check_version(99).expect_err("unsupported");

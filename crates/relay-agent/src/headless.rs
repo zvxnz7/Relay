@@ -4,11 +4,18 @@ use std::{
     io,
     net::SocketAddr,
     os::unix::process::CommandExt,
+    path::Path,
     process::{Child, Command, Stdio},
 };
 
 #[derive(clap::Args)]
 pub struct Options {
+    /// Use a one-use fingerprint session instead of a saved pairing.
+    #[arg(long)]
+    pub one_use: bool,
+    /// Full fingerprint of a previously paired controller.
+    #[arg(long)]
+    pub peer: Option<String>,
     /// Allow remote keyboard and mouse access to this account's shell.
     #[arg(long)]
     control: bool,
@@ -20,7 +27,12 @@ pub struct Options {
     files: bool,
 }
 
-pub fn launch(bind: Option<SocketAddr>, options: &Options) -> io::Result<()> {
+pub fn launch(
+    bind: Option<SocketAddr>,
+    data_dir: Option<&Path>,
+    name: Option<&str>,
+    options: &Options,
+) -> io::Result<()> {
     for name in ["Xvfb", "xauth", "xterm", "xvfb-run"] {
         if !std::env::var_os("PATH")
             .is_some_and(|p| std::env::split_paths(&p).any(|dir| dir.join(name).is_file()))
@@ -63,7 +75,19 @@ pub fn launch(bind: Option<SocketAddr>, options: &Options) -> io::Result<()> {
     if let Some(address) = bind {
         cmd.arg("--bind").arg(address.to_string());
     }
+    if let Some(dir) = data_dir {
+        cmd.arg("--data-dir").arg(dir);
+    }
+    if let Some(name) = name {
+        cmd.arg("--name").arg(name);
+    }
     cmd.args(["share", "--monitor", "1"]);
+    if options.one_use {
+        cmd.arg("--one-use");
+    }
+    if let Some(peer) = &options.peer {
+        cmd.arg("--peer").arg(peer);
+    }
     for (enabled, flag) in [
         (options.control, "--control"),
         (options.clipboard, "--clipboard"),

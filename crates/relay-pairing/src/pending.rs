@@ -145,20 +145,10 @@ pub struct PairingRegistry {
 }
 
 impl PairingRegistry {
-    /// Opens the registry inside `directory`, loading existing requests.
-    ///
-    /// # Errors
-    ///
-    /// Propagates IO and JSON errors from loading.
+    /// Opens the registry inside the supplied directory.
     pub fn open(directory: &Path, config: PairingRegistryConfig) -> Result<Self, PairingError> {
         let path = directory.join(PENDING_FILE_NAME);
-        let requests = if path.exists() {
-            let raw = fs::read_to_string(&path)?;
-            let parsed: PendingFile = serde_json::from_str(&raw)?;
-            parsed.requests
-        } else {
-            Vec::new()
-        };
+        let requests = Self::read(&path)?;
         Ok(Self {
             path,
             config,
@@ -167,228 +157,214 @@ impl PairingRegistry {
         })
     }
 
-    /// Convenience: registry file path inside `directory`.
+    /// The registry file path inside a directory.
     #[must_use]
     pub fn path_in(directory: &Path) -> PathBuf {
         directory.join(PENDING_FILE_NAME)
     }
 
-    /// Submits a new pairing request, enforcing expiry and rate limits.
-    ///
-    /// # Errors
-    ///
-    /// [`PairingError::RateLimited`] when the per-peer pending or hourly
-    /// budget is exhausted; IO/JSON errors otherwise.
+    fn read(path: &Path) -> Result<Vec<PendingPairing>, PairingError> {
+        let raw = match fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let file: PendingFile = serde_json::from_str(&raw)?;
+        if file.version != 1 {
+            return Err(PairingError::InvalidState(format!(
+                "unsupported registry version {}",
+                file.version
+            )));
+        }
+        Ok(file.requests)
+    }
+
+    // All writers hold the same file lock from read through atomic replacement.
+    fn file_lock(&self) -> Result<fs::File, PairingError> {
+        use fs2::FileExt;
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut path = self.path.as_os_str().to_os_string();
+        path.push(".lock");
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(PathBuf::from(path))?;
+        file.lock_exclusive()?;
+        Ok(file)
+    }
+
+    fn change<T>(
+        &self,
+        action: impl FnOnce(&mut Vec<PendingPairing>) -> Result<(T, bool), PairingError>,
+    ) -> Result<T, PairingError> {
+        let mut cached = self.lock_inner();
+        let _lock = self.file_lock()?;
+        let mut requests = Self::read(&self.path)?;
+        let (result, changed) = action(&mut requests)?;
+        if changed {
+            self.persist(&requests)?;
+        }
+        *cached = requests;
+        Ok(result)
+    }
+
+    /// Submits a request, enforcing per-peer and global limits.
     pub fn submit(&self, request: PendingPairingRequest) -> Result<PendingPairing, PairingError> {
         let now = now_ms();
-        // Never clobber out-of-band changes (CLI approvals) with a stale
-        // in-memory snapshot.
-        self.merge_from_disk()?;
-        self.sweep_expired(now);
-
-        {
-            let inner = self.lock_inner();
-            let pending_for_peer = inner
+        self.change(|requests| {
+            requests.retain(|entry| entry.expires_at_ms >= now);
+            let per_peer = requests
                 .iter()
                 .filter(|entry| entry.controller_device_id == request.controller_device_id)
                 .count();
-            if pending_for_peer >= self.config.max_pending_per_peer {
+            if per_peer >= self.config.max_pending_per_peer || requests.len() >= 64 {
                 return Err(PairingError::RateLimited);
             }
-        }
-
-        {
-            let mut attempts = self.lock_attempts();
-            let hour_ago = now.saturating_sub(3_600_000);
-            attempts.retain(|(_, timestamp)| *timestamp >= hour_ago);
-            let recent = attempts
-                .iter()
-                .filter(|(device, _)| *device == request.controller_device_id)
-                .count();
-            if recent >= self.config.max_requests_per_hour {
-                return Err(PairingError::RateLimited);
-            }
-            attempts.push_back((request.controller_device_id.clone(), now));
-        }
-
-        let request_id = format!(
-            "{}-{:x}",
-            request
-                .controller_device_id
-                .chars()
-                .take(8)
-                .collect::<String>(),
-            now
-        );
-        let pairing = PendingPairing {
-            request_id,
-            controller_device_id: request.controller_device_id,
-            controller_name: request.controller_name,
-            controller_nonce: request.controller_nonce,
-            agent_nonce: request.agent_nonce,
-            short_auth_string: request.short_auth_string,
-            created_at_ms: now,
-            expires_at_ms: now
-                + self
-                    .config
-                    .code_ttl
-                    .as_millis()
-                    .try_into()
-                    .unwrap_or(u64::MAX),
-            status: PairingStatus::AwaitingApproval,
-            controller_confirmed: false,
-        };
-
-        self.lock_inner().push(pairing.clone());
-        self.persist()?;
-        Ok(pairing)
-    }
-
-    /// Reloads the registry file and merges status changes made out of band
-    /// (for example by `relay-agent pair approve`). Returns the requests
-    /// whose status changed to [`PairingStatus::Approved`] or
-    /// [`PairingStatus::Denied`] since the previous poll.
-    ///
-    /// # Errors
-    ///
-    /// Propagates IO and JSON errors.
-    pub fn poll(&self) -> Result<Vec<PendingPairing>, PairingError> {
-        self.merge_from_disk()
-    }
-
-    /// Re-reads the registry file and merges it into memory: out-of-band
-    /// status changes are adopted, requests completed elsewhere are dropped.
-    ///
-    /// Every writer calls this before mutating so concurrent writers (the
-    /// running agent and the approval CLI) never clobber each other's
-    /// changes with stale snapshots.
-    fn merge_from_disk(&self) -> Result<Vec<PendingPairing>, PairingError> {
-        let path = &self.path;
-        if !path.exists() {
-            return Ok(Vec::new());
-        }
-        let raw = fs::read_to_string(path)?;
-        let parsed: PendingFile = serde_json::from_str(&raw)?;
-        if parsed.version != 1 {
-            return Err(PairingError::InvalidState(format!(
-                "unsupported registry version {}",
-                parsed.version
-            )));
-        }
-        let requests = parsed.requests;
-
-        let mut inner = self.lock_inner();
-        let mut changes = Vec::new();
-        for remote in &requests {
-            if let Some(local) = inner
-                .iter_mut()
-                .find(|entry| entry.request_id == remote.request_id)
             {
-                if local.status != remote.status {
-                    local.status = remote.status;
-                    changes.push(local.clone());
+                let mut attempts = self.lock_attempts();
+                let hour_ago = now.saturating_sub(3_600_000);
+                attempts.retain(|(_, timestamp)| *timestamp >= hour_ago);
+                let recent = attempts
+                    .iter()
+                    .filter(|(device, _)| *device == request.controller_device_id)
+                    .count();
+                if recent >= self.config.max_requests_per_hour || attempts.len() >= 200 {
+                    return Err(PairingError::RateLimited);
                 }
-                if remote.controller_confirmed && !local.controller_confirmed {
-                    local.controller_confirmed = true;
-                }
-            } else {
-                // The CLI added a request out of band; adopt it.
-                inner.push(remote.clone());
-                changes.push(remote.clone());
+                attempts.push_back((request.controller_device_id.clone(), now));
             }
-        }
-        // Drop requests the file no longer contains (completed elsewhere).
-        inner.retain(|entry| {
-            requests
+            // The agent nonce is freshly generated for each attempt.
+            let nonce_id: String = request.agent_nonce[..16]
                 .iter()
-                .any(|remote| remote.request_id == entry.request_id)
-        });
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let request_id = format!(
+                "{}-{nonce_id}",
+                request
+                    .controller_device_id
+                    .chars()
+                    .take(8)
+                    .collect::<String>()
+            );
+            if requests.iter().any(|entry| entry.request_id == request_id) {
+                return Err(PairingError::InvalidState(
+                    "duplicate request identifier".into(),
+                ));
+            }
+            let pairing = PendingPairing {
+                request_id,
+                controller_device_id: request.controller_device_id,
+                controller_name: request.controller_name,
+                controller_nonce: request.controller_nonce,
+                agent_nonce: request.agent_nonce,
+                short_auth_string: request.short_auth_string,
+                created_at_ms: now,
+                expires_at_ms: now.saturating_add(
+                    self.config
+                        .code_ttl
+                        .as_millis()
+                        .try_into()
+                        .unwrap_or(u64::MAX),
+                ),
+                status: PairingStatus::AwaitingApproval,
+                controller_confirmed: false,
+            };
+            requests.push(pairing.clone());
+            Ok((pairing, true))
+        })
+    }
+
+    /// Refresh the cached requests and report newly observed or changed entries.
+    pub fn poll(&self) -> Result<Vec<PendingPairing>, PairingError> {
+        let mut cached = self.lock_inner();
+        let _lock = self.file_lock()?;
+        let requests = Self::read(&self.path)?;
+        let changes = requests
+            .iter()
+            .filter(|remote| !cached.iter().any(|local| local == *remote))
+            .cloned()
+            .collect();
+        *cached = requests;
         Ok(changes)
     }
 
-    /// Marks a request as confirmed by the controller.
-    ///
-    /// # Errors
-    ///
-    /// [`PairingError::Unknown`] when the request is not pending.
+    /// Record the controller's confirmation of the displayed code.
     pub fn mark_confirmed(&self, request_id: &str) -> Result<(), PairingError> {
-        self.merge_from_disk()?;
-        let now = now_ms();
-        let mut inner = self.lock_inner();
-        let entry = inner
-            .iter_mut()
-            .find(|entry| entry.request_id == request_id)
-            .ok_or_else(|| PairingError::Unknown(request_id.to_owned()))?;
-        if entry.expires_at_ms < now {
-            entry.status = PairingStatus::Expired;
-            return Err(PairingError::Expired);
-        }
-        entry.controller_confirmed = true;
-        self.persist_locked(&inner)
+        self.change(|requests| {
+            let entry = requests
+                .iter_mut()
+                .find(|entry| entry.request_id == request_id)
+                .ok_or_else(|| PairingError::Unknown(request_id.into()))?;
+            if entry.expires_at_ms < now_ms() {
+                return Err(PairingError::Expired);
+            }
+            if !matches!(
+                entry.status,
+                PairingStatus::AwaitingApproval | PairingStatus::Approved
+            ) {
+                return Err(PairingError::InvalidState(
+                    "request already denied or expired".into(),
+                ));
+            }
+            entry.controller_confirmed = true;
+            Ok(((), true))
+        })
     }
 
-    /// Sets a request's lifecycle status out of band (the local approval CLI
-    /// uses this to approve or deny a request while the agent runs).
-    ///
-    /// Only requests still [`PairingStatus::AwaitingApproval`] can be
-    /// changed; expired codes are marked expired first.
-    ///
-    /// # Errors
-    ///
-    /// [`PairingError::Unknown`] when the request does not exist,
-    /// [`PairingError::InvalidState`] when it is already decided, IO/JSON
-    /// errors otherwise.
+    /// Approve or deny an unexpired request on the agent.
     pub fn set_status(&self, request_id: &str, status: PairingStatus) -> Result<(), PairingError> {
-        self.merge_from_disk()?;
-        let now = now_ms();
-        let mut inner = self.lock_inner();
-        let entry = inner
-            .iter_mut()
-            .find(|entry| entry.request_id == request_id)
-            .ok_or_else(|| PairingError::Unknown(request_id.to_owned()))?;
-        if entry.status != PairingStatus::AwaitingApproval {
-            return Err(PairingError::InvalidState(format!(
-                "request {:?} is already {:?}",
-                request_id, entry.status
-            )));
+        if !matches!(status, PairingStatus::Approved | PairingStatus::Denied) {
+            return Err(PairingError::InvalidState(
+                "expected approval or denial".into(),
+            ));
         }
-        if entry.expires_at_ms < now {
-            entry.status = PairingStatus::Expired;
-            return Err(PairingError::Expired);
-        }
-        entry.status = status;
-        self.persist_locked(&inner)
+        self.change(|requests| {
+            let entry = requests
+                .iter_mut()
+                .find(|entry| entry.request_id == request_id)
+                .ok_or_else(|| PairingError::Unknown(request_id.into()))?;
+            if entry.status != PairingStatus::AwaitingApproval {
+                return Err(PairingError::InvalidState(format!(
+                    "request is already {:?}",
+                    entry.status
+                )));
+            }
+            if entry.expires_at_ms < now_ms() {
+                return Err(PairingError::Expired);
+            }
+            entry.status = status;
+            Ok(((), true))
+        })
     }
 
-    /// Whether a request is fully approved: agent-approved, controller-
-    /// confirmed and not expired.
+    /// Whether both sides approved before the code expired.
     #[must_use]
     pub fn is_complete(&self, pairing: &PendingPairing) -> bool {
-        let now = now_ms();
         pairing.status == PairingStatus::Approved
             && pairing.controller_confirmed
-            && pairing.expires_at_ms >= now
+            && pairing.expires_at_ms >= now_ms()
     }
 
-    /// Removes a completed request from the registry and the file.
-    ///
-    /// # Errors
-    ///
-    /// IO/JSON errors from persisting.
+    /// Remove a completed request.
     pub fn complete(&self, request_id: &str) -> Result<(), PairingError> {
-        self.merge_from_disk()?;
-        let mut inner = self.lock_inner();
-        inner.retain(|entry| entry.request_id != request_id);
-        self.persist_locked(&inner)
+        self.change(|requests| {
+            let before = requests.len();
+            requests.retain(|entry| entry.request_id != request_id);
+            Ok(((), before != requests.len()))
+        })
     }
 
-    /// All pending requests currently held.
+    /// Return the cached requests. Call poll first when other processes may have changed them.
     #[must_use]
     pub fn list(&self) -> Vec<PendingPairing> {
         self.lock_inner().clone()
     }
 
-    /// Finds one pending request.
+    /// Find a cached request.
     #[must_use]
     pub fn get(&self, request_id: &str) -> Option<PendingPairing> {
         self.lock_inner()
@@ -397,23 +373,13 @@ impl PairingRegistry {
             .cloned()
     }
 
-    /// Removes expired requests from memory and file.
-    pub fn sweep_expired(&self, now: u64) {
-        let mut inner = self.lock_inner();
-        let before = inner.len();
-        inner.retain_mut(|entry| {
-            if entry.expires_at_ms < now {
-                if entry.status == PairingStatus::AwaitingApproval {
-                    entry.status = PairingStatus::Expired;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        if inner.len() != before {
-            let _ = self.persist_locked(&inner);
-        }
+    /// Remove expired requests from the registry.
+    pub fn sweep_expired(&self, now: u64) -> Result<(), PairingError> {
+        self.change(|requests| {
+            let before = requests.len();
+            requests.retain(|entry| entry.expires_at_ms > now);
+            Ok(((), before != requests.len()))
+        })
     }
 
     fn lock_inner(&self) -> std::sync::MutexGuard<'_, Vec<PendingPairing>> {
@@ -428,22 +394,15 @@ impl PairingRegistry {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn persist(&self) -> Result<(), PairingError> {
-        let inner = self.lock_inner();
-        self.persist_locked(&inner)
-    }
-
-    fn persist_locked(&self, requests: &[PendingPairing]) -> Result<(), PairingError> {
+    fn persist(&self, requests: &[PendingPairing]) -> Result<(), PairingError> {
         let file = PendingFile {
             version: 1,
             requests: requests.to_vec(),
         };
         let json = serde_json::to_string_pretty(&file)?;
-        let temp = {
-            let mut name = self.path.as_os_str().to_os_string();
-            name.push(".tmp");
-            PathBuf::from(name)
-        };
+        let mut temp = self.path.as_os_str().to_os_string();
+        temp.push(".tmp");
+        let temp = PathBuf::from(temp);
         fs::write(&temp, json)?;
         fs::rename(&temp, &self.path)?;
         Ok(())
@@ -453,6 +412,29 @@ impl PairingRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_approval_and_confirmation_are_preserved() {
+        let directory = temp_directory("concurrent");
+        let agent = PairingRegistry::open(&directory, config(120)).unwrap();
+        let cli = PairingRegistry::open(&directory, config(120)).unwrap();
+        let pairing = agent.submit(request(1)).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                agent.mark_confirmed(&pairing.request_id).unwrap();
+            });
+            scope.spawn(|| {
+                barrier.wait();
+                cli.set_status(&pairing.request_id, PairingStatus::Approved)
+                    .unwrap();
+            });
+        });
+        agent.poll().unwrap();
+        assert!(agent.is_complete(&agent.get(&pairing.request_id).unwrap()));
+        let _ = fs::remove_dir_all(directory);
+    }
 
     fn config(ttl_secs: u64) -> PairingRegistryConfig {
         PairingRegistryConfig {
@@ -541,7 +523,7 @@ mod tests {
 
         let pairing = registry.submit(request(1)).expect("submit");
         // TTL of zero seconds: the code is already expired.
-        registry.sweep_expired(now_ms());
+        registry.sweep_expired(now_ms()).expect("sweep");
         assert!(registry.get(&pairing.request_id).is_none());
         assert!(matches!(
             registry.mark_confirmed(&pairing.request_id),

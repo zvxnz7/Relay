@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{ProtocolError, ProtocolResult};
 
 /// The wire protocol version this build speaks.
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 
 /// Protocol versions this build can talk to. A peer announcing any version
 /// outside this set is rejected with a structured [`ProtocolError`].
@@ -13,7 +13,7 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u16] = &[PROTOCOL_VERSION];
 
 /// Returns the supported versions as a display string for error messages.
 pub const fn supported_versions() -> &'static str {
-    "1"
+    "2"
 }
 
 /// Validates an announced protocol version.
@@ -67,7 +67,7 @@ pub enum Message {
     },
     /// Controller asks to pair with an agent. `nonce` is the controller's
     /// pairing nonce; the short authentication string is derived from both
-    /// nonces and both identity fingerprints.
+    /// nonces, both identity fingerprints and the TLS channel binding.
     PairingRequest {
         /// Unique request identifier.
         request_id: String,

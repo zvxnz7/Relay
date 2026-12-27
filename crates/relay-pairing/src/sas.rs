@@ -2,10 +2,9 @@
 //!
 //! The SAS lets a human verify that the controller and the agent are
 //! pairing with *each other* and not with an impostor. It is derived with
-//! HKDF-SHA256 from both devices' identity fingerprints, both fresh pairing
-//! nonces and the pairing protocol version. Because the nonces are exchanged
-//! inside the mutually authenticated TLS 1.3 session, the derivation is
-//! bound to both cryptographic identities and to this handshake session.
+//! HKDF-SHA256 from both devices' identity fingerprints, the pairing protocol
+//! version and the RFC 9266 TLS channel binding. Peer-supplied nonces are
+//! deliberately excluded so an intermediary cannot vary them to match a code.
 
 use hkdf::Hkdf;
 use sha2::Sha256;
@@ -27,16 +26,14 @@ const SAS_INFO: &[u8] = b"relay-short-authentication-string";
 pub fn derive_sas(
     controller_fingerprint: &str,
     agent_fingerprint: &str,
-    controller_nonce: &[u8; 32],
-    agent_nonce: &[u8; 32],
+    channel_binding: &[u8; 32],
     protocol_version: u16,
 ) -> String {
     let mut input =
-        Vec::with_capacity(controller_fingerprint.len() + agent_fingerprint.len() + 64 + 2);
+        Vec::with_capacity(controller_fingerprint.len() + agent_fingerprint.len() + 32 + 2);
     input.extend_from_slice(controller_fingerprint.as_bytes());
     input.extend_from_slice(agent_fingerprint.as_bytes());
-    input.extend_from_slice(controller_nonce);
-    input.extend_from_slice(agent_nonce);
+    input.extend_from_slice(channel_binding);
     input.extend_from_slice(&protocol_version.to_le_bytes());
 
     let hkdf = Hkdf::<Sha256>::new(Some(SAS_SALT), &input);
@@ -58,26 +55,25 @@ mod tests {
 
     #[test]
     fn sas_is_six_digits() {
-        let sas = derive_sas(FP_A, FP_B, &[1; 32], &[2; 32], 1);
+        let sas = derive_sas(FP_A, FP_B, &[5; 32], 2);
         assert_eq!(sas.len(), SAS_DIGITS);
         assert!(sas.chars().all(|c| c.is_ascii_digit()));
     }
 
     #[test]
     fn sas_is_deterministic() {
-        let first = derive_sas(FP_A, FP_B, &[1; 32], &[2; 32], 1);
-        let second = derive_sas(FP_A, FP_B, &[1; 32], &[2; 32], 1);
+        let first = derive_sas(FP_A, FP_B, &[5; 32], 2);
+        let second = derive_sas(FP_A, FP_B, &[5; 32], 2);
         assert_eq!(first, second);
     }
 
     #[test]
     fn sas_changes_with_every_input() {
-        let base = derive_sas(FP_A, FP_B, &[1; 32], &[2; 32], 1);
+        let base = derive_sas(FP_A, FP_B, &[5; 32], 2);
 
-        assert_ne!(base, derive_sas(FP_B, FP_B, &[1; 32], &[2; 32], 1));
-        assert_ne!(base, derive_sas(FP_A, FP_A, &[1; 32], &[2; 32], 1));
-        assert_ne!(base, derive_sas(FP_A, FP_B, &[3; 32], &[2; 32], 1));
-        assert_ne!(base, derive_sas(FP_A, FP_B, &[1; 32], &[4; 32], 1));
-        assert_ne!(base, derive_sas(FP_A, FP_B, &[1; 32], &[2; 32], 2));
+        assert_ne!(base, derive_sas(FP_B, FP_B, &[5; 32], 2));
+        assert_ne!(base, derive_sas(FP_A, FP_A, &[5; 32], 2));
+        assert_ne!(base, derive_sas(FP_A, FP_B, &[6; 32], 2));
+        assert_ne!(base, derive_sas(FP_A, FP_B, &[5; 32], 1));
     }
 }

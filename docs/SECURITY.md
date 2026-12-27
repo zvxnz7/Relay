@@ -22,13 +22,20 @@ a cloud in the middle.
 
 ## Desktop session authorization
 
-- Each session uses a fresh identity. Both users exchange the full
-  fingerprints through a trusted channel and enter the other fingerprint
-  before connecting. The host rejects other identities. Verify the host
-  fingerprint on the controller as well.
+- Each role has a persistent private key and certificate. Both users compare
+  the six-digit pairing code through a trusted channel and explicitly approve
+  it. The controller pins the host certificate and the host records the
+  controller identity. Discovery advertisements are untrusted hints.
+- The code includes the TLS 1.3 exporter channel binding defined by
+  [RFC 9266](https://www.rfc-editor.org/rfc/rfc9266). Protocol version 2
+  requires fresh pairing for older trust records. Peer-supplied nonces do
+  not influence the code. Each pairing uses a fresh TLS connection, which
+  closes after approval.
+- Both endpoints require saved trust before a desktop session starts.
+  Revocation ends an active session when the next trust check runs, normally
+  within two seconds. Re-pairing requires a new comparison and approval.
 - Input, clipboard and file permissions are granted only when enabled at
-  both endpoints. Stopping the session ends access. Persistent pairing and
-  automatic discovery are separate, unfinished features.
+  both endpoints. Stopping the session ends access.
 - QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard and
   files over separate streams. No custom cryptography is used.
 - Windows input routing includes Ctrl+Alt+Shift+F12 for emergency release.
@@ -47,8 +54,12 @@ a cloud in the middle.
 
 ## Data at rest
 
-- Desktop session identities are temporary. Received files are written to
-  `~/Relay Inbox` with unique names. Persistent device storage and shared
+- Identity documents contain private keys in the user's Relay configuration
+  directory. Unix permissions are restricted to the owner. Windows identity
+  files receive an owner and SYSTEM DACL before key material is written. Protect the
+  account and its configuration backups. Trust and pairing records are stored
+  in the same role-specific directories.
+- Received files are written to `~/Relay Inbox` with unique names. Shared
   libraries remain planned.
 - Clipboard history (when implemented) is stored locally and can be capped
   or cleared by the user.
@@ -68,9 +79,11 @@ a cloud in the middle.
 
 The Linux `headless` command starts Xvfb with an Xauthority cookie and TCP
 listening disabled. It creates a terminal under the account running the agent.
-The host requires the controller's full fingerprint and the controller must
-verify the host fingerprint through a trusted channel. Permissions for input,
-clipboard and files are enabled independently for the session.
+The host requires a paired controller. Compare the code on the Windows
+controller and in the host's local approval terminal before approving.
+Permissions for input, clipboard and files are enabled independently for the
+session. The opt-in `--one-use` mode is reserved for isolated compatibility
+tests and requires an out-of-band full fingerprint exchange.
 
 Remote keyboard control grants the controller shell access as that account.
 The virtual display provides display separation and does not isolate the

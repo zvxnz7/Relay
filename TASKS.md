@@ -30,58 +30,53 @@ it being `ready` or explicitly approved.
 - [done] .gitignore
 - [done] Launch verification (`npm run tauri dev`)
 
-## M1 — Discovery & pairing (ready)
+## Task 008 — Device discovery and persistent pairing
 
-- [ ] Review the disabled prototype before enabling it. Propagate trust-store
-      failures on Forget in all controller states and test persistence after
-      restart. Verify event permissions and status labels before UI integration.
+- [done] Integrate the mDNS and direct-address controller with the Devices
+  page and a foreground pairing service.
+- [done] Require matching codes and approval on both endpoints. Persist
+  identities and trust across restarts, with explicit revocation.
+- [done] Authorize foreground desktop sessions with persistent identities
+  and enforce revocation during active sessions.
+- [done] Add cross-process trust storage, CLI approval and loopback tests.
+- [ ] Validate discovery and desktop input across physical Windows and Linux
+      machines on a reachable network. Obtain approval before firewall changes.
 
-- [ ] Investigate and select mDNS implementation for Windows/Ubuntu/macOS
-      (candidate: `mdns-sd`); validate on Windows 11 + Ubuntu 24.04.
-- [ ] Define the device identity + pairing protocol (out-of-band
-      confirmation, per-device keys) and write it into docs/SECURITY.md.
-- [ ] Select QUIC/TLS stack (candidate: `quinn` with rustls) and stand up
-      an encrypted, authenticated control channel between controller and
-      one target device.
-- [ ] Persist devices/pairings in SQLite (choose `rusqlite` vs
-      `tauri-plugin-sql`; decide in docs/DECISIONS.md).
-- [ ] Devices page: real discovered/paired device list, pairing flow UI,
-      replace the disabled "Scan network" action.
-- [ ] Firewall: request approval before any firewall rule changes.
+## M1 — Discovery & pairing
+
+- [done] mDNS discovery with direct IP fallback and a QUIC/TLS control channel.
+- [done] Authenticated pairing and persistent trust in locked JSON files.
+- [done] Devices page with discovery, pairing, approval and revocation.
+- [ ] Verify cross-machine mDNS behavior on the target network. SQLite storage
+      and macOS validation remain future decisions.
 
 ## M2 — Remote desktop streaming
 
-- [ ] Validate screen-capture path on Windows (candidate: Windows Graphics
-      Capture via `windows-capture`/`windows` crate) and measure latency.
-- [ ] Select hardware encoder path (Media Foundation H.264/HEVC/AV1) and
-      transport (WebRTC via `str0m` or `webrtc-rs`, vs raw QUIC datagrams);
-      record in docs/DECISIONS.md.
-- [ ] Remote Desktop page: session list + live session view.
-- [ ] Remote input: keyboard/mouse injection (Windows first), emergency
-      local-input restore shortcut.
-      Standalone engine and automated tests are in `crates/relay-input`.
-      Live Windows suppression and injection validation and application
-      integration remain open.
+- [done] Foreground H.264 desktop sessions over QUIC, with encoder probing
+  and a native viewer.
+- [done] Windows input routing and emergency release are integrated.
+- [ ] Measure capture latency and validate hardware encoding and input
+      routing on physical Windows displays.
+- [ ] Support simultaneous desktop sessions.
 - [ ] Audio streaming (remote audio to controller).
 
 ## M3 — Monitors & input flow
 
 - [ ] Displays page: interactive physical monitor arrangement.
-- [ ] Assign remote desktops to individual physical monitors.
-- [ ] Seamless input redirection when the pointer crosses between local and
-      remote monitors (Logitech Flow behaviour).
-      The standalone routing engine is implemented. Fullscreen rendering,
-      authenticated delivery and interactive validation remain open.
+- [done] Assign a foreground desktop session to one physical monitor.
+- [done] Route Windows input by pointer position with emergency release.
+- [ ] Validate physical monitor handoff and support multiple remote monitors.
 
 ## M4 — Files & clipboard
 
-The local engines are in the shared workspace. Authenticated delivery,
-consent controls and session UI are still pending.
+Single-file exchange and text/image clipboard synchronization are available
+in explicitly authorized desktop sessions.
 
 - [ ] Remote file explorer (browse paired device filesystems).
 - [ ] Drag-and-drop transfers with progress + resume.
 - [ ] Shared file libraries.
-- [ ] Shared clipboard for text, images and files.
+- [done] Shared clipboard for text and images.
+- [ ] Shared clipboard for files.
 
 ## M5 — Monitoring, terminal & power
 

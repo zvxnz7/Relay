@@ -86,6 +86,42 @@ export function fetchDevices(): Promise<DeviceView[]> {
   return invoke<DeviceView[]>("devices_list");
 }
 
+export function addDevice(address: string): Promise<string> {
+  return invoke("devices_add", { address });
+}
+
+export interface TrustedView {
+  deviceId: string;
+  name: string;
+  os: string;
+}
+
+export interface HostStatus {
+  active: boolean;
+  fingerprint: string;
+  address: string | null;
+  discoveryError: string | null;
+  controllerId: string | null;
+  controllerDiscoveryError: string | null;
+  pending: {
+    requestId: string;
+    controllerId: string;
+    controllerName: string;
+    code: string;
+    expiresAtMs: number;
+  }[];
+  trusted: TrustedView[];
+}
+
+export const fetchHostStatus = () => invoke<HostStatus>("host_status");
+export const startHost = (address?: string) =>
+  invoke<void>("host_start", { address: address || null });
+export const stopHost = () => invoke<void>("host_stop");
+export const respondToPairing = (requestId: string, approve: boolean) =>
+  invoke<void>("host_pair_respond", { requestId, approve });
+export const revokeController = (deviceId: string) =>
+  invoke<void>("host_revoke", { deviceId });
+
 /** Begin the SAS pairing flow for a discovered device. */
 export function devicePair(deviceId: string): Promise<void> {
   return invoke("device_pair", { deviceId });

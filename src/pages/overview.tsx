@@ -1,4 +1,5 @@
 import { useSession } from "@/hooks/use-session";
+import { useDevices } from "@/hooks/use-devices";
 import {
   CircleCheck,
   CircleDashed,
@@ -33,8 +34,8 @@ const MILESTONES: Milestone[] = [
     done: true,
   },
   {
-    name: "Direct pairing",
-    detail: "One-use fingerprints and encrypted QUIC transport",
+    name: "Device pairing",
+    detail: "Discovery, saved trust and encrypted QUIC transport",
     done: true,
   },
   {
@@ -99,7 +100,12 @@ function MachineInfo() {
  */
 export function OverviewPage() {
   const { session } = useSession();
+  const devices = useDevices();
   const count = session?.phase === "connected" ? 1 : 0;
+  const paired =
+    devices.status === "ready"
+      ? devices.data.filter((device) => device.trusted).length
+      : null;
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -125,17 +131,17 @@ export function OverviewPage() {
           <CardContent>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-semibold tracking-tight">
-                {count}
+                {paired ?? "—"}
               </span>
               <Badge variant="secondary" className="translate-y-[-2px]">
                 <Radio className="size-3" aria-hidden />
-                Direct pairing
+                Saved trust
               </Badge>
             </div>
             <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
-              {count
-                ? session?.display
-                : "Pair computers for one session using their full fingerprints."}
+              {devices.status === "error"
+                ? devices.message
+                : "Manage discovery and trusted computers in Devices."}
             </p>
           </CardContent>
         </Card>

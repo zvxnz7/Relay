@@ -1,11 +1,12 @@
 //! Foreground sessions. Commands are local to the main webview.
 use crate::{AppError, Result};
 use relay_agent::desktop::{Desktop, Request, Status};
+use relay_identity::DataRole;
 use std::sync::Mutex;
 use tauri::State;
 
 #[derive(Default)]
-pub struct Session(Mutex<Option<Desktop>>);
+pub struct Session(Mutex<Option<(bool, Desktop)>>);
 fn error(e: impl ToString) -> AppError {
     AppError::Controller(e.to_string())
 }
@@ -13,13 +14,45 @@ impl Session {
     fn with<T>(&self, action: impl FnOnce(&mut Desktop) -> Result<T>) -> Result<T> {
         let mut slot = self.0.lock().map_err(error)?;
         if slot.is_none() {
-            *slot = Some(Desktop::new().map_err(error)?)
+            *slot = Some((
+                false,
+                Desktop::for_role(DataRole::Controller).map_err(error)?,
+            ))
         }
-        action(slot.as_mut().ok_or_else(|| error("No session manager"))?)
+        action(&mut slot.as_mut().ok_or_else(|| error("No session manager"))?.1)
+    }
+
+    fn start(&self, request: Request) -> Result<()> {
+        let mut slot = self.0.lock().map_err(error)?;
+        let host = request.host;
+        if let Some((current_host, desktop)) = slot.as_mut()
+            && *current_host != host
+        {
+            let status = desktop.status().map_err(error)?;
+            if !matches!(status.phase.as_str(), "idle" | "error") {
+                return Err(error("End the current session first"));
+            }
+        }
+        if slot
+            .as_ref()
+            .is_none_or(|(current_host, _)| *current_host != host)
+        {
+            let role = if host {
+                DataRole::Agent
+            } else {
+                DataRole::Controller
+            };
+            *slot = Some((host, Desktop::for_role(role).map_err(error)?));
+        }
+        slot.as_mut()
+            .ok_or_else(|| error("No session manager"))?
+            .1
+            .start(request)
+            .map_err(error)
     }
 }
 
-/// Local status only. The fingerprint is public and expires after each attempt.
+/// Local session status and persistent public identity.
 #[tauri::command]
 pub fn session_status(state: State<'_, Session>) -> Result<Status> {
     state.with(|d| d.status().map_err(error))
@@ -27,7 +60,7 @@ pub fn session_status(state: State<'_, Session>) -> Result<Status> {
 /// Local user authorizes a specific key, display and capabilities for one session.
 #[tauri::command]
 pub fn session_start(state: State<'_, Session>, request: Request) -> Result<()> {
-    state.with(|d| d.start(request).map_err(error))
+    state.start(request)
 }
 /// Revocation always available to the local user.
 #[tauri::command]
@@ -69,7 +102,9 @@ mod tests {
     use super::*;
     #[test]
     fn idle_manager_cannot_send_files() {
-        let state = Session::default();
+        let directory = tempfile::tempdir().expect("temporary identity directory");
+        let desktop = Desktop::paired(directory.path().to_owned()).expect("desktop");
+        let state = Session(Mutex::new(Some((false, desktop))));
         let fingerprint = state
             .with(|d| Ok(d.status().map_err(error)?.fingerprint))
             .unwrap();

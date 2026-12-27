@@ -4,10 +4,11 @@
 //! certificate material and pairing timestamps. Private key material lives
 //! in the identity documents managed by `relay-identity`.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 
 use crate::TRUST_STORE_FILE_NAME;
@@ -39,14 +40,24 @@ pub struct TrustedDevice {
     pub tls_cert_pem: String,
     /// Last known endpoint (`host:port`), informational only.
     pub endpoint_hint: Option<String>,
+    /// The user explicitly supplied this address, so discovery must not replace it.
+    #[serde(default)]
+    pub manual_endpoint: bool,
     /// Pairing time, unix milliseconds.
     pub paired_at_ms: u64,
     /// Protocol version agreed at pairing time.
     pub protocol_version: u16,
 }
 
+impl TrustedDevice {
+    // Older pairings did not bind the comparison code to the TLS session.
+    fn is_current(&self) -> bool {
+        self.protocol_version == relay_protocol::PROTOCOL_VERSION
+    }
+}
+
 /// On-disk shape of the trust store.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct TrustStoreFile {
     version: u16,
     devices: Vec<TrustedDevice>,
@@ -66,23 +77,72 @@ impl TrustStore {
     /// Propagates IO and JSON errors from loading an existing document.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, TrustStoreError> {
         let path = path.into();
-        let file = if path.exists() {
-            let raw = fs::read_to_string(&path)?;
-            let parsed: TrustStoreFile = serde_json::from_str(&raw)?;
-            if parsed.version != 1 {
-                return Err(TrustStoreError::UnsupportedVersion(parsed.version));
-            }
-            parsed
-        } else {
-            TrustStoreFile {
-                version: 1,
-                devices: Vec::new(),
-            }
-        };
+        let file = Self::read(&path)?;
         Ok(Self {
             path,
             inner: Mutex::new(file),
         })
+    }
+
+    fn read(path: &Path) -> Result<TrustStoreFile, TrustStoreError> {
+        let raw = match fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(TrustStoreFile {
+                    version: 1,
+                    devices: Vec::new(),
+                });
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let parsed: TrustStoreFile = serde_json::from_str(&raw)?;
+        if parsed.version != 1 {
+            return Err(TrustStoreError::UnsupportedVersion(parsed.version));
+        }
+        Ok(parsed)
+    }
+
+    /// Reload changes made by another Relay process before an authorization check.
+    pub fn refresh(&self) -> Result<(), TrustStoreError> {
+        let mut inner = self.lock();
+        match Self::read(&self.path) {
+            Ok(file) => {
+                *inner = file;
+                Ok(())
+            }
+            Err(error) => {
+                // A failed reload must not leave stale authorizations active.
+                inner.devices.clear();
+                Err(error)
+            }
+        }
+    }
+
+    // Serialize read-modify-write transactions across both processes and threads.
+    fn change<T>(
+        &self,
+        update: impl FnOnce(&mut TrustStoreFile) -> (T, bool),
+    ) -> Result<T, TrustStoreError> {
+        let mut inner = self.lock();
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut lock_path = self.path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(PathBuf::from(lock_path))?;
+        file.lock_exclusive()?;
+        let mut current = Self::read(&self.path)?;
+        let (result, changed) = update(&mut current);
+        if changed {
+            self.persist(&current)?;
+        }
+        *inner = current;
+        Ok(result)
     }
 
     /// Convenience constructor: trust store inside `directory`.
@@ -94,7 +154,12 @@ impl TrustStore {
     /// Returns a clone of every trusted device.
     #[must_use]
     pub fn list(&self) -> Vec<TrustedDevice> {
-        self.lock().devices.clone()
+        self.lock()
+            .devices
+            .iter()
+            .filter(|device| device.is_current())
+            .cloned()
+            .collect()
     }
 
     /// Looks up a trusted device by identifier.
@@ -103,7 +168,7 @@ impl TrustStore {
         self.lock()
             .devices
             .iter()
-            .find(|device| device.device_id == device_id)
+            .find(|device| device.device_id == device_id && device.is_current())
             .cloned()
     }
 
@@ -113,7 +178,7 @@ impl TrustStore {
         self.lock()
             .devices
             .iter()
-            .any(|device| device.device_id == device_id)
+            .any(|device| device.device_id == device_id && device.is_current())
     }
 
     /// Every trusted device identifier, for transport-layer pinning.
@@ -122,6 +187,7 @@ impl TrustStore {
         self.lock()
             .devices
             .iter()
+            .filter(|device| device.is_current())
             .map(|device| device.device_id.clone())
             .collect()
     }
@@ -132,11 +198,33 @@ impl TrustStore {
     ///
     /// Propagates IO and JSON errors from persisting.
     pub fn add(&self, device: TrustedDevice) -> Result<(), TrustStoreError> {
-        let mut file = self.lock();
-        file.devices
-            .retain(|existing| existing.device_id != device.device_id);
-        file.devices.push(device);
-        self.persist(&file)
+        self.change(|file| {
+            file.devices
+                .retain(|existing| existing.device_id != device.device_id);
+            file.devices.push(device);
+            ((), true)
+        })
+    }
+
+    /// Update an existing peer's manually selected address without granting trust.
+    pub fn set_manual_endpoint(
+        &self,
+        device_id: &str,
+        endpoint: String,
+    ) -> Result<bool, TrustStoreError> {
+        self.change(|file| {
+            if let Some(device) = file
+                .devices
+                .iter_mut()
+                .find(|device| device.device_id == device_id)
+            {
+                device.endpoint_hint = Some(endpoint);
+                device.manual_endpoint = true;
+                (true, true)
+            } else {
+                (false, false)
+            }
+        })
     }
 
     /// Revokes trust for a device. Returns whether it was trusted.
@@ -145,14 +233,12 @@ impl TrustStore {
     ///
     /// Propagates IO and JSON errors from persisting.
     pub fn remove(&self, device_id: &str) -> Result<bool, TrustStoreError> {
-        let mut file = self.lock();
-        let before = file.devices.len();
-        file.devices.retain(|device| device.device_id != device_id);
-        let removed = file.devices.len() != before;
-        if removed {
-            self.persist(&file)?;
-        }
-        Ok(removed)
+        self.change(|file| {
+            let before = file.devices.len();
+            file.devices.retain(|device| device.device_id != device_id);
+            let removed = file.devices.len() != before;
+            (removed, removed)
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, TrustStoreFile> {
@@ -188,8 +274,9 @@ mod tests {
             tls_cert_pem: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
                 .to_owned(),
             endpoint_hint: Some("127.0.0.1:4242".to_owned()),
+            manual_endpoint: false,
             paired_at_ms: 1_700_000_000_000,
-            protocol_version: 1,
+            protocol_version: relay_protocol::PROTOCOL_VERSION,
         }
     }
 
@@ -233,6 +320,26 @@ mod tests {
     }
 
     #[test]
+    fn legacy_pairings_require_a_new_confirmation() {
+        let path = temp_path("legacy");
+        let store = TrustStore::open(&path).expect("open");
+        let mut legacy = device("aaa");
+        legacy.protocol_version = 1;
+        store.add(legacy).expect("write legacy record");
+        let reopened = TrustStore::open(&path).expect("reopen");
+        assert!(!reopened.contains("aaa"));
+        assert!(reopened.get("aaa").is_none());
+        assert!(reopened.list().is_empty());
+        assert!(reopened.fingerprints().is_empty());
+        reopened.add(device("aaa")).expect("replace after pairing");
+        assert!(reopened.contains("aaa"));
+        let _ = fs::remove_file(&path);
+        let mut lock = path.as_os_str().to_os_string();
+        lock.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock));
+    }
+
+    #[test]
     fn revocation_removes_trust_and_persists() {
         let path = temp_path("revoke");
         {
@@ -269,5 +376,50 @@ mod tests {
         fs::write(&path, "{ broken").expect("write");
         assert!(TrustStore::open(&path).is_err());
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn independent_handles_preserve_updates_and_revocations() {
+        let path = temp_path("shared");
+        let first = TrustStore::open(&path).unwrap();
+        let second = TrustStore::open(&path).unwrap();
+        first.add(device("aaa")).unwrap();
+        second.add(device("bbb")).unwrap();
+        first.refresh().unwrap();
+        assert!(first.contains("aaa") && first.contains("bbb"));
+        assert!(second.remove("aaa").unwrap());
+        first.refresh().unwrap();
+        assert!(!first.contains("aaa") && first.contains("bbb"));
+        let _ = fs::remove_file(&path);
+        let mut lock = path.as_os_str().to_os_string();
+        lock.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock));
+    }
+
+    #[test]
+    fn failed_write_never_grants_in_memory_trust() {
+        let path = temp_path("failed");
+        let store = TrustStore::open(&path).unwrap();
+        fs::write(&path, "invalid JSON").unwrap();
+        assert!(store.add(device("aaa")).is_err());
+        assert!(!store.contains("aaa"));
+        let _ = fs::remove_file(&path);
+        let mut lock = path.as_os_str().to_os_string();
+        lock.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock));
+    }
+
+    #[test]
+    fn failed_refresh_clears_cached_authorizations() {
+        let path = temp_path("refresh-failed");
+        let store = TrustStore::open(&path).expect("open");
+        store.add(device("aaa")).expect("add");
+        fs::write(&path, "invalid JSON").expect("corrupt store");
+        assert!(store.refresh().is_err());
+        assert!(!store.contains("aaa"));
+        let _ = fs::remove_file(&path);
+        let mut lock = path.as_os_str().to_os_string();
+        lock.push(".lock");
+        let _ = fs::remove_file(PathBuf::from(lock));
     }
 }

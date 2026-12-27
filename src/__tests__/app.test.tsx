@@ -6,10 +6,44 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { NAV_SECTIONS } from "@/lib/nav";
 
+const fixtures = vi.hoisted(() => ({
+  devices: [] as {
+    deviceId: string;
+    name: string;
+    os: string;
+    arch: string;
+    agentVersion: string;
+    endpoint: string;
+    trusted: boolean;
+    state: string;
+    pairingCode?: string;
+  }[],
+  pending: [] as {
+    requestId: string;
+    controllerId: string;
+    controllerName: string;
+    code: string;
+    expiresAtMs: number;
+  }[],
+}));
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((command: string) => {
     if (command === "session_status")
       return Promise.resolve({ phase: "idle", fingerprint: "a".repeat(64) });
+    if (command === "devices_list") return Promise.resolve(fixtures.devices);
+    if (command === "host_status")
+      return Promise.resolve({
+        active: true,
+        fingerprint: "a".repeat(64),
+        address: "0.0.0.0:51820",
+        discoveryError: null,
+        controllerId: "c".repeat(64),
+        pending: fixtures.pending,
+        trusted: [],
+      });
+    if (command === "device_confirm" || command === "host_pair_respond")
+      return Promise.resolve();
     if (command === "session_displays")
       return Promise.resolve([
         {
@@ -34,12 +68,18 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(() => Promise.resolve(() => {})),
+}));
+
 vi.mock("@tauri-apps/api/window", () => ({
   availableMonitors: vi.fn(() => Promise.resolve([])),
 }));
 
 describe("Relay application shell", () => {
   beforeEach(() => {
+    fixtures.devices.length = 0;
+    fixtures.pending.length = 0;
     window.history.replaceState(null, "", "#/overview");
   });
 
@@ -108,7 +148,17 @@ describe("Relay application shell", () => {
     expect(screen.getByText("16 MiB")).toBeVisible();
   });
 
-  it("requires another fingerprint and a selected display and defaults to view only", async () => {
+  it("requires a trusted computer and a selected display and defaults to view only", async () => {
+    fixtures.devices.push({
+      deviceId: "b".repeat(64),
+      name: "Trusted PC",
+      os: "windows",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: true,
+      state: "connected",
+    });
     window.history.replaceState(null, "", "#/remote-desktop");
     const user = userEvent.setup();
     render(<App />);
@@ -119,15 +169,13 @@ describe("Relay application shell", () => {
     await user.click(
       await screen.findByRole("button", { name: "Display 1 Panel" }),
     );
-    await user.type(
-      screen.getByLabelText("Host IP address and port"),
+    await user.selectOptions(
+      await screen.findByLabelText("Paired computer"),
+      "b".repeat(64),
+    );
+    expect(screen.getByLabelText("Host IP address and port")).toHaveValue(
       "127.0.0.1:51821",
     );
-    const peer = screen.getByLabelText("Other computer’s fingerprint");
-    await user.type(peer, "a".repeat(64));
-    expect(start).toBeDisabled();
-    await user.clear(peer);
-    await user.type(peer, "b".repeat(64));
     await user.click(start);
     expect(invoke).toHaveBeenCalledWith("session_start", {
       request: {
@@ -169,6 +217,43 @@ describe("Relay application shell", () => {
     expect(
       await screen.findByRole("heading", { name: "Devices" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("No devices paired")).toBeInTheDocument();
+    expect(await screen.findByText("No computers found")).toBeInTheDocument();
+  });
+
+  it("shows pairing codes and requires explicit approval on each side", async () => {
+    fixtures.devices.push({
+      deviceId: "b".repeat(64),
+      name: "Remote",
+      os: "linux",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: false,
+      state: "pairing",
+      pairingCode: "123456",
+    });
+    fixtures.pending.push({
+      requestId: "request",
+      controllerId: "c".repeat(64),
+      controllerName: "Controller",
+      code: "654321",
+      expiresAtMs: 9999999999999,
+    });
+    window.history.replaceState(null, "", "#/devices");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("123456")).toBeVisible();
+    expect(screen.getByText("654321")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Codes match" }));
+    expect(invoke).toHaveBeenCalledWith("device_confirm", {
+      deviceId: "b".repeat(64),
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Codes match · Approve" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("host_pair_respond", {
+      requestId: "request",
+      approve: true,
+    });
   });
 });

@@ -123,7 +123,8 @@ pub struct AgentRuntime {
     trust: Arc<TrustStore>,
     registry: Arc<PairingRegistry>,
     /// Dropped on shutdown; sends the mDNS goodbye packet.
-    _advertiser: DiscoveryService,
+    _advertiser: Option<DiscoveryService>,
+    discovery_error: Option<String>,
     local_addr: SocketAddr,
     shutdown_tx: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
@@ -138,7 +139,6 @@ impl AgentRuntime {
     /// Propagates identity, trust store, registry, transport and discovery
     /// failures.
     pub async fn start(config: AgentConfig) -> Result<Self, AgentError> {
-        std::fs::create_dir_all(&config.data_dir)?;
         let identity = Arc::new(DeviceIdentity::load_or_create(&config.data_dir)?);
         let trust = Arc::new(TrustStore::open(TrustStore::in_directory(
             &config.data_dir,
@@ -162,7 +162,11 @@ impl AgentRuntime {
             protocol_version: PROTOCOL_VERSION,
             agent_version: system.agent_version.clone(),
         };
-        let advertiser = DiscoveryService::advertise(&advertised, local_addr.port())?;
+        let (advertiser, discovery_error) =
+            match DiscoveryService::advertise(&advertised, local_addr.port()) {
+                Ok(service) => (Some(service), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let context = SessionContext {
@@ -192,6 +196,7 @@ impl AgentRuntime {
             trust,
             registry,
             _advertiser: advertiser,
+            discovery_error,
             local_addr,
             shutdown_tx,
             tasks,
@@ -214,6 +219,11 @@ impl AgentRuntime {
     #[must_use]
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// Direct connections remain available if mDNS advertising fails.
+    pub fn discovery_error(&self) -> Option<&str> {
+        self.discovery_error.as_deref()
     }
 
     /// The agent's trust store (shared with the approval CLI via disk).
@@ -247,15 +257,27 @@ impl AgentRuntime {
 /// Accepts controller connections until shutdown.
 async fn accept_loop(server: AgentServer, context: SessionContext) {
     let mut shutdown = context.shutdown.clone();
+    let permits = Arc::new(tokio::sync::Semaphore::new(64));
     loop {
         tokio::select! {
             _ = shutdown.changed() => break,
-            result = server.accept() => match result {
-                Ok(session) => {
+            result = server.incoming() => match result {
+                Ok(incoming) => {
+                    let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+                        tracing::warn!("too many concurrent agent connections");
+                        continue;
+                    };
                     let context = context.clone();
                     tokio::spawn(async move {
-                        if let Err(error) = handle_session(session, &context).await {
-                            tracing::warn!(%error, "agent session ended with an error");
+                        let _permit = permit;
+                        match tokio::time::timeout(Duration::from_secs(10), AgentServer::accept_session(incoming)).await {
+                            Ok(Ok(session)) => {
+                                if let Err(error) = handle_session(session, &context).await {
+                                    tracing::warn!(%error, "agent session ended with an error");
+                                }
+                            }
+                            Ok(Err(error)) => tracing::debug!(%error, "agent handshake failed"),
+                            Err(_) => tracing::warn!("agent handshake timed out"),
                         }
                     });
                 }
@@ -267,6 +289,7 @@ async fn accept_loop(server: AgentServer, context: SessionContext) {
             }
         }
     }
+    server.shutdown();
     tracing::debug!("agent accept loop stopped");
 }
 
@@ -277,7 +300,9 @@ async fn sweep_loop(registry: Arc<PairingRegistry>, mut shutdown: watch::Receive
         tokio::select! {
             _ = shutdown.changed() => break,
             _ = ticker.tick() => {
-                registry.sweep_expired(current_time_ms());
+                if let Err(error) = registry.sweep_expired(current_time_ms()) {
+                    tracing::warn!(%error, "could not sweep expired pairing requests");
+                }
             }
         }
     }
@@ -289,18 +314,23 @@ async fn handle_session(
     context: &SessionContext,
 ) -> Result<(), AgentError> {
     let peer = context.peer_info();
-    let controller = match session.handshake(peer).await {
-        Ok(claimed) => claimed,
-        Err(error) => {
-            // The handshake already notified the controller with an error.
-            tracing::warn!(
-                %error,
-                peer = %session.peer_device_id(),
-                "agent handshake failed"
-            );
-            return Ok(());
-        }
-    };
+    let controller =
+        match tokio::time::timeout(Duration::from_secs(10), session.handshake(peer)).await {
+            Ok(Ok(claimed)) => claimed,
+            Ok(Err(error)) => {
+                // The handshake already notified the controller with an error.
+                tracing::warn!(
+                    %error,
+                    peer = %session.peer_device_id(),
+                    "agent handshake failed"
+                );
+                return Ok(());
+            }
+            Err(_) => {
+                session.close("handshake timed out");
+                return Ok(());
+            }
+        };
     tracing::info!(
         device_id = %controller.device_id,
         name = %controller.name,
@@ -308,11 +338,15 @@ async fn handle_session(
         "controller connected"
     );
 
+    context.trust.refresh()?;
     if context.trust.contains(&controller.device_id) {
         return trusted_session(&mut session, &controller, context).await;
     }
     match pairing_session(&mut session, &controller, None, context).await? {
-        PairingOutcome::Approved => trusted_session(&mut session, &controller, context).await,
+        PairingOutcome::Approved => {
+            finish_pairing(&mut session).await;
+            Ok(())
+        }
         PairingOutcome::Rejected => Ok(()),
     }
 }
@@ -325,6 +359,13 @@ enum PairingOutcome {
     Rejected,
 }
 
+/// End the TLS connection after one pairing exchange. Give the controller time
+/// to receive the approval and close its side before closing the connection.
+async fn finish_pairing(session: &mut AgentSession) {
+    let _ = tokio::time::timeout(Duration::from_secs(5), session.recv()).await;
+    session.close("pairing complete");
+}
+
 /// Serves an already-trusted controller: heartbeats and device info.
 async fn trusted_session(
     session: &mut AgentSession,
@@ -332,8 +373,17 @@ async fn trusted_session(
     context: &SessionContext,
 ) -> Result<(), AgentError> {
     let mut shutdown = context.shutdown.clone();
+    let mut trust_check = tokio::time::interval(Duration::from_secs(2));
+    let mut application_started = false;
     loop {
         tokio::select! {
+            _ = trust_check.tick() => {
+                context.trust.refresh()?;
+                if !context.trust.contains(&controller.device_id) {
+                    session.close("trust revoked");
+                    break;
+                }
+            }
             _ = shutdown.changed() => {
                 let _ = session
                     .send(&Message::Goodbye {
@@ -345,6 +395,7 @@ async fn trusted_session(
             }
             result = session.recv() => match result {
                 Ok(Message::Heartbeat { sent_ms }) => {
+                    application_started = true;
                     let uptime_ms = context.started.elapsed().as_millis() as u64;
                     let ack = Message::HeartbeatAck { sent_ms, uptime_ms };
                     if session.send(&ack).await.is_err() {
@@ -352,6 +403,7 @@ async fn trusted_session(
                     }
                 }
                 Ok(Message::DeviceInfoRequest) => {
+                    application_started = true;
                     let reply = Message::DeviceInfo {
                         peer: context.peer_info(),
                         hostname: context.system.hostname.clone(),
@@ -361,19 +413,23 @@ async fn trusted_session(
                     }
                 }
                 Ok(Message::PairingRequest { request_id, nonce, .. }) => {
+                    if application_started {
+                        session.close("pairing requires a new connection");
+                        break;
+                    }
                     // A trusted controller re-pairing (for example after a
                     // rename): refresh the trust record, then keep serving.
-                    match pairing_session(
+                    let outcome = pairing_session(
                         session,
                         controller,
                         Some((request_id, nonce)),
                         context,
                     )
-                    .await?
-                    {
-                        PairingOutcome::Approved => continue,
-                        PairingOutcome::Rejected => break,
+                    .await?;
+                    if matches!(outcome, PairingOutcome::Approved) {
+                        finish_pairing(session).await;
                     }
+                    break;
                 }
                 Ok(Message::Goodbye { .. }) => break,
                 Ok(other) => {
@@ -419,13 +475,10 @@ async fn pairing_session(
     let mut agent_nonce = [0u8; 32];
     use rand::Rng as _;
     rand::rng().fill_bytes(&mut agent_nonce);
-    let controller_fingerprint: String = controller.device_id.chars().take(12).collect();
-    let agent_fingerprint: String = context.identity.device_id().chars().take(12).collect();
     let sas = derive_sas(
-        &controller_fingerprint,
-        &agent_fingerprint,
-        &controller_nonce,
-        &agent_nonce,
+        &controller.device_id,
+        context.identity.device_id(),
+        &session.channel_binding()?,
         PROTOCOL_VERSION,
     );
 
@@ -459,7 +512,6 @@ async fn pairing_session(
     tracing::info!(
         request_id = %pairing.request_id,
         controller = %controller.name,
-        code = %sas,
         "pairing request awaiting approval; approve with `relay-agent pair approve {}`",
         pairing.request_id
     );
@@ -496,6 +548,7 @@ async fn pairing_session(
                             os: controller.os.clone(),
                             tls_cert_pem: cert_pem_from_der(session.peer_cert_der()),
                             endpoint_hint: Some(session.remote_address().to_string()),
+                            manual_endpoint: false,
                             paired_at_ms: current_time_ms(),
                             protocol_version: PROTOCOL_VERSION,
                         };

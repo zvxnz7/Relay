@@ -8,13 +8,14 @@ Relay combines the ideas of AnyDesk (remote desktop), Logitech Flow
 device dashboard — in one application, for your own machines, with no cloud,
 no subscriptions and no accounts.
 
-**Status:** foreground remote desktop sessions are implemented. Windows can
-view an explicitly authorized Windows or Linux host over a reachable IP
-address, with optional input, text/image clipboard and single-file exchange.
-Linux can create a private virtual terminal display without a monitor.
+**Status:** Relay supports foreground discovery, persistent pairing and
+explicitly authorized desktop sessions. Windows can view a Windows or Linux
+host over a reachable IP address with optional input, text/image clipboard
+and single-file exchange. Linux can create a private virtual terminal display
+without a monitor.
 See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 
-## Capabilities
+## Product capabilities
 
 - Automatic network device discovery (mDNS) and secure pairing
 - Low-latency, hardware-accelerated remote desktop streaming
@@ -29,9 +30,9 @@ See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 - Remote terminal access
 - Linux Docker and systemd service management
 
-The remote desktop session flow and headless Linux host are available today.
-Discovery, persistent pairing, full file browsing, audio, monitoring and power
-management remain planned. See [TASKS.md](TASKS.md) for the backlog.
+Discovery, persistent pairing, foreground desktop sessions and the headless
+Linux host are available today. Full file browsing, audio, monitoring and
+power management remain planned. See [TASKS.md](TASKS.md) for the backlog.
 
 ## Technology stack
 
@@ -64,20 +65,26 @@ Ubuntu, install the packages with `sudo apt install xvfb xauth xterm ffmpeg`.
 Build the agent with `cargo build --locked -p relay-agent --features desktop`.
 Use a current stable Rust toolchain.
 
-Open Remote Desktop on Windows and copy the displayed fingerprint. On Linux
-run the following from the repository root.
+On Linux run the following from the repository root.
 
 ```bash
 ./target/debug/relay-agent --bind 0.0.0.0:51821 headless --control --clipboard --files
 ```
 
-Paste the Windows fingerprint when prompted. Copy the Linux fingerprint
-printed by the agent into Remote Desktop on Windows. Select the destination
-monitor and enter the server's reachable IP and port, such as
-`192.168.1.191:51821`. Enable the same permissions on Windows and connect
-within two minutes. Omit any of the three permission flags to disable that
-capability. UDP access to the chosen port must be permitted by your network
-and host firewall.
+In Relay on Windows, open **Devices**. Select the discovered server or add
+its reachable IP and pairing port, such as `192.168.1.191:51820`, then
+choose **Pair**. In a second SSH terminal on Linux, run
+`./target/debug/relay-agent pair list`. Compare the displayed code with
+Windows and run `./target/debug/relay-agent pair approve <REQUEST_ID>`
+only if they match. Confirm the matching code on Windows too. Once paired,
+`./target/debug/relay-agent trust list` shows the controller fingerprint.
+Enter that fingerprint at the original SSH prompt.
+
+On Windows, open the paired computer's desktop, select a local monitor and
+enable the permissions you want. The default streaming address is the pairing
+port plus one, such as `192.168.1.191:51821`. Edit it for your LAN or VPN
+if needed. Omit Linux permission flags to disable those capabilities. Both
+UDP ports must be reachable through the network and host firewall.
 
 The virtual display is 1280 × 720 and exists for the session. Ctrl+C ends
 sharing. Keyboard control grants access to the Linux account running the
@@ -121,9 +128,14 @@ cargo test
 
 ## Combined desktop app
 
-Run the app from this folder. In Remote Desktop, choose whether to share a
-display or view another computer. Exchange the full fingerprints over a
-trusted channel and enable only the permissions both endpoints should grant.
+Run the app from this folder. On the host, start the pairing service in Devices. On the
+controller, pair with the host and compare the six-digit code on both
+computers. The host can approve or deny the request in Devices. Paired trust
+survives restarts and can be revoked on either computer.
+
+In Remote Desktop, choose whether to share a display or view another
+computer. Select the paired peer and enable only the permissions both
+endpoints should grant. Start the host session before connecting the viewer.
 The viewer fills the selected physical monitor. On Windows, input is routed
 while the pointer is on that monitor. Ctrl+Alt+Shift+F12 ends input routing.
 Linux can host X11 displays, including the private headless display. Linux
@@ -135,10 +147,11 @@ Native FFmpeg is optional for the standalone renderer demo. See
 
 ## Workspace scope
 
-The root Cargo workspace contains the desktop, native engines and a separate
-foreground agent. The root Cargo.lock covers all workspace members. The
-discovery and persistent-pairing prototype remains separate from the
-fingerprint-based desktop session flow.
+The root Cargo workspace contains the desktop, native engines and a foreground
+agent. The root Cargo.lock covers all workspace members. Discovery and
+pairing use UDP 51820 by default, and desktop sessions use UDP 51821. A custom
+pairing address can be added in Devices. The Linux share command uses the
+preceding port for pairing.
 
 ## Project structure
 

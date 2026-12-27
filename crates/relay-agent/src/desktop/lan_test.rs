@@ -6,14 +6,73 @@ use relay_clipboard::{Activation, Representation, Snapshot, Update};
 use relay_input::{InputEvent, InputKind, KeyCode, NormalizedPoint, State};
 use tokio::time::{sleep, timeout};
 
+async fn paired_identity() -> Result<DeviceIdentity> {
+    use relay_controller::{ControllerConfig, ControllerRuntime, DeviceCommand};
+
+    let directory = PathBuf::from(std::env::var("RELAY_TEST_CONTROLLER_DIR")?);
+    let address = std::env::var("RELAY_TEST_PAIRING_ADDR")?.parse()?;
+    let runtime = ControllerRuntime::start(ControllerConfig {
+        data_dir: directory.clone(),
+        ..Default::default()
+    })
+    .await?;
+    let host = runtime.add_endpoint(address).await?;
+    let code = timeout(20 * SECOND, async {
+        loop {
+            if runtime.send(&host, DeviceCommand::Pair) {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        loop {
+            if let Some(code) = runtime
+                .devices()
+                .into_iter()
+                .find(|device| device.device_id == host)
+                .and_then(|device| device.pairing_code)
+            {
+                break code;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await?;
+    println!("Controller pairing code {code}");
+    let mut confirmation = String::new();
+    std::io::stdin().read_line(&mut confirmation)?;
+    if confirmation.trim() != "match" || !runtime.send(&host, DeviceCommand::ConfirmPairing) {
+        return Err("Pairing was not confirmed".into());
+    }
+    timeout(30 * SECOND, async {
+        loop {
+            if runtime.trust_store().contains(&host) {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await?;
+    runtime.shutdown().await;
+    Ok(DeviceIdentity::load(&directory)?)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a dedicated Xvfb session and trusted channel for fingerprint exchange"]
 async fn isolated_host() -> Result<()> {
     let addr = std::env::var("RELAY_TEST_XVFB_HOST")?.parse()?;
-    let id = DeviceIdentity::generate()?;
+    let paired = std::env::var_os("RELAY_TEST_PAIRED").is_some();
+    let id = if paired {
+        paired_identity().await?
+    } else {
+        DeviceIdentity::generate()?
+    };
     println!("Test controller {}", id.device_id());
     let mut key = String::new();
-    std::io::stdin().read_line(&mut key)?;
+    if paired {
+        key = std::env::var("RELAY_TEST_HOST_ID")?;
+    } else {
+        std::io::stdin().read_line(&mut key)?;
+    }
     let peer = key.trim();
     if peer.len() != 64 {
         return Err("Missing trusted host key".into());

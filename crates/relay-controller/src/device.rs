@@ -51,6 +51,7 @@ pub struct DeviceContext {
     pub events: broadcast::Sender<DeviceEvent>,
     /// The shared device snapshot map the UI reads.
     pub views: Arc<Mutex<HashMap<String, DeviceView>>>,
+    pub(crate) manual: Arc<Mutex<HashMap<String, DiscoveredDevice>>>,
     /// Runtime configuration (heartbeats, backoff bounds).
     pub config: ControllerConfig,
     /// When the controller runtime started (for uptime figures).
@@ -79,6 +80,11 @@ impl DeviceContext {
     /// The endpoint currently advertised for `device_id`, if known.
     #[must_use]
     pub fn endpoint(&self, device_id: &str) -> Option<String> {
+        if let Ok(manual) = self.manual.lock()
+            && let Some(device) = manual.get(device_id)
+        {
+            return Some(device.endpoint.clone());
+        }
         self.views
             .lock()
             .ok()
@@ -334,10 +340,8 @@ async fn run_waiting(
                     }
                 }
                 Some(DeviceCommand::Forget) => {
-                    if context.trust.remove(&view.device_id).unwrap_or(false) {
-                        view.trusted = false;
-                        context.report(view, DeviceEvent::Updated { device: view.clone() });
-                    }
+                    view.trusted = false;
+                    context.report(view, DeviceEvent::Updated { device: view.clone() });
                 }
                 Some(_) => {}
             }
@@ -375,7 +379,7 @@ async fn run_pairing(
         },
     );
 
-    let client = match ClientTransport::new(local_bind()) {
+    let client = match ClientTransport::new(local_bind(addr)) {
         Ok(client) => client,
         Err(error) => return PairingOutcome::Failed(format!("client bind: {error}")),
     };
@@ -391,6 +395,13 @@ async fn run_pairing(
         }
         Err(_) => return PairingOutcome::Failed("connect timed out".to_owned()),
     };
+
+    if connection.peer_device_id() != view.device_id {
+        connection.close("advertised identity mismatch");
+        return PairingOutcome::Failed(
+            "The address does not match the advertised device identity".into(),
+        );
+    }
 
     // 2. Handshake; the transport cross-checks claims against the certificate.
     let agent = match connection.handshake(context.peer_info()).await {
@@ -429,7 +440,7 @@ async fn run_pairing(
     );
 
     // 4. Wait for the agent's offer carrying its nonce.
-    let agent_nonce = {
+    let _agent_nonce = {
         let timeout = tokio::time::sleep(PAIRING_OFFER_TIMEOUT);
         tokio::pin!(timeout);
         let mut shutdown = context.shutdown.clone();
@@ -461,13 +472,14 @@ async fn run_pairing(
     };
 
     // 5. Derive the short authentication string both sides must display.
-    let controller_fingerprint: String = context.identity.device_id().chars().take(12).collect();
-    let agent_fingerprint: String = agent.device_id.chars().take(12).collect();
+    let binding = match connection.channel_binding() {
+        Ok(binding) => binding,
+        Err(error) => return PairingOutcome::Failed(error.to_string()),
+    };
     let sas = relay_pairing::derive_sas(
-        &controller_fingerprint,
-        &agent_fingerprint,
-        &controller_nonce,
-        &agent_nonce,
+        context.identity.device_id(),
+        &agent.device_id,
+        &binding,
         PROTOCOL_VERSION,
     );
     view.pairing_code = Some(sas.clone());
@@ -477,11 +489,7 @@ async fn run_pairing(
             device: view.clone(),
         },
     );
-    tracing::info!(
-        device_id = %agent.device_id,
-        code = %sas,
-        "pairing: confirm the code matches the agent"
-    );
+    tracing::info!(device_id = %agent.device_id, "pairing awaits local confirmation");
 
     // 6. Wait for the user to confirm the SAS matches on both sides.
     tracing::debug!("pairing: waiting for user confirmation");
@@ -570,6 +578,11 @@ async fn run_pairing(
             os: agent.os.clone(),
             tls_cert_pem: cert_pem_from_der(connection.peer_cert_der()),
             endpoint_hint: Some(addr.to_string()),
+            manual_endpoint: context
+                .manual
+                .lock()
+                .map(|devices| devices.contains_key(&view.device_id))
+                .unwrap_or(false),
             paired_at_ms: current_time_ms(),
             protocol_version: PROTOCOL_VERSION,
         };
@@ -594,7 +607,7 @@ async fn run_paired(
     commands: &mut mpsc::Receiver<DeviceCommand>,
 ) -> PairedOutcome {
     let mut attempt: u32 = 0;
-    loop {
+    'connect: loop {
         context.refresh_claims(view);
         let Some(trusted) = context.trust.get(&view.device_id) else {
             return PairedOutcome::Forget;
@@ -648,7 +661,7 @@ async fn run_paired(
             },
         );
 
-        let client = match ClientTransport::new(local_bind()) {
+        let client = match ClientTransport::new(local_bind(addr)) {
             Ok(client) => client,
             Err(error) => {
                 view.state = ConnectionState::Failed;
@@ -672,14 +685,44 @@ async fn run_paired(
                 },
             ),
         );
+        tokio::pin!(connect);
+        let mut endpoint_check = tokio::time::interval(Duration::from_millis(250));
+        let mut shutdown = context.shutdown.clone();
+        let connected = loop {
+            tokio::select! {
+                result = &mut connect => break result,
+                _ = endpoint_check.tick() => {
+                    if context.endpoint(&view.device_id).as_deref() != Some(endpoint.as_str()) {
+                        continue 'connect;
+                    }
+                    if !context.trust.contains(&view.device_id) {
+                        return PairedOutcome::Forget;
+                    }
+                }
+                _ = shutdown.changed() => return PairedOutcome::Shutdown,
+                command = commands.recv() => match command {
+                    None => return PairedOutcome::Shutdown,
+                    Some(DeviceCommand::Disconnect) => return PairedOutcome::Disconnect,
+                    Some(DeviceCommand::Forget) => return PairedOutcome::Forget,
+                    Some(DeviceCommand::Pair) => return PairedOutcome::Repair,
+                    Some(DeviceCommand::Retry) => continue 'connect,
+                    Some(_) => {}
+                }
+            }
+        };
 
-        let failed = match connect.await {
+        let failed = match connected {
             Ok(Ok(mut connection)) => {
                 // Complete the application handshake: the agent expects
                 // Hello first and cross-checks the claimed identity
                 // against the presented certificate.
-                match connection.handshake(context.peer_info()).await {
-                    Ok(agent_peer) => {
+                match tokio::time::timeout(
+                    Duration::from_secs(10),
+                    connection.handshake(context.peer_info()),
+                )
+                .await
+                {
+                    Ok(Ok(agent_peer)) => {
                         view.name = agent_peer.name.clone();
                         view.os = agent_peer.os.clone();
                         view.arch = agent_peer.arch.clone();
@@ -701,10 +744,11 @@ async fn run_paired(
                             ServeOutcome::Shutdown => return PairedOutcome::Shutdown,
                         }
                     }
-                    Err(error) if error.is_identity_change() => {
+                    Ok(Err(error)) if error.is_identity_change() => {
                         return PairedOutcome::IdentityChanged;
                     }
-                    Err(error) => Some(format!("handshake failed: {error}")),
+                    Ok(Err(error)) => Some(format!("handshake failed: {error}")),
+                    Err(_) => Some("handshake timed out".to_owned()),
                 }
             }
             Ok(Err(error)) if error.is_identity_change() => {
@@ -780,6 +824,10 @@ async fn serve_connected(
                 return ServeOutcome::Shutdown;
             }
             _ = heartbeat.tick() => {
+                if !context.trust.contains(&view.device_id) {
+                    connection.close("trust revoked");
+                    return ServeOutcome::Forget;
+                }
                 match send_and_await_ack(connection, context, commands).await {
                     HeartbeatWait::Acked => {}
                     HeartbeatWait::Lost => return ServeOutcome::Lost,
@@ -791,7 +839,9 @@ async fn serve_connected(
             }
             result = connection.recv() => match result {
                 Ok(Message::HeartbeatAck { .. }) => {}
-                Ok(Message::Goodbye { .. }) => return ServeOutcome::Disconnect,
+                // A remote shutdown is a lost connection. Keep the paired
+                // device reconnecting when the agent returns.
+                Ok(Message::Goodbye { .. }) => return ServeOutcome::Lost,
                 Ok(Message::Error { code, message }) if code == "identity_changed" => {
                     view.detail = Some(message.clone());
                     context.report(view, DeviceEvent::Updated { device: view.clone() });
@@ -820,7 +870,6 @@ async fn serve_connected(
                     return ServeOutcome::Disconnect;
                 }
                 Some(DeviceCommand::Forget) => {
-                    let _ = context.trust.remove(connection.peer_device_id());
                     let _ = connection
                         .send(&Message::Goodbye {
                             reason: "trust revoked".to_owned(),
@@ -885,7 +934,7 @@ async fn send_and_await_ack(
             _ = timeout.as_mut() => return HeartbeatWait::Lost,
             result = connection.recv() => match result {
                 Ok(Message::HeartbeatAck { .. }) => return HeartbeatWait::Acked,
-                Ok(Message::Goodbye { .. }) => return HeartbeatWait::Disconnect,
+                Ok(Message::Goodbye { .. }) => return HeartbeatWait::Lost,
                 Ok(_) => {}
                 Err(_) => return HeartbeatWait::Lost,
             },
@@ -893,7 +942,6 @@ async fn send_and_await_ack(
                 None => return HeartbeatWait::Shutdown,
                 Some(DeviceCommand::Disconnect) => return HeartbeatWait::Disconnect,
                 Some(DeviceCommand::Forget) => {
-                    let _ = context.trust.remove(connection.peer_device_id());
                     return HeartbeatWait::Forget;
                 }
                 Some(DeviceCommand::Pair) => return HeartbeatWait::Repair,
@@ -904,8 +952,14 @@ async fn send_and_await_ack(
 }
 
 /// A local bind address for controller client endpoints.
-fn local_bind() -> SocketAddr {
-    SocketAddr::from(([0, 0, 0, 0], 0))
+fn local_bind(remote: SocketAddr) -> SocketAddr {
+    if remote.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    }
+    .parse()
+    .expect("literal address")
 }
 
 /// Generates a unique pairing request identifier.

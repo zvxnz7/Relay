@@ -103,6 +103,31 @@ async fn pinned_connection_succeeds_and_exchanges_messages() {
     assert_eq!(session.peer_device_id(), controller.device_id());
     assert_eq!(agent_info.device_id, agent.device_id());
     assert_eq!(controller_info.device_id, controller.device_id());
+    assert_eq!(
+        connection.channel_binding().expect("controller binding"),
+        session.channel_binding().expect("agent binding")
+    );
+
+    // A second TLS connection between the same identities has a new binding.
+    let (second_client, second_agent) = paired(
+        &client,
+        &server,
+        &controller,
+        &agent,
+        addr,
+        ConnectMode::Pinned {
+            cert_der: agent.cert_der(),
+        },
+    )
+    .await;
+    let (second_connection, _) = second_client.expect("second controller");
+    let (second_session, _) = second_agent.expect("second agent");
+    assert_ne!(
+        connection.channel_binding().expect("first binding"),
+        second_connection.channel_binding().expect("second binding")
+    );
+    second_connection.close("test done");
+    second_session.close("test done");
 
     // A heartbeat round trip over the control stream.
     connection

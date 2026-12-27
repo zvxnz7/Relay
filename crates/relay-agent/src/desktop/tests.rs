@@ -7,6 +7,57 @@ use relay_media::{
 use tokio::time::timeout;
 
 #[test]
+fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut desktop = Desktop::paired(directory.path().to_owned())?;
+    let fingerprint = desktop.status()?.fingerprint;
+    let mut reopened = Desktop::paired(directory.path().to_owned())?;
+    assert_eq!(fingerprint, reopened.status()?.fingerprint);
+    let result = desktop.start(Request {
+        host: false,
+        address: "127.0.0.1:51821".parse()?,
+        peer: "b".repeat(64),
+        display: "missing".into(),
+        control: false,
+        clipboard: false,
+        files: false,
+    });
+    assert!(result.unwrap_err().to_string().contains("Pair this device"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn revocation_ends_a_persistent_session_watch() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let store = TrustStore::open(TrustStore::in_directory(directory.path()))?;
+    let peer = "b".repeat(64);
+    store.add(relay_pairing::TrustedDevice {
+        device_id: peer.clone(),
+        name: "Controller".into(),
+        os: "windows".into(),
+        tls_cert_pem: String::new(),
+        endpoint_hint: None,
+        manual_endpoint: false,
+        paired_at_ms: 0,
+        protocol_version: relay_protocol::PROTOCOL_VERSION,
+    })?;
+    let revoke = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        store.remove(&peer)
+    };
+    let (result, removed) = timeout(5 * SECOND, async {
+        tokio::join!(
+            watch_trust(Some(directory.path().to_owned()), &peer),
+            revoke
+        )
+    })
+    .await?;
+    assert!(removed?);
+    assert!(result.unwrap_err().to_string().contains("revoked"));
+    Ok(())
+}
+
+#[test]
 fn stopping_a_finished_session_is_safe() -> Result<()> {
     let mut desktop = Desktop::new()?;
     let (tx, rx) = oneshot::channel();

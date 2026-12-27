@@ -44,20 +44,7 @@ enum Command {
     Run,
     /// Share a selected monitor with a single explicitly authorized peer.
     #[cfg(feature = "desktop")]
-    Share {
-        /// One-based display number (omit to list displays).
-        #[arg(long)]
-        monitor: Option<usize>,
-        /// Allow keyboard and mouse control until release.
-        #[arg(long)]
-        control: bool,
-        /// Allow bidirectional clipboard synchronization.
-        #[arg(long)]
-        clipboard: bool,
-        /// Allow inbox file exchange.
-        #[arg(long)]
-        files: bool,
-    },
+    Share(ShareOptions),
     /// Start a temporary private X11 desktop with a terminal (Linux).
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     Headless(headless::Options),
@@ -71,6 +58,29 @@ enum Command {
         #[command(subcommand)]
         command: TrustCommand,
     },
+}
+
+#[cfg(feature = "desktop")]
+#[derive(clap::Args)]
+struct ShareOptions {
+    /// One-based display number (omit to list displays).
+    #[arg(long)]
+    monitor: Option<usize>,
+    /// Use a one-use fingerprint session instead of a saved pairing.
+    #[arg(long)]
+    one_use: bool,
+    /// Full fingerprint of a previously paired controller.
+    #[arg(long)]
+    peer: Option<String>,
+    /// Allow keyboard and mouse control until release.
+    #[arg(long)]
+    control: bool,
+    /// Allow bidirectional clipboard synchronization.
+    #[arg(long)]
+    clipboard: bool,
+    /// Allow inbox file exchange.
+    #[arg(long)]
+    files: bool,
 }
 
 #[derive(Subcommand)]
@@ -104,7 +114,12 @@ fn main() {
     let mut cli = Cli::parse();
     #[cfg(all(feature = "desktop", target_os = "linux"))]
     if let Some(Command::Headless(options)) = &cli.command {
-        if let Err(e) = headless::launch(cli.bind, options) {
+        if let Err(e) = headless::launch(
+            cli.bind,
+            cli.data_dir.as_deref(),
+            cli.name.as_deref(),
+            options,
+        ) {
             eprintln!("Headless startup failed: {e}");
             std::process::exit(1);
         }
@@ -129,18 +144,15 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         #[cfg(all(feature = "desktop", target_os = "linux"))]
         Some(Command::Headless(_)) => unreachable!("handled before starting Tokio"),
         #[cfg(feature = "desktop")]
-        Some(Command::Share {
-            monitor,
-            control,
-            clipboard,
-            files,
-        }) => match share(cli.bind, monitor, control, clipboard, files).await {
-            Ok(()) => 0,
-            Err(e) => {
-                eprintln!("Desktop session failed: {e}");
-                1
+        Some(Command::Share(options)) => {
+            match share(cli.bind, &data_dir, cli.name, options).await {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("Desktop session failed: {e}");
+                    1
+                }
             }
-        },
+        }
         None | Some(Command::Run) => {
             let config = AgentConfig {
                 data_dir,
@@ -192,7 +204,10 @@ fn pair_command(command: PairCommand, data_dir: &std::path::Path) -> i32 {
 
     match command {
         PairCommand::List => {
-            registry.sweep_expired(current_time_ms());
+            if let Err(error) = registry.sweep_expired(current_time_ms()) {
+                eprintln!("cannot sweep pairing requests: {error}");
+                return 1;
+            }
             let requests = registry.list();
             if requests.is_empty() {
                 println!("No pending pairing requests.");
@@ -352,11 +367,18 @@ fn unix_to_string(milliseconds: u64) -> String {
 #[cfg(feature = "desktop")]
 async fn share(
     bind: Option<SocketAddr>,
-    monitor: Option<usize>,
-    control: bool,
-    clipboard: bool,
-    files: bool,
+    data_dir: &std::path::Path,
+    name: Option<String>,
+    options: ShareOptions,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let ShareOptions {
+        monitor,
+        one_use,
+        peer,
+        control,
+        clipboard,
+        files,
+    } = options;
     use relay_agent::desktop::{Desktop, Request};
     #[cfg(target_os = "linux")]
     let mut terminal = headless::Terminal::start_if_requested()?;
@@ -374,18 +396,63 @@ async fn share(
     let display = displays
         .get(index.checked_sub(1).ok_or("Invalid monitor")?)
         .ok_or("Invalid monitor")?;
-    let mut desktop = Desktop::new()?;
-    println!("One-use fingerprint {}", desktop.status()?.fingerprint);
+    let address = bind.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 51821)));
+    let pairing = if one_use {
+        None
+    } else {
+        let port = address
+            .port()
+            .checked_sub(1)
+            .filter(|p| *p > 0)
+            .ok_or("Desktop port must be at least 2")?;
+        let runtime = AgentRuntime::start(AgentConfig {
+            data_dir: data_dir.to_owned(),
+            bind_addr: SocketAddr::new(address.ip(), port),
+            display_name: name,
+            pairing: PairingRegistryConfig::default(),
+        })
+        .await?;
+        println!(
+            "Pairing service {} · fingerprint {}",
+            runtime.local_addr(),
+            runtime.device_id()
+        );
+        if let Some(error) = runtime.discovery_error() {
+            eprintln!("mDNS unavailable: {error}. Pair by IP.");
+        }
+        Some(runtime)
+    };
+    let mut desktop = if one_use {
+        Desktop::new()?
+    } else {
+        Desktop::paired(data_dir.to_owned())?
+    };
+    if one_use {
+        println!("One-use fingerprint {}", desktop.status()?.fingerprint);
+    }
     println!(
         "Share {} · control {control} · clipboard {clipboard} · files {files}.",
         display.name
     );
-    println!("Enter the trusted controller fingerprint to authorize. Ctrl+C ends sharing.");
-    let mut peer = String::new();
-    std::io::stdin().read_line(&mut peer)?;
+    let peer = match peer {
+        Some(peer) => peer,
+        None => {
+            println!(
+                "{} Ctrl+C ends sharing.",
+                if one_use {
+                    "Enter the trusted controller fingerprint to authorize."
+                } else {
+                    "Pair from Relay, approve with `relay-agent pair approve <id>` in another terminal, then enter the paired controller fingerprint."
+                }
+            );
+            let mut peer = String::new();
+            std::io::stdin().read_line(&mut peer)?;
+            peer
+        }
+    };
     desktop.start(Request {
         host: true,
-        address: bind.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 51821))),
+        address,
         peer: peer.trim().to_owned(),
         display: display.id.0.clone(),
         control,
@@ -407,7 +474,12 @@ async fn share(
             last = status.detail.clone();
         }
         match status.phase.as_str() {
-            "idle" => return Ok(()),
+            "idle" => {
+                if let Some(runtime) = pairing {
+                    runtime.shutdown().await;
+                }
+                return Ok(());
+            }
             "error" => return Err(status.detail.into()),
             _ => {}
         }

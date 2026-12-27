@@ -42,6 +42,7 @@ fn init_tracing() {
 
 fn controller_config(directory: PathBuf) -> ControllerConfig {
     ControllerConfig {
+        discovery_enabled: false,
         data_dir: directory,
         heartbeat_interval: Duration::from_millis(500),
         heartbeat_timeout: Duration::from_secs(3),
@@ -127,11 +128,18 @@ async fn pair_agent(
 
     // Start pairing; the SAS must surface on the controller side.
     assert!(runtime.send(device_id, DeviceCommand::Pair));
-    let pairing = wait_for(Duration::from_secs(20), "pairing code", || {
-        find_device(runtime, device_id)
-            .filter(|view| view.state == ConnectionState::Pairing && view.pairing_code.is_some())
+    let pairing = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(view) = find_device(runtime, device_id).filter(|view| {
+                view.state == ConnectionState::Pairing && view.pairing_code.is_some()
+            }) {
+                break view;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     })
-    .await;
+    .await
+    .unwrap_or_else(|_| panic!("pairing timed out: {:?}", runtime.devices()));
     let controller_sas = pairing.pairing_code.clone().expect("pairing code");
 
     // The agent-side registry holds the same request and SAS; approving it
@@ -255,11 +263,18 @@ async fn pairs_survives_agent_restart_and_reconnects_pinned() {
     let endpoint2 = dial_address(&agent2);
     inject_device(&runtime, &agent_device_id, "Loopback Agent", endpoint2);
 
-    let reconnected = wait_for(Duration::from_secs(30), "pinned reconnect", || {
-        find_device(&runtime, &agent_device_id)
-            .filter(|view| view.state == ConnectionState::Connected)
+    let reconnected = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Some(view) = find_device(&runtime, &agent_device_id)
+                .filter(|view| view.state == ConnectionState::Connected)
+            {
+                break view;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     })
-    .await;
+    .await
+    .unwrap_or_else(|_| panic!("pinned reconnect timed out: {:?}", runtime.devices()));
     assert!(reconnected.trusted);
 
     // Forgetting the device revokes trust on the controller side.
@@ -403,4 +418,95 @@ async fn pairing_can_be_cancelled() {
 
     let _ = fs::remove_dir_all(&controller_dir);
     let _ = fs::remove_dir_all(&agent_dir);
+}
+
+#[tokio::test]
+async fn manual_address_pairing_survives_controller_restart_and_forget() {
+    init_tracing();
+    let controller_dir = temp_directory("manual-controller");
+    let agent_dir = temp_directory("manual-agent");
+    let agent = relay_agent::AgentRuntime::start(relay_agent::AgentConfig {
+        data_dir: agent_dir.clone(),
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        display_name: Some("Manual Agent".into()),
+        pairing: PairingRegistryConfig::default(),
+    })
+    .await
+    .unwrap();
+    let agent_id = agent.device_id().to_owned();
+    let endpoint: std::net::SocketAddr = dial_address(&agent).parse().unwrap();
+    let runtime = ControllerRuntime::start(controller_config(controller_dir.clone()))
+        .await
+        .unwrap();
+    let controller_id = runtime.device_id().to_owned();
+    assert_eq!(runtime.add_endpoint(endpoint).await.unwrap(), agent_id);
+    pair_agent(&runtime, &agent_dir, &agent_id).await;
+    runtime.shutdown().await;
+
+    let restarted = ControllerRuntime::start(controller_config(controller_dir.clone()))
+        .await
+        .unwrap();
+    assert_eq!(restarted.device_id(), controller_id);
+    wait_for(Duration::from_secs(20), "saved endpoint reconnect", || {
+        find_device(&restarted, &agent_id)
+            .filter(|view| view.trusted && view.state == ConnectionState::Connected)
+    })
+    .await;
+    assert!(restarted.forget(&agent_id).unwrap());
+    wait_for(Duration::from_secs(10), "trust revoked", || {
+        let view = find_device(&restarted, &agent_id);
+        if view.is_none_or(|view| !view.trusted && view.state == ConnectionState::Discovered) {
+            Some(())
+        } else {
+            None
+        }
+    })
+    .await;
+    restarted.shutdown().await;
+    assert!(
+        !TrustStore::open(TrustStore::in_directory(&controller_dir))
+            .unwrap()
+            .contains(&agent_id)
+    );
+    agent.shutdown().await;
+    let _ = fs::remove_dir_all(controller_dir);
+    let _ = fs::remove_dir_all(agent_dir);
+}
+
+#[tokio::test]
+async fn advertised_identity_must_match_tls_before_pairing() {
+    let controller_dir = temp_directory("spoof-controller");
+    let agent_dir = temp_directory("spoof-agent");
+    let agent = relay_agent::AgentRuntime::start(relay_agent::AgentConfig {
+        data_dir: agent_dir.clone(),
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let runtime = ControllerRuntime::start(controller_config(controller_dir.clone()))
+        .await
+        .unwrap();
+    let spoofed = "a".repeat(64);
+    inject_device(&runtime, &spoofed, "Spoofed", dial_address(&agent));
+    wait_for(Duration::from_secs(10), "spoofed discovery", || {
+        find_device(&runtime, &spoofed)
+    })
+    .await;
+    assert!(runtime.send(&spoofed, DeviceCommand::Pair));
+    let failed = wait_for(Duration::from_secs(15), "identity mismatch", || {
+        find_device(&runtime, &spoofed).filter(|view| {
+            view.detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("does not match"))
+        })
+    })
+    .await;
+    assert!(failed.detail.unwrap().contains("does not match"));
+    assert!(agent.pairing_registry().list().is_empty());
+    assert!(!runtime.trust_store().contains(&spoofed));
+    runtime.shutdown().await;
+    agent.shutdown().await;
+    let _ = fs::remove_dir_all(controller_dir);
+    let _ = fs::remove_dir_all(agent_dir);
 }

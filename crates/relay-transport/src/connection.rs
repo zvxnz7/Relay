@@ -136,6 +136,14 @@ pub struct RelayConnection {
 }
 
 impl RelayConnection {
+    /// The RFC 9266 TLS exporter channel binding for this connection.
+    ///
+    /// # Errors
+    /// Returns an error when the TLS exporter is unavailable.
+    pub fn channel_binding(&self) -> TransportResult<[u8; 32]> {
+        channel_binding(&self.connection)
+    }
+
     /// The peer's device identifier, derived from its TLS certificate.
     #[must_use]
     pub fn peer_device_id(&self) -> &str {
@@ -286,11 +294,19 @@ impl AgentServer {
     /// [`TransportError::NoPeerCertificate`] or [`TransportError::Identity`]
     /// when the controller certificate is missing or unparsable.
     pub async fn accept(&self) -> TransportResult<AgentSession> {
-        let incoming = self
-            .endpoint
+        Self::accept_session(self.incoming().await?).await
+    }
+
+    /// Wait for a new connection without blocking acceptance on its handshake.
+    pub async fn incoming(&self) -> TransportResult<quinn::Incoming> {
+        self.endpoint
             .accept()
             .await
-            .ok_or(TransportError::EndpointClosed)?;
+            .ok_or(TransportError::EndpointClosed)
+    }
+
+    /// Complete TLS and open the control stream for an incoming connection.
+    pub async fn accept_session(incoming: quinn::Incoming) -> TransportResult<AgentSession> {
         let connection = incoming.await?;
 
         let peer_cert_der = peer_cert_der(&connection)?;
@@ -329,6 +345,14 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
+    /// The RFC 9266 TLS exporter channel binding for this connection.
+    ///
+    /// # Errors
+    /// Returns an error when the TLS exporter is unavailable.
+    pub fn channel_binding(&self) -> TransportResult<[u8; 32]> {
+        channel_binding(&self.connection)
+    }
+
     /// The controller's device identifier, derived from its TLS certificate.
     #[must_use]
     pub fn peer_device_id(&self) -> &str {
@@ -472,6 +496,14 @@ fn map_read_error(error: quinn::ReadExactError) -> TransportError {
 
 /// Extracts the peer's end-entity certificate DER from a completed
 /// connection.
+fn channel_binding(connection: &Connection) -> TransportResult<[u8; 32]> {
+    let mut binding = [0u8; 32];
+    connection
+        .export_keying_material(&mut binding, b"EXPORTER-Channel-Binding", b"")
+        .map_err(|_| TransportError::ChannelBinding)?;
+    Ok(binding)
+}
+
 fn peer_cert_der(connection: &Connection) -> TransportResult<Vec<u8>> {
     let identity = connection
         .peer_identity()

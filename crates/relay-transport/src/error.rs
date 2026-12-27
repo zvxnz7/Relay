@@ -43,6 +43,10 @@ pub enum TransportError {
     #[error("tls configuration error: {0}")]
     TlsConfig(String),
 
+    /// The established TLS session could not provide channel binding.
+    #[error("TLS channel binding unavailable")]
+    ChannelBinding,
+
     /// A protocol-level error occurred while exchanging messages.
     #[error("protocol error: {0}")]
     Protocol(#[from] ProtocolError),

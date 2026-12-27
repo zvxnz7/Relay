@@ -12,8 +12,13 @@
 
 use std::sync::Arc;
 
+use relay_agent::{AgentConfig, AgentRuntime};
 use relay_controller::{ControllerConfig, ControllerRuntime, DeviceCommand, DeviceView};
+use relay_identity::{DataRole, DeviceIdentity, default_data_dir};
+use relay_pairing::{PairingStatus, TrustStore};
+use serde::Serialize;
 use tauri::{Emitter, Manager};
+use tokio::sync::Mutex;
 
 use crate::error::{AppError, Result};
 
@@ -28,6 +33,7 @@ pub const DEVICE_RESYNC_EVENT: &str = "device-resync";
 pub struct DevicesState {
     runtime: Option<Arc<ControllerRuntime>>,
     startup_error: Option<String>,
+    host: Mutex<Option<AgentRuntime>>,
 }
 
 impl DevicesState {
@@ -58,6 +64,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                 DevicesState {
                     runtime: Some(runtime),
                     startup_error: None,
+                    host: Mutex::new(None),
                 }
             }
             Err(error) => {
@@ -65,6 +72,7 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
                 DevicesState {
                     runtime: None,
                     startup_error: Some(error.to_string()),
+                    host: Mutex::new(None),
                 }
             }
         };
@@ -147,7 +155,197 @@ pub fn device_disconnect(state: tauri::State<'_, DevicesState>, device_id: Strin
 /// Revokes trust and returns the device to the unpaired state.
 #[tauri::command]
 pub fn device_forget(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
-    send(&state, &device_id, DeviceCommand::Forget)
+    state
+        .runtime()?
+        .forget(&device_id)
+        .map_err(controller_error)?;
+    Ok(())
+}
+
+fn controller_error(error: impl std::fmt::Display) -> AppError {
+    AppError::Controller(error.to_string())
+}
+
+/// Resolve a reachable IP address without granting trust.
+#[tauri::command]
+pub async fn devices_add(state: tauri::State<'_, DevicesState>, address: String) -> Result<String> {
+    let address = address
+        .trim()
+        .parse::<std::net::SocketAddr>()
+        .map_err(controller_error)?;
+    if address.port() == 0 || address.ip().is_unspecified() {
+        return Err(controller_error("Enter a reachable IP address and port"));
+    }
+    let runtime = Arc::clone(state.runtime()?);
+    runtime
+        .add_endpoint(address)
+        .await
+        .map_err(controller_error)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostStatus {
+    active: bool,
+    fingerprint: String,
+    address: Option<String>,
+    discovery_error: Option<String>,
+    controller_id: Option<String>,
+    controller_discovery_error: Option<String>,
+    pending: Vec<PendingView>,
+    trusted: Vec<TrustedView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    request_id: String,
+    controller_id: String,
+    controller_name: String,
+    code: String,
+    expires_at_ms: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedView {
+    device_id: String,
+    name: String,
+    os: String,
+}
+
+/// Report actual host state and the local approval queue.
+#[tauri::command]
+pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostStatus> {
+    let host = state.host.lock().await;
+    let directory = default_data_dir(DataRole::Agent);
+    let identity = DeviceIdentity::load_or_create(&directory).map_err(controller_error)?;
+    let store = TrustStore::open(TrustStore::in_directory(&directory)).map_err(controller_error)?;
+    let (active, address, discovery_error, pending) = if let Some(host) = host.as_ref() {
+        host.pairing_registry().poll().map_err(controller_error)?;
+        let pending = host
+            .pairing_registry()
+            .list()
+            .into_iter()
+            .filter(|request| {
+                request.status == PairingStatus::AwaitingApproval
+                    && request.expires_at_ms >= relay_pairing::current_time_ms()
+            })
+            .map(|request| PendingView {
+                request_id: request.request_id,
+                controller_id: request.controller_device_id,
+                controller_name: request.controller_name,
+                code: request.short_auth_string,
+                expires_at_ms: request.expires_at_ms,
+            })
+            .collect();
+        (
+            true,
+            Some(host.local_addr().to_string()),
+            host.discovery_error().map(str::to_owned),
+            pending,
+        )
+    } else {
+        (false, None, None, Vec::new())
+    };
+    Ok(HostStatus {
+        active,
+        fingerprint: identity.device_id().into(),
+        address,
+        discovery_error,
+        controller_id: state
+            .runtime
+            .as_ref()
+            .map(|runtime| runtime.device_id().to_owned()),
+        controller_discovery_error: state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.discovery_error().map(str::to_owned)),
+        pending,
+        trusted: store
+            .list()
+            .into_iter()
+            .map(|device| TrustedView {
+                device_id: device.device_id,
+                name: device.name,
+                os: device.os,
+            })
+            .collect(),
+    })
+}
+
+/// Hosting is explicitly started by the local user and lasts until stopped.
+#[tauri::command]
+pub async fn host_start(
+    state: tauri::State<'_, DevicesState>,
+    address: Option<String>,
+) -> Result<()> {
+    let mut host = state.host.lock().await;
+    if host.is_some() {
+        return Err(controller_error("The host is already running"));
+    }
+    let mut config = AgentConfig::default();
+    if let Some(address) = address {
+        config.bind_addr = address.parse().map_err(controller_error)?;
+        if config.bind_addr.port() == 0 {
+            return Err(controller_error("The host port must be nonzero"));
+        }
+    }
+    *host = Some(
+        AgentRuntime::start(config)
+            .await
+            .map_err(controller_error)?,
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn host_stop(state: tauri::State<'_, DevicesState>) -> Result<()> {
+    let mut host = state.host.lock().await;
+    if let Some(runtime) = host.take() {
+        runtime.shutdown().await;
+    }
+    Ok(())
+}
+
+/// The user must compare the displayed code on both machines before approval.
+#[tauri::command]
+pub async fn host_pair_respond(
+    state: tauri::State<'_, DevicesState>,
+    request_id: String,
+    approve: bool,
+) -> Result<()> {
+    let host = state.host.lock().await;
+    let runtime = host
+        .as_ref()
+        .ok_or_else(|| controller_error("Start the host first"))?;
+    let status = if approve {
+        PairingStatus::Approved
+    } else {
+        PairingStatus::Denied
+    };
+    runtime
+        .pairing_registry()
+        .set_status(&request_id, status)
+        .map_err(controller_error)
+}
+
+/// Revoke an inbound controller's trust. Active desktop sessions observe this change.
+#[tauri::command]
+pub async fn host_revoke(state: tauri::State<'_, DevicesState>, device_id: String) -> Result<()> {
+    let host = state.host.lock().await;
+    if let Some(runtime) = host.as_ref() {
+        runtime
+            .trust_store()
+            .remove(&device_id)
+            .map_err(controller_error)?;
+    } else {
+        let directory = default_data_dir(DataRole::Agent);
+        let store =
+            TrustStore::open(TrustStore::in_directory(&directory)).map_err(controller_error)?;
+        store.remove(&device_id).map_err(controller_error)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -159,6 +357,7 @@ mod tests {
         let state = DevicesState {
             runtime: None,
             startup_error: Some("identity: boom".into()),
+            host: Mutex::new(None),
         };
 
         let error = send(&state, "abc123", DeviceCommand::Pair).expect_err("no runtime");
@@ -176,6 +375,7 @@ mod tests {
         let state = DevicesState {
             runtime: None,
             startup_error: None,
+            host: Mutex::new(None),
         };
 
         let Err(error) = state.runtime() else {

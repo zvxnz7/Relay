@@ -4,9 +4,8 @@ Milestones are sequential; each one leaves the application in a shippable,
 honest state. Estimates are deliberately coarse — they exist for ordering,
 not budgeting.
 
-Task 006 added direct foreground sessions ahead of the remaining discovery,
-persistent pairing and multi-session work. See TASKS.md and PROGRESS.md for
-the implemented scope and verification gaps.
+Tasks 006 and 008 added foreground sessions and persistent pairing.
+See TASKS.md and PROGRESS.md for the implemented scope and verification gaps.
 
 ---
 
@@ -19,35 +18,32 @@ quality tooling, first real backend command. See PROGRESS.md.
 
 **Goal:** Relay finds devices on the LAN and pairs with them securely.
 
-- mDNS discovery (validate `mdns-sd` on Windows 11 + Ubuntu)
-- Pairing protocol + confirmation UI (out-of-band)
-- QUIC/TLS encrypted control channel (validate `quinn`/rustls)
-- SQLite persistence for devices and pairings
-- Devices page becomes real: discovered list, pairing flow, status
+Task 008 integrated mDNS, direct IP entry, QUIC/TLS, code confirmation and
+persistent trust into the Devices page and foreground desktop sessions.
+The current trust store uses locked JSON files. SQLite remains a future
+storage decision.
 
-**Acceptance:** two machines (Windows + Ubuntu) discover each other, pair
-with confirmation, and exchange an authenticated heartbeat over TLS.
+**Validation:** automated loopback tests cover pairing and reconnects.
+Cross-machine mDNS and interactive Windows-to-Linux sessions still need
+validation on the target network.
 
-**Dependencies:** none. **Risk:** mDNS behaviour varies by OS/firewall —
-validate before committing to a crate.
+**Dependencies:** none. **Risk:** mDNS behavior varies by OS and firewall.
+
+---
 
 ## M2 — Remote desktop streaming
 
-**Goal:** see and control a paired Windows machine with low latency.
+**Goal:** see and control a paired machine with low latency.
 
-- Screen capture (Windows Graphics Capture) + hardware H.264 encode
-- Transport decision: QUIC datagrams vs WebRTC (`str0m`/`webrtc-rs`)
-- Decoder + renderer in the controller webview (WebCodecs or platform
-  video element — validate)
-- Remote keyboard/mouse injection (uInput/SendInput)
-- Remote audio streaming
-- Emergency local-input restore shortcut
+Foreground sessions use H.264, QUIC streams and a native viewer. The host
+probes available encoders. Windows input routing includes an emergency
+release shortcut.
 
-**Acceptance:** interactive session at ≥30 fps with sub-50 ms perceived
-latency on the target LAN; emergency shortcut works from any state.
+**Remaining validation:** measure latency and hardware encoding with physical
+Windows capture, and verify interactive input across displays. Remote audio
+and simultaneous sessions remain future work.
 
-**Dependencies:** M1. **Risk:** encoder/decoder capability matrix across
-GPUs; validate early with a spike.
+**Dependencies:** M1.
 
 ## M3 — Monitors & input flow
 

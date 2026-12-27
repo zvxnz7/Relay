@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { LockKeyhole, Monitor, ShieldCheck } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Monitor, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,17 @@ import {
   type MonitorOption,
 } from "@/hooks/use-session";
 import { cn } from "cn";
+import { useDevices } from "@/hooks/use-devices";
+import { useHost } from "@/hooks/use-host";
+
+/** Desktop streaming uses the UDP port immediately after the pairing port. */
+function desktopAddress(endpoint: string): string {
+  const separator = endpoint.lastIndexOf(":");
+  const port = Number(endpoint.slice(separator + 1));
+  if (separator < 0 || !Number.isInteger(port) || port < 1 || port >= 65535)
+    return "";
+  return `${endpoint.slice(0, separator)}:${port + 1}`;
+}
 
 function Layout({
   items,
@@ -100,23 +112,48 @@ const permissions = [
     "Allow both computers to send files to Relay Inbox. Limit of 1 GiB per direction.",
   ],
 ] as const;
-function PairForm({ fingerprint }: { fingerprint: string }) {
+function PairForm() {
   const { run, busy } = useSession();
   const displays = useSessionDisplays();
+  const devices = useDevices();
+  const hostStatus = useHost();
+  const [params] = useSearchParams();
+  const requested = params.get("device");
   const [host, setHost] = useState(false);
-  const [peer, setPeer] = useState("");
-  const [address, setAddress] = useState("");
+  const [selectedPeer, setPeer] = useState<string | null>(null);
+  const [addressOverride, setAddress] = useState<string | null>(null);
   const [display, choose] = useState("");
   const [grants, setGrants] = useState({
     control: false,
     clipboard: false,
     files: false,
   });
+  const trusted = host
+    ? hostStatus.status === "ready"
+      ? hostStatus.data.trusted
+      : []
+    : devices.status === "ready"
+      ? devices.data.filter((device) => device.trusted)
+      : [];
+  const peer =
+    selectedPeer ??
+    (!host && trusted.some((device) => device.deviceId === requested)
+      ? (requested ?? "")
+      : "");
+  const remote =
+    devices.status === "ready"
+      ? devices.data.find((device) => device.deviceId === peer)
+      : undefined;
+  const address =
+    addressOverride ??
+    (host
+      ? (hostStatus.status === "ready" &&
+          desktopAddress(hostStatus.data.address ?? "")) ||
+        "0.0.0.0:51821"
+      : desktopAddress(remote?.endpoint ?? ""));
   const valid =
-    /^[a-f0-9]{64}$/.test(peer) &&
-    peer !== fingerprint &&
-    address.trim() &&
-    display;
+    trusted.some((device) => device.deviceId === peer) &&
+    Boolean(address.trim() && display);
   return (
     <form
       className="grid items-start gap-4 lg:grid-cols-2"
@@ -136,10 +173,10 @@ function PairForm({ fingerprint }: { fingerprint: string }) {
     >
       <Card>
         <CardHeader>
-          <CardTitle>Pair for one session</CardTitle>
+          <CardTitle>Start a desktop session</CardTitle>
           <CardDescription>
-            Exchange both fingerprints in person or over a trusted channel.
-            Start sharing on the host first.
+            Choose a previously paired computer. The host must also authorize
+            this session.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -152,7 +189,8 @@ function PairForm({ fingerprint }: { fingerprint: string }) {
                 aria-pressed={host === value}
                 onClick={() => {
                   setHost(value);
-                  setAddress(value ? "0.0.0.0:51821" : "");
+                  setAddress(null);
+                  setPeer(value ? "" : null);
                   setGrants({ control: false, clipboard: false, files: false });
                 }}
               >
@@ -160,28 +198,43 @@ function PairForm({ fingerprint }: { fingerprint: string }) {
               </Button>
             ))}
           </div>
-          <div className="space-y-1">
-            <span className="flex items-center gap-2">
-              <LockKeyhole className="size-4" />
-              This computer’s fingerprint
-            </span>
-            <code className="block select-all break-all rounded-md bg-muted p-3 text-xs leading-5">
-              {fingerprint}
-            </code>
-          </div>
           <label className="block space-y-1">
-            <span>Other computer’s fingerprint</span>
-            <Input
-              autoComplete="off"
-              className="font-mono"
-              placeholder="64 hexadecimal characters"
+            <span>Paired computer</span>
+            <select
+              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
               value={peer}
-              onChange={(e) => setPeer(e.target.value.trim().toLowerCase())}
-            />
+              onChange={(event) => {
+                const id = event.target.value;
+                setPeer(id);
+                if (!host && devices.status === "ready") {
+                  setAddress(null);
+                }
+              }}
+            >
+              <option value="">Select a trusted computer</option>
+              {trusted.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.name}
+                </option>
+              ))}
+            </select>
           </label>
-          {peer && (!/^[a-f0-9]{64}$/.test(peer) || peer === fingerprint) && (
-            <p className="text-xs text-destructive">
-              Enter the full fingerprint from the other computer.
+          {trusted.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Pair a computer first in{" "}
+              <Link to="/devices" className="text-primary underline">
+                Devices
+              </Link>
+              .
+            </p>
+          )}
+          {(devices.status === "error" || hostStatus.status === "error") && (
+            <p role="alert" className="text-xs text-destructive">
+              {devices.status === "error"
+                ? devices.message
+                : hostStatus.status === "error"
+                  ? hostStatus.message
+                  : ""}
             </p>
           )}
           <label className="block space-y-1">
@@ -197,7 +250,7 @@ function PairForm({ fingerprint }: { fingerprint: string }) {
           <p className="text-xs text-muted-foreground">
             {host
               ? "0.0.0.0 listens on all IPv4 interfaces for two minutes. Use a specific local IP to restrict the listener."
-              : "Use a reachable LAN or VPN address. For IPv6, use [address]:port."}
+              : "The default is the pairing port plus one. Edit for a reachable LAN or VPN address, such as [address]:port."}
           </p>
           <div className="space-y-3 border-t pt-4">
             {permissions.map(([key, title, description]) => (
@@ -305,7 +358,7 @@ export function RemoteDesktopPage() {
             </CardContent>
           </Card>
         ) : s ? (
-          <PairForm key={s.fingerprint} fingerprint={s.fingerprint} />
+          <PairForm />
         ) : (
           !error && "Loading…"
         )}

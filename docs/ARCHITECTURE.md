@@ -3,8 +3,9 @@
 ## Implemented desktop sessions
 
 The Tauri session commands own a `relay_agent::desktop::Desktop` manager.
-It starts a foreground worker with a fresh identity and an explicitly pinned
-peer fingerprint. The worker uses one QUIC connection with separate control,
+It starts a foreground worker with the persistent identity for the selected
+controller or host role. The worker checks the peer against that role's trust
+store before starting. The worker uses one QUIC connection with separate control,
 video, clipboard and file streams. Both endpoints must enable optional access.
 Native capture, H.264 encoding and decoding, rendering and input adapters live
 in their respective workspace crates. The controller renders a borderless
@@ -14,9 +15,32 @@ The emergency chord or disconnect stops the session and releases input.
 The Linux agent can share an existing X11 display or start a private Xvfb
 terminal through `relay-agent headless`. Its display is not a security sandbox.
 Linux viewer-side input suppression and Wayland capture are unavailable.
-Only one desktop session is active per controller today. Discovery and durable
-pairing are separate prototypes. File exchange currently transfers single
-files to the Relay Inbox, and clipboard sync supports text and images.
+Only one desktop session is active per controller today. File exchange currently
+transfers single files to the Relay Inbox, and clipboard sync supports text and
+images.
+
+## Discovery and pairing
+
+The Tauri application starts a controller runtime that browses for
+_relay._udp.local. services. The host starts its agent runtime explicitly
+from Devices. The Linux share and headless commands start the same runtime
+while sharing. The pairing endpoint defaults to UDP 51820 and the desktop
+endpoint defaults to UDP 51821. Direct IP entry works when mDNS is unavailable,
+including over a reachable VPN.
+
+Discovery records are untrusted hints. A pairing connection checks the
+advertised identity against the TLS peer, then both users compare a short code
+derived from the full identities and the TLS exporter channel binding. The
+agent stores trust only after local approval and controller confirmation.
+The controller pins the
+agent certificate. The two role-specific identity and trust directories persist
+across restarts. Explicitly entered addresses take precedence over discovery.
+
+Desktop sessions independently check saved trust at both endpoints and pin
+the expected public keys during TLS. A periodic trust check ends active
+sessions after revocation. Session permissions remain separately granted by
+each user. The control endpoint handles discovery, pairing and heartbeats;
+desktop traffic uses a separate foreground endpoint.
 
 ## Stack
 
@@ -29,7 +53,7 @@ files to the Relay Inbox, and clipboard sync supports text and images.
 | Theming       | next-themes                            | class strategy; dark default, light + system               |
 | State         | Zustand                                | Reserved for device/session state (M1+)                    |
 | Routing       | react-router-dom (HashRouter)          | Robust inside the Tauri webview                            |
-| Persistence   | SQLite (planned, M1)                   | `rusqlite` vs `tauri-plugin-sql` — open decision           |
+| Persistence   | Role-specific JSON files               | Atomic replacement and cross-process locks                 |
 | Tests         | Vitest + Testing Library; `cargo test` | jsdom for UI; unit tests for commands                      |
 | Quality       | ESLint + Prettier; rustfmt + clippy    | See AGENTS.md                                              |
 
@@ -123,24 +147,25 @@ src-tauri/
 └────────────────────────┘   └──────────────────┘   └─────────────────┘
 ```
 
-### Discovery (M1)
+### Discovery
 
 - mDNS/DNS-SD for zero-configuration device detection on the LAN.
-- Candidate crate: `mdns-sd` (pure Rust, no dependencies, cross-platform).
+- The implementation uses `mdns-sd`. IP entry remains available when browsing
+  or advertising fails.
 - Each device advertises a service type (e.g. `_relay._udp.local`) carrying
   a stable device ID; the controller browses for it.
 - Validation task: confirm behaviour on Windows 11 (including firewall
   prompt behaviour), Ubuntu 24.04 (avahi) and later macOS.
 
-### Pairing & transport (M1)
+### Pairing & transport
 
 - Pairing requires explicit confirmation on both ends (out-of-band code or
   on-screen approval), producing per-device long-term keys.
 - All device traffic runs over QUIC with TLS 1.3 (rustls); QUIC gives
   multiplexed streams (control, input, video, files, clipboard) with
   bounded latency and built-in encryption — no custom crypto.
-- Candidate crate: `quinn`. Unauthenticated endpoints must never accept
-  control messages.
+- `quinn` and rustls provide the transport. Unauthenticated connections
+  can request pairing and metadata. They cannot start desktop sessions.
 
 ### Streaming (M2)
 
@@ -170,11 +195,9 @@ src-tauri/
 
 ### Persistence
 
-- SQLite for devices, pairings, monitor assignments, shortcut bindings and
-  settings. Choice between `rusqlite` (direct, full control) and
-  `tauri-plugin-sql` (JS-side SQL) is an open decision recorded in
-  docs/DECISIONS.md; default lean: `rusqlite` in the core so all device
-  logic stays in Rust.
+- Identity, trust and pending pairing records currently live in role-specific
+  JSON files. Writes use atomic replacement and cross-process locks. SQLite
+  remains an option for future settings, monitor assignments and libraries.
 
 ## Open questions (tracked, not blocking)
 

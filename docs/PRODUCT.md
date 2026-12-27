@@ -27,8 +27,8 @@ PC — without vendor clouds, telemetry or account systems.
 
 | Feature            | Description                                            | Status                                      |
 | ------------------ | ------------------------------------------------------ | ------------------------------------------- |
-| Discovery          | Automatic detection of devices on the LAN via mDNS     | Planned (M1)                                |
-| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Session fingerprints                        |
+| Discovery          | Automatic detection of devices on the LAN via mDNS     | Foreground discovery and manual IP entry    |
+| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison       |
 | Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                         |
 | Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host            |
 | Monitor assignment | Each remote desktop assigned to a physical monitor     | One session at a time                       |

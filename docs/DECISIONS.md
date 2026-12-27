@@ -196,3 +196,31 @@ engines and probe FFmpeg encoders before choosing a fallback.
 account service or durable pairing. A private Xvfb terminal makes a screenless
 Linux host usable while preserving explicit session permissions. Persistent
 pairing and concurrent monitor sessions need separate work.
+
+## D015 — Persistent pairing for foreground desktop sessions
+
+**Status:** accepted for Task 008 (2026-12-27)
+
+**Decision:** use the existing role-specific identities and trust stores for
+desktop authorization. Browse and advertise through mDNS, with direct IP entry
+as a fallback. Keep the pairing endpoint separate from the desktop endpoint.
+Require code comparison and approval on both sides. Store trust and pending
+requests in locked, atomically replaced JSON files.
+
+**Rationale:** this integrates the existing QUIC pairing protocol with the
+foreground desktop workflow while keeping session consent explicit. Saved
+manual addresses take precedence over discovery. Revocation is checked during
+active sessions. SQLite and background startup remain future decisions.
+
+## D016 — Bind pairing codes to the TLS session
+
+**Status:** accepted for Task 008 (2026-12-27)
+
+**Decision:** protocol version 2 derives the comparison code from the peer
+identities and the RFC 9266 TLS exporter channel binding. Peer-supplied
+nonces do not affect the code. Pairing closes its TLS connection afterward.
+Older trust records remain on disk but require fresh pairing.
+
+**Rationale:** a peer could vary a supplied nonce to search for a matching
+six-digit code. Binding the comparison to the TLS session prevents that
+offline nonce search.

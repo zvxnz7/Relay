@@ -149,3 +149,31 @@ transport (see docs/ROADMAP.md M1).
 ## v0.0.1 — Repository initialisation (2026-12-26)
 
 - Git repository initialised; empty working tree.
+
+---
+
+## Task 008 — Device discovery and persistent pairing (2026-12-27)
+
+- Enabled the controller bridge and added a foreground pairing service,
+  direct IP entry, approval, revocation and paired desktop selection to the UI.
+- Saved role-specific identities and trust across restarts. Trust and pending
+  requests use locked, atomic file updates shared by the app and CLI.
+- Bound pairing codes to the TLS session using the RFC 9266 exporter.
+  Protocol version 2 requires older pairings to be confirmed again.
+- Added active-session revocation checks and repaired reconnect behavior
+  after a remote shutdown. In-flight dials now follow endpoint changes.
+- Windows verification passed the workspace check, Clippy and 126 Rust tests
+  with 7 ignored interactive tests. Frontend type checking, lint, formatting,
+  12 tests and the production build passed. The Tauri dev window launched and
+  responded. Its existing React theme script warning remains.
+- Ubuntu verification on zvserver passed controller, identity, pairing and
+  transport tests. The isolated Xvfb test verified persistent pairing, video,
+  pointer movement, a clipboard round trip and a 500,000-byte file. Test tools
+  were extracted into a temporary directory. No system packages or firewall
+  rules were changed.
+- Physical Windows-to-Linux connectivity, cross-machine mDNS, real GPU
+  capture and multi-monitor input handoff remain unverified. Only one
+  desktop session is active at a time. Linux viewer input suppression and
+  Wayland capture remain unsupported.
+- The frontend build reports a 510 kB JavaScript chunk. Physical display
+  validation and simultaneous monitor sessions are the recommended next work.
