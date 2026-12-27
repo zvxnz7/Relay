@@ -1,3 +1,4 @@
+import { SessionContext, useSessionManager } from "@/hooks/use-session";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "@/components/layout/sidebar";
 
@@ -9,15 +10,18 @@ import { Sidebar } from "@/components/layout/sidebar";
 export function AppShell() {
   const location = useLocation();
 
+  const manager = useSessionManager();
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      <Sidebar />
-      <main
-        key={location.pathname}
-        className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
-      >
-        <Outlet />
-      </main>
-    </div>
+    <SessionContext.Provider value={manager}>
+      <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
+        <Sidebar />
+        <main
+          key={location.pathname}
+          className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
+        >
+          <Outlet />
+        </main>
+      </div>
+    </SessionContext.Provider>
   );
 }

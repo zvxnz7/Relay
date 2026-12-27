@@ -1,3 +1,5 @@
+import { useSession } from "@/hooks/use-session";
+import { Button } from "@/components/ui/button";
 import { NavLink } from "react-router-dom";
 import { cn } from "cn";
 import { NAV_SECTIONS } from "@/lib/nav";
@@ -16,6 +18,7 @@ import {
  * connectivity status and the appearance control.
  */
 export function Sidebar() {
+  const { active, session, run, busy, error } = useSession();
   return (
     <aside
       className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
@@ -97,15 +100,34 @@ export function Sidebar() {
                   <span className="absolute inline-flex size-2 animate-pulse rounded-full bg-warning/60" />
                   <span className="relative inline-flex size-2 rounded-full bg-warning" />
                 </span>
-                Local only
+                {active
+                  ? session?.phase === "connecting"
+                    ? "Connecting…"
+                    : session?.host
+                      ? "Sharing desktop"
+                      : "Viewing desktop"
+                  : error
+                    ? "Session unavailable"
+                    : "Local only"}
               </div>
             </TooltipTrigger>
             <TooltipContent side="top">
-              Discovery, networking and remote access arrive in upcoming
-              milestones.
+              {error ||
+                session?.detail ||
+                "Start a paired session in Remote Desktop."}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+        {active && (
+          <Button
+            variant="destructive"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void run("session_stop")}
+          >
+            End session
+          </Button>
+        )}
         <ThemeMenu />
       </div>
     </aside>

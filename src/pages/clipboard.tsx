@@ -1,22 +1,30 @@
 import { Clipboard } from "lucide-react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/empty-state";
-
-/**
- * Clipboard: shared clipboard history across paired devices. Empty until
- * the clipboard milestone.
- */
+import { Button } from "@/components/ui/button";
+import { useSession } from "@/hooks/use-session";
 export function ClipboardPage() {
+  const { session: s } = useSession();
+
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader
-        title="Clipboard"
-        description="Shared clipboard across paired devices."
-      />
+      <PageHeader title="Clipboard" />
       <EmptyState
         icon={Clipboard}
-        title="Clipboard history is empty"
-        description="Shared clipboard for text, images and files arrives with the clipboard milestone. Copied items will appear here and sync to paired devices."
+        title={
+          s?.clipboard ? "Clipboard sync enabled" : "Clipboard sync is off"
+        }
+        description={
+          s?.clipboard
+            ? "New text and images up to 4 MiB sync in both directions. End the session to stop sharing."
+            : "Enable Shared clipboard on both computers before connecting. Relay keeps no clipboard history."
+        }
+        action={
+          <Button asChild>
+            <Link to="/remote-desktop">Remote Desktop</Link>
+          </Button>
+        }
       />
     </div>
   );

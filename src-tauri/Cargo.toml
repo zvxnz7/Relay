@@ -26,6 +26,7 @@ tracing = { workspace = true, optional = true }
 relay-controller = { path = "../crates/relay-controller", optional = true }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+relay-agent = { path = "../crates/relay-agent", features = ["desktop"] }
 relay-input = { path = "../crates/relay-input" }
 relay-media = { path = "../crates/relay-media" }
 relay-render = { path = "../crates/relay-render" }

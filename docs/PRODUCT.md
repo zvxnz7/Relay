@@ -25,27 +25,27 @@ PC — without vendor clouds, telemetry or account systems.
 
 ## Feature set
 
-| Feature            | Description                                            | Status               |
-| ------------------ | ------------------------------------------------------ | -------------------- |
-| Discovery          | Automatic detection of devices on the LAN via mDNS     | Planned (M1)         |
-| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Planned (M1)         |
-| Remote desktop     | Hardware-accelerated, low-latency streaming            | Planned (M2)         |
-| Remote input       | Keyboard/mouse control of remote devices               | Planned (M2)         |
-| Monitor assignment | Each remote desktop assigned to a physical monitor     | Planned (M3)         |
-| Input redirection  | Pointer/keyboard handoff between local and remote      | Planned (M3)         |
-| Global shortcuts   | Configurable switching + emergency local-input restore | Planned (M2/M6)      |
-| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Planned (M5)         |
-| File explorer      | Browse and manage remote filesystems                   | Planned (M4)         |
-| Transfers          | Drag-and-drop file transfer with progress              | Planned (M4)         |
-| Shared libraries   | Persistent shared folders across devices               | Planned (M4)         |
-| Clipboard          | Shared clipboard: text, images, files                  | Planned (M4)         |
-| Audio              | Remote audio streamed to the controller                | Planned (M2)         |
-| Monitoring         | CPU, RAM, disk, temperature, network per device        | Planned (M5)         |
-| Terminal           | Remote shell access                                    | Planned (M5)         |
-| Linux services     | Docker and systemd management                          | Planned (M5)         |
-| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)** |
-| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)** |
-| Monitor layout     | Real local monitor information                         | **Implemented (M0)** |
+| Feature            | Description                                            | Status                                      |
+| ------------------ | ------------------------------------------------------ | ------------------------------------------- |
+| Discovery          | Automatic detection of devices on the LAN via mDNS     | Planned (M1)                                |
+| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Session fingerprints                        |
+| Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                         |
+| Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host            |
+| Monitor assignment | Each remote desktop assigned to a physical monitor     | One session at a time                       |
+| Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending |
+| Global shortcuts   | Configurable switching + emergency local-input restore | Planned (M2/M6)                             |
+| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Planned (M5)                                |
+| File explorer      | Browse and manage remote filesystems                   | Planned (M4)                                |
+| Transfers          | Single-file exchange to Relay Inbox                    | Foreground sessions                         |
+| Shared libraries   | Persistent shared folders across devices               | Planned (M4)                                |
+| Clipboard          | Shared clipboard: text and images                      | Foreground sessions                         |
+| Audio              | Remote audio streamed to the controller                | Planned (M2)                                |
+| Monitoring         | CPU, RAM, disk, temperature, network per device        | Planned (M5)                                |
+| Terminal           | Remote shell access                                    | Planned (M5)                                |
+| Linux services     | Docker and systemd management                          | Planned (M5)                                |
+| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                        |
+| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                        |
+| Monitor layout     | Real local monitor information                         | **Implemented (M0)**                        |
 
 ## Navigation model (implemented)
 

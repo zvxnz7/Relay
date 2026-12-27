@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Monitor, MonitorUp } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/empty-state";
@@ -115,9 +116,12 @@ export function DisplaysPage() {
             </div>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
               <MonitorUp className="size-3.5" aria-hidden />
-              Assigning remote desktops to these monitors — and redirecting
-              input as the pointer crosses between them — arrives with the
-              streaming milestone.
+              <Link
+                className="text-primary hover:underline"
+                to="/remote-desktop"
+              >
+                Assign a session to a physical display in Remote Desktop
+              </Link>
             </p>
           </>
         )}

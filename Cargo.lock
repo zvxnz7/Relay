@@ -3412,6 +3412,7 @@ name = "relay"
 version = "0.1.0"
 dependencies = [
  "hostname",
+ "relay-agent",
  "relay-clipboard",
  "relay-controller",
  "relay-files",
@@ -3430,17 +3431,25 @@ dependencies = [
 name = "relay-agent"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "clap",
  "dirs 6.0.0",
  "hostname",
+ "quinn",
  "rand",
+ "relay-clipboard",
  "relay-discovery",
+ "relay-files",
  "relay-identity",
+ "relay-input",
+ "relay-media",
  "relay-pairing",
  "relay-protocol",
+ "relay-render",
  "relay-transport",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.24",
  "tokio",
  "tracing",

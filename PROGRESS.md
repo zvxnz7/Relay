@@ -4,6 +4,40 @@ Append-only log of what was built and verified. Newest entries first.
 
 ---
 
+## Task 006 — Desktop sessions and headless Linux
+
+- Built the Windows Tauri release without bundling and launched the dev app.
+  The Relay window responded.
+- Windows FFmpeg synthetic H.264 encode/decode over QUIC passed. Encoder
+  probes initialized NVENC, AMF and Media Foundation. QSV failed to initialize.
+- Frontend type checking, lint, formatting, 11 tests and production build
+  passed. Workspace Rust check, formatting and Clippy passed. The workspace
+  test run passed 111 tests with 7 ignored. Desktop-feature tests passed
+  5 tests with 3 ignored.
+- Built the Linux desktop agent on zvserver. An isolated loopback test used
+  the actual headless host and a separate Xvfb viewer. It presented H.264
+  video, verified remote pointer movement and a 500,000-byte file, and confirmed
+  a clipboard round trip. The repeatable test is
+  `python3 scripts/test-headless-linux.py` on Linux.
+- The updated Rust source and built agent are in `~/relay-test-headless` on
+  zvserver. System packages and firewall rules were left unchanged.
+- Windows-to-zvserver connectivity, physical monitor handoff and hardware
+  encoding with real capture still need interactive validation. The controller handles
+  one session at a time. Linux viewer input suppression and Wayland capture
+  remain unsupported.
+
+- Integrated foreground desktop sessions with mutual fingerprint verification,
+  video, input, clipboard and single-file exchange through the Tauri UI and
+  Linux agent CLI.
+- Added `relay-agent headless` on Linux. It starts a private Xvfb display
+  and xterm for the session, with explicit permission flags.
+- Verified Linux video rendering, file verification and bidirectional
+  clipboard exchange between private displays on zvserver. The test sent
+  input events through the authenticated channel. Physical Windows-to-Linux
+  input routing and firewall access still need independent validation.
+- Fixed decoded-frame backpressure and avoided unnecessary X11 resampling
+  for matching frame sizes.
+
 ## Combined desktop workspace (2026-12-27)
 
 - Integrated the media worktree through commit 23ab2b6 and copied its

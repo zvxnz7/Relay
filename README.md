@@ -8,12 +8,13 @@ Relay combines the ideas of AnyDesk (remote desktop), Logitech Flow
 device dashboard — in one application, for your own machines, with no cloud,
 no subscriptions and no accounts.
 
-**Status:** foundation milestone complete (v0.1.0). The application shell,
-navigation, design system and documentation are in place; networking,
-streaming and device features land in upcoming milestones (see
-[docs/ROADMAP.md](docs/ROADMAP.md)).
+**Status:** foreground remote desktop sessions are implemented. Windows can
+view an explicitly authorized Windows or Linux host over a reachable IP
+address, with optional input, text/image clipboard and single-file exchange.
+Linux can create a private virtual terminal display without a monitor.
+See [PROGRESS.md](PROGRESS.md) for verified configurations and limitations.
 
-## Planned capabilities
+## Capabilities
 
 - Automatic network device discovery (mDNS) and secure pairing
 - Low-latency, hardware-accelerated remote desktop streaming
@@ -28,9 +29,9 @@ streaming and device features land in upcoming milestones (see
 - Remote terminal access
 - Linux Docker and systemd service management
 
-Implemented today: the application shell with nine pages, working
-navigation, dark/light/system theming, real host information (hostname,
-OS, architecture, version) and the real local monitor layout.
+The remote desktop session flow and headless Linux host are available today.
+Discovery, persistent pairing, full file browsing, audio, monitoring and power
+management remain planned. See [TASKS.md](TASKS.md) for the backlog.
 
 ## Technology stack
 
@@ -50,8 +51,46 @@ OS, architecture, version) and the real local monitor layout.
 - [Node.js](https://nodejs.org) 22.12+ and npm
 - [Rust](https://rustup.rs) (stable, `x86_64-pc-windows-msvc`)
 - Microsoft C++ Build Tools (Visual Studio Build Tools workload)
+- FFmpeg with an H.264 encoder and decoder on `PATH`, or set
+  `RELAY_FFMPEG` to the executable path before starting Relay
 
 ## Getting started
+
+### Headless Linux hosts
+
+Relay can start a private, foreground X11 display with a terminal on a Linux
+server. It requires Xvfb, xauth, xterm and FFmpeg with an H.264 encoder. On
+Ubuntu, install the packages with `sudo apt install xvfb xauth xterm ffmpeg`.
+Build the agent with `cargo build --locked -p relay-agent --features desktop`.
+Use a current stable Rust toolchain.
+
+Open Remote Desktop on Windows and copy the displayed fingerprint. On Linux
+run the following from the repository root.
+
+```bash
+./target/debug/relay-agent --bind 0.0.0.0:51821 headless --control --clipboard --files
+```
+
+Paste the Windows fingerprint when prompted. Copy the Linux fingerprint
+printed by the agent into Remote Desktop on Windows. Select the destination
+monitor and enter the server's reachable IP and port, such as
+`192.168.1.191:51821`. Enable the same permissions on Windows and connect
+within two minutes. Omit any of the three permission flags to disable that
+capability. UDP access to the chosen port must be permitted by your network
+and host firewall.
+
+The virtual display is 1280 × 720 and exists for the session. Ctrl+C ends
+sharing. Keyboard control grants access to the Linux account running the
+agent, including its files and shell permissions. Use a dedicated account
+for testing. Xvfb separates the display from other displays and does not
+sandbox commands. The agent requires no physical monitor or desktop
+environment. Normal `share --monitor` remains available for an existing X11
+desktop.
+
+For an automated, loopback-only Linux check, install `xclip` as well and run
+`python3 scripts/test-headless-linux.py` as an unprivileged user. The test
+creates temporary homes and virtual displays, then checks video, a file and
+clipboard exchange. It also verifies pointer movement on the private display.
 
 ```sh
 npm install          # install frontend dependencies
@@ -82,10 +121,13 @@ cargo test
 
 ## Combined desktop app
 
-Run the app from this folder. No sibling checkout or second process is
-required. Settings → Local compatibility → Check this computer uses the
-media, input and rendering libraries to validate the attached display
-layout and reports file and clipboard limits. Remote sessions remain disabled.
+Run the app from this folder. In Remote Desktop, choose whether to share a
+display or view another computer. Exchange the full fingerprints over a
+trusted channel and enable only the permissions both endpoints should grant.
+The viewer fills the selected physical monitor. On Windows, input is routed
+while the pointer is on that monitor. Ctrl+Alt+Shift+F12 ends input routing.
+Linux can host X11 displays, including the private headless display. Linux
+viewer input suppression and Wayland capture are unsupported.
 
 The five native crates share Cargo.lock and target/ with the desktop.
 Native FFmpeg is optional for the standalone renderer demo. See
@@ -93,11 +135,10 @@ Native FFmpeg is optional for the standalone renderer demo. See
 
 ## Workspace scope
 
-The default desktop build runs locally. The root Cargo workspace also
-contains unfinished discovery and pairing prototypes under `crates/`.
-The desktop integration is gated by the off-by-default
-`experimental-devices` feature. Keep it disabled pending review.
-The root Cargo.lock covers all workspace members.
+The root Cargo workspace contains the desktop, native engines and a separate
+foreground agent. The root Cargo.lock covers all workspace members. The
+discovery and persistent-pairing prototype remains separate from the
+fingerprint-based desktop session flow.
 
 ## Project structure
 

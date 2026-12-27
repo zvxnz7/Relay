@@ -1,3 +1,4 @@
+import { useSession } from "@/hooks/use-session";
 import {
   CircleCheck,
   CircleDashed,
@@ -32,19 +33,19 @@ const MILESTONES: Milestone[] = [
     done: true,
   },
   {
-    name: "Discovery & pairing",
-    detail: "mDNS discovery, authenticated pairing, encrypted transport",
-    done: false,
+    name: "Direct pairing",
+    detail: "One-use fingerprints and encrypted QUIC transport",
+    done: true,
   },
   {
     name: "Remote desktop",
     detail: "Hardware-accelerated streaming, input redirection, monitors",
-    done: false,
+    done: true,
   },
   {
     name: "Files & clipboard",
-    detail: "File explorer, drag-and-drop transfers, shared clipboard",
-    done: false,
+    detail: "Single-file transfers and shared text and images",
+    done: true,
   },
   {
     name: "Monitoring & power",
@@ -97,6 +98,8 @@ function MachineInfo() {
  * not connected yet. Nothing is simulated.
  */
 export function OverviewPage() {
+  const { session } = useSession();
+  const count = session?.phase === "connected" ? 1 : 0;
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -121,15 +124,18 @@ export function OverviewPage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-semibold tracking-tight">0</span>
+              <span className="text-3xl font-semibold tracking-tight">
+                {count}
+              </span>
               <Badge variant="secondary" className="translate-y-[-2px]">
                 <Radio className="size-3" aria-hidden />
-                Discovery pending
+                Direct pairing
               </Badge>
             </div>
             <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
-              No computers have been discovered or paired yet. Automatic
-              discovery and secure pairing arrive in the next milestone.
+              {count
+                ? session?.display
+                : "Pair computers for one session using their full fingerprints."}
             </p>
           </CardContent>
         </Card>
@@ -141,12 +147,14 @@ export function OverviewPage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-semibold tracking-tight">0</span>
+              <span className="text-3xl font-semibold tracking-tight">
+                {count}
+              </span>
               <span className="text-[13px] text-muted-foreground">active</span>
             </div>
             <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
-              Remote desktop sessions appear here once a device is paired and
-              streaming begins.
+              {session?.detail ||
+                "Open Remote Desktop to connect or share this computer."}
             </p>
           </CardContent>
         </Card>
@@ -186,7 +194,7 @@ export function OverviewPage() {
                     variant={milestone.done ? "secondary" : "outline"}
                     className="shrink-0 text-[10px]"
                   >
-                    {milestone.done ? "Complete" : "Planned"}
+                    {milestone.done ? "Available" : "Planned"}
                   </Badge>
                 </li>
               ))}

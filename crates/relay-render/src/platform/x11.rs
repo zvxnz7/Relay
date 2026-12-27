@@ -219,16 +219,22 @@ impl NativeRenderer {
         if self.pixels.len() != len {
             self.pixels.resize(len, 0);
         }
-        self.pixels.fill(0);
-        let d = view.destination;
-        let s = view.source;
-        for y in 0..d.height as usize {
-            let sy = s.y as usize + y * s.height as usize / d.height as usize;
-            for x in 0..d.width as usize {
-                let sx = s.x as usize + x * s.width as usize / d.width as usize;
-                let src = (sy * frame.size.width as usize + sx) * 4;
-                let dst = ((y + d.y as usize) * self.client.width as usize + x + d.x as usize) * 4;
-                self.pixels[dst..dst + 4].copy_from_slice(&frame.pixels[src..src + 4]);
+        // A monitor-sized frame needs neither resampling nor letterboxing.
+        if self.client == frame.size {
+            self.pixels.copy_from_slice(&frame.pixels);
+        } else {
+            self.pixels.fill(0);
+            let d = view.destination;
+            let s = view.source;
+            for y in 0..d.height as usize {
+                let sy = s.y as usize + y * s.height as usize / d.height as usize;
+                for x in 0..d.width as usize {
+                    let sx = s.x as usize + x * s.width as usize / d.width as usize;
+                    let src = (sy * frame.size.width as usize + sx) * 4;
+                    let dst =
+                        ((y + d.y as usize) * self.client.width as usize + x + d.x as usize) * 4;
+                    self.pixels[dst..dst + 4].copy_from_slice(&frame.pixels[src..src + 4]);
+                }
             }
         }
         if let Some(cursor) = cursor

@@ -182,3 +182,17 @@ Relay includes the media, input, rendering, file and clipboard crates as
 local dependencies on Windows and Linux. A read-only native report uses
 their APIs without starting remote services. Native FFmpeg stays opt-in
 for the renderer demo so the desktop build needs no FFmpeg SDK.
+
+## D014 — Direct foreground desktop sessions
+
+**Status:** accepted for Task 006 (2026-12-27)
+
+**Decision:** use a fresh identity per session and exchange full fingerprints
+through a trusted channel. Pin both peers before granting access. Carry video,
+input, clipboard and files on separate QUIC streams. Use the existing native
+engines and probe FFmpeg encoders before choosing a fallback.
+
+**Rationale:** direct IP and VPN connections work without discovery, an
+account service or durable pairing. A private Xvfb terminal makes a screenless
+Linux host usable while preserving explicit session permissions. Persistent
+pairing and concurrent monitor sessions need separate work.

@@ -1,0 +1,151 @@
+use super::*;
+#[cfg(windows)]
+use relay_input::platform::WindowsInjector as Injector;
+#[cfg(target_os = "linux")]
+use relay_input::platform::X11Injector as Injector;
+use relay_input::{
+    InputEvent, ManagedInjection, MonitorLayout, Point, RemoteTarget, RouteAction, Router,
+    platform::{CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
+};
+use relay_render::{ScaleMode, ViewInputRouter, Viewport, map_routing};
+
+#[derive(Serialize, Deserialize)]
+pub(super) enum Control {
+    Pulse,
+    Event(InputEvent),
+    Release,
+}
+pub(super) fn authorize(host: bool, enabled: bool, msg: &Control) -> Result<()> {
+    if !matches!(msg, Control::Pulse) && !(host && enabled) {
+        return Err("Unauthorized input".into());
+    }
+    Ok(())
+}
+pub async fn drive(
+    pair: Pair,
+    local: &Display,
+    displays: Vec<Display>,
+    source: &Offer,
+    req: &Request,
+    enabled: bool,
+    ready: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
+    let (mut tx, mut rx) = pair;
+    let host = req.host;
+    let inject = if enabled && host {
+        Some(ManagedInjection::start(
+            Injector::open(&local.id)?,
+            Default::default(),
+            512,
+        )?)
+    } else {
+        None
+    };
+    let read = async {
+        loop {
+            let msg: Control = tokio::time::timeout(2 * SECOND, recv(&mut rx, 256))
+                .await
+                .map_err(|_| "Peer input lease expired")??;
+            authorize(host, enabled, &msg)?;
+            if let Some(worker) = &inject {
+                match msg {
+                    Control::Pulse => worker.heartbeat()?,
+                    Control::Event(event) => {
+                        worker.submit(event)?;
+                    }
+                    Control::Release => worker.release_all()?,
+                }
+            }
+        }
+        #[allow(unreachable_code)]
+        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+    };
+    let write = async {
+        let mut tick = tokio::time::interval(Duration::from_millis(3));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut pulse = Instant::now();
+        let mut sequence = 0;
+        let mut capture = None;
+        let bounds = local.bounds;
+        let size = relay_media::Size::new(source.width, source.height)?;
+        let viewport = Viewport::new(
+            video::coded(size)?,
+            relay_media::Size::new(bounds.width, bounds.height)?,
+            ScaleMode::Fit,
+        )?;
+        let initial = Point {
+            x: bounds.x,
+            y: bounds.y,
+        };
+        loop {
+            tick.tick().await;
+            if pulse.elapsed() >= Duration::from_millis(250) {
+                send(&mut tx, &Control::Pulse, 256).await?;
+                pulse = Instant::now();
+            }
+            if enabled && capture.is_none() && (host || *ready.borrow()) {
+                let (router, mode) = if host {
+                    // Local emergency chord only. Never transmit observed host events.
+                    (
+                        Router::new(
+                            MonitorLayout::new(displays.clone(), vec![])?,
+                            Default::default(),
+                            initial,
+                        )?,
+                        CaptureMode::Observe,
+                    )
+                } else {
+                    let target = RemoteTarget {
+                        device_id: req.peer.clone(),
+                        display_id: source.display.clone(),
+                        size,
+                    };
+                    let mut view =
+                        ViewInputRouter::new(displays.clone(), &local.id.0, target, initial)?;
+                    view.set_viewport(bounds, viewport)?;
+                    (view.into_native(), CaptureMode::RouteAndSuppress)
+                };
+                capture = Some(NativeCapture::start(
+                    router,
+                    CaptureOptions {
+                        mode,
+                        ..Default::default()
+                    },
+                )?);
+            }
+            if let Some(c) = &mut capture {
+                c.heartbeat()?;
+                for _ in 0..64 {
+                    let Some(notice) = c.receive(Duration::ZERO) else {
+                        break;
+                    };
+                    let routing = match notice {
+                        CaptureNotice::Ended { reason, .. } => {
+                            return Err(format!("Input stopped: {reason:?}").into());
+                        }
+                        CaptureNotice::Routing(r) => r,
+                    };
+                    let routing = map_routing(routing, bounds, bounds, viewport)?;
+                    for action in routing.actions {
+                        let msg = match action {
+                            RouteAction::Emergency => return Err("Emergency release".into()),
+                            RouteAction::Send { kind, .. } if !host => {
+                                sequence += 1;
+                                Control::Event(InputEvent {
+                                    sequence,
+                                    timestamp_us: routing.timestamp_us,
+                                    kind,
+                                })
+                            }
+                            RouteAction::ReleaseAll(_) if !host => Control::Release,
+                            _ => continue,
+                        };
+                        tokio::time::timeout(Duration::from_millis(500), send(&mut tx, &msg, 256))
+                            .await??;
+                    }
+                }
+            }
+        }
+    };
+    tokio::select! {r=read=>r,r=write=>r}
+}

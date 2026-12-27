@@ -1,0 +1,282 @@
+//! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
+mod exchange;
+mod input;
+#[cfg(test)]
+mod lan_test;
+#[cfg(test)]
+mod tests;
+mod video;
+mod wire;
+
+use relay_identity::DeviceIdentity;
+use relay_media::Display;
+use serde::{Deserialize, Serialize};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::{mpsc, oneshot};
+use wire::{Pair, recv, send};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const SECOND: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    pub host: bool,
+    pub address: SocketAddr,
+    pub peer: String,
+    pub display: String,
+    pub control: bool,
+    pub clipboard: bool,
+    pub files: bool,
+}
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub phase: String,
+    pub detail: String,
+    pub transfer: String,
+    pub fingerprint: String,
+    pub control: bool,
+    pub clipboard: bool,
+    pub files: bool,
+    pub frames: u64,
+    pub host: bool,
+    pub display: String,
+    pub peer: String,
+}
+type Shared = Arc<Mutex<Status>>;
+fn update(state: &Shared, f: impl FnOnce(&mut Status)) {
+    f(&mut state.lock().unwrap_or_else(|p| p.into_inner()))
+}
+pub struct Desktop {
+    identity: Option<DeviceIdentity>,
+    state: Shared,
+    stop: Option<oneshot::Sender<()>>,
+    outgoing: Option<mpsc::Sender<PathBuf>>,
+}
+impl Desktop {
+    pub fn new() -> Result<Self> {
+        let id = DeviceIdentity::generate()?;
+        let state = Status {
+            phase: "idle".into(),
+            fingerprint: id.device_id().into(),
+            ..Default::default()
+        };
+        Ok(Self {
+            identity: Some(id),
+            state: Arc::new(Mutex::new(state)),
+            stop: None,
+            outgoing: None,
+        })
+    }
+    pub fn status(&mut self) -> Result<Status> {
+        let mut state = self.state.lock().map_err(|_| "Session state unavailable")?;
+        if self.identity.is_none() && matches!(state.phase.as_str(), "idle" | "error") {
+            let id = DeviceIdentity::generate()?;
+            state.fingerprint = id.device_id().into();
+            self.identity = Some(id);
+            self.stop = None;
+            self.outgoing = None;
+        }
+        Ok(state.clone())
+    }
+    pub fn stop(&mut self) -> Result<()> {
+        if let Some(tx) = self.stop.take() {
+            // The worker may finish between the status poll and a disconnect.
+            if tx.send(()).is_err() {
+                tracing::debug!("Session worker already stopped");
+            }
+        }
+        Ok(())
+    }
+    pub fn send_file(&mut self, path: PathBuf) -> Result<()> {
+        let status = self.status()?;
+        if status.phase != "connected" || !status.files || !path.is_absolute() {
+            return Err("File exchange requires permission and an absolute file path".into());
+        }
+        self.outgoing
+            .as_ref()
+            .ok_or("Session ended")?
+            .try_send(path)?;
+        Ok(())
+    }
+    pub fn start(&mut self, req: Request) -> Result<()> {
+        let status = self.status()?;
+        if req.peer.len() != 64
+            || !req.peer.bytes().all(|b| b.is_ascii_hexdigit())
+            || status.fingerprint == req.peer
+            || req.address.port() == 0
+            || (!req.host && req.address.ip().is_unspecified())
+        {
+            return Err(
+                "Supply the other computer's full fingerprint and a valid IP address with port"
+                    .into(),
+            );
+        }
+        let displays = relay_media::enumerate_displays()?;
+        let display = displays
+            .iter()
+            .find(|d| d.id.0 == req.display)
+            .ok_or("Display disconnected")?
+            .clone();
+        if req.control
+            && !req.host
+            && !relay_input::platform::capabilities()
+                .iter()
+                .any(|c| c.suppression)
+        {
+            return Err(
+                "This controller does not support safe input suppression. Choose view only.".into(),
+            );
+        }
+        let (stop, rx) = oneshot::channel();
+        let (outgoing, files) = mpsc::channel(1);
+        let id = self.identity.take().ok_or("A session is already running")?;
+        let state = Arc::new(Mutex::new(Status {
+            phase: "connecting".into(),
+            detail: "Establishing authenticated connection".into(),
+            fingerprint: status.fingerprint,
+            host: req.host,
+            peer: req.peer.clone(),
+            display: display.name.clone(),
+            ..Default::default()
+        }));
+        let shared = state.clone();
+        let started = std::thread::Builder::new()
+            .name("relay-session".into())
+            .spawn(move || {
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
+                        let runtime = tokio::runtime::Builder::new_multi_thread()
+                            .worker_threads(2)
+                            .enable_all()
+                            .build()?;
+                        runtime.block_on(async {
+                            tokio::select! {
+                                biased;
+                                _=rx=>Ok(()),
+                                result=run(id,req,display,displays,files,&shared)=>result
+                            }
+                        })
+                    }))
+                    .unwrap_or_else(|_| Err("Session worker stopped unexpectedly".into()));
+                update(&shared, |s| {
+                    s.phase = if result.is_err() { "error" } else { "idle" }.into();
+                    s.detail = match result {
+                        Ok(()) => "Session ended".into(),
+                        Err(e) => e.to_string(),
+                    };
+                    s.control = false;
+                    s.clipboard = false;
+                    s.files = false;
+                });
+            });
+        if let Err(e) = started {
+            self.identity = Some(DeviceIdentity::generate()?);
+            update(&self.state, |s| {
+                s.fingerprint = self.identity.as_ref().unwrap().device_id().into()
+            });
+            return Err(e.into());
+        }
+        self.state = state;
+        self.stop = Some(stop);
+        self.outgoing = Some(outgoing);
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Offer {
+    version: u16,
+    host: bool,
+    control: bool,
+    clipboard: bool,
+    files: bool,
+    width: u32,
+    height: u32,
+    display: String,
+}
+async fn run(
+    id: DeviceIdentity,
+    req: Request,
+    display: Display,
+    displays: Vec<Display>,
+    files: mpsc::Receiver<PathBuf>,
+    state: &Shared,
+) -> Result<()> {
+    let host = req.host;
+    let mut channels = tokio::time::timeout(
+        if host { 120 * SECOND } else { 15 * SECOND },
+        wire::connect(&id, &req.peer, req.address, host, |addr| {
+            update(state, |s| {
+                s.detail = format!("Waiting for the approved controller on {addr}")
+            })
+        }),
+    )
+    .await
+    .map_err(|_| "Pairing timed out. Check the IP, port and fingerprints.")??;
+    let hello = Offer {
+        version: 1,
+        host,
+        control: req.control,
+        clipboard: req.clipboard,
+        files: req.files,
+        width: display.size.width,
+        height: display.size.height,
+        display: display.id.0.clone(),
+    };
+    send(&mut channels.control.0, &hello, 4096).await?;
+    let peer: Offer =
+        tokio::time::timeout(5 * SECOND, recv(&mut channels.control.1, 4096)).await??;
+    if peer.host == host || peer.version != 1 {
+        return Err("Incompatible session".into());
+    }
+    let control = req.control && peer.control;
+    let clip = req.clipboard && peer.clipboard;
+    let exchange = req.files && peer.files;
+    let source = if host { &hello } else { &peer };
+    let size = relay_media::Size::new(source.width, source.height)?;
+    let (active, ready) = tokio::sync::watch::channel(false);
+    update(state, |s| {
+        s.phase = "connected".into();
+        s.detail = "Authenticated · waiting for video".into();
+        s.control = control;
+        s.clipboard = clip;
+        s.files = exchange;
+    });
+    let video = async {
+        if host {
+            video::publish(channels.video.0, &display, state).await
+        } else {
+            video::view(channels.video.1, &display, size, active, state).await
+        }
+    };
+    let result = tokio::select! {
+        r=video=>r,
+        r=input::drive(channels.control,&display,displays,source,&req,control,ready)=>r,
+        r=exchange::clipboard(channels.clipboard,clip,id.device_id(),&req.peer)=>r,
+        r=exchange::files(channels.files,exchange,files,id.device_id(),&req.peer,state)=>r,
+    };
+    let peer_ended = matches!(
+        channels.connection.close_reason(),
+        Some(quinn::ConnectionError::ApplicationClosed(ref close)) if close.error_code == 0u32.into()
+    );
+    let failed = result.is_err() && !peer_ended;
+    channels.connection.close(
+        (if failed { 1u32 } else { 0u32 }).into(),
+        if failed {
+            b"Session failed"
+        } else {
+            b"Session ended"
+        },
+    );
+    if peer_ended {
+        Ok(())
+    } else {
+        result.map(|_| ())
+    }
+}

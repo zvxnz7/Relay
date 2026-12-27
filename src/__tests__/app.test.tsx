@@ -8,6 +8,19 @@ import { NAV_SECTIONS } from "@/lib/nav";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((command: string) => {
+    if (command === "session_status")
+      return Promise.resolve({ phase: "idle", fingerprint: "a".repeat(64) });
+    if (command === "session_displays")
+      return Promise.resolve([
+        {
+          id: "screen",
+          label: "Panel",
+          x: -1920,
+          y: 0,
+          width: 1920,
+          height: 1080,
+        },
+      ]);
     if (command === "app_info") {
       return Promise.resolve({
         name: "Relay",
@@ -95,6 +108,39 @@ describe("Relay application shell", () => {
     expect(screen.getByText("16 MiB")).toBeVisible();
   });
 
+  it("requires another fingerprint and a selected display and defaults to view only", async () => {
+    window.history.replaceState(null, "", "#/remote-desktop");
+    const user = userEvent.setup();
+    render(<App />);
+    const start = await screen.findByRole("button", {
+      name: "Connect to verified host",
+    });
+    expect(start).toBeDisabled();
+    await user.click(
+      await screen.findByRole("button", { name: "Display 1 Panel" }),
+    );
+    await user.type(
+      screen.getByLabelText("Host IP address and port"),
+      "127.0.0.1:51821",
+    );
+    const peer = screen.getByLabelText("Other computer’s fingerprint");
+    await user.type(peer, "a".repeat(64));
+    expect(start).toBeDisabled();
+    await user.clear(peer);
+    await user.type(peer, "b".repeat(64));
+    await user.click(start);
+    expect(invoke).toHaveBeenCalledWith("session_start", {
+      request: {
+        address: "127.0.0.1:51821",
+        display: "screen",
+        host: false,
+        peer: "b".repeat(64),
+        control: false,
+        clipboard: false,
+        files: false,
+      },
+    });
+  });
   it("renders every navigation entry", () => {
     render(<App />);
     const labels = NAV_SECTIONS.flatMap((section) =>

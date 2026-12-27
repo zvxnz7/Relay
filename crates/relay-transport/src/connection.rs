@@ -160,6 +160,11 @@ impl RelayConnection {
         &self.connection
     }
 
+    /// Hand off the control stream after application authentication and Hello.
+    pub fn into_streams(self) -> (Connection, SendStream, RecvStream) {
+        (self.connection, self.sender, self.receiver)
+    }
+
     /// Sends one protocol message.
     ///
     /// # Errors
@@ -346,6 +351,11 @@ impl AgentSession {
     #[must_use]
     pub fn connection(&self) -> &Connection {
         &self.connection
+    }
+
+    /// Hand off the control stream after application authentication and Hello.
+    pub fn into_streams(self) -> (Connection, SendStream, RecvStream) {
+        (self.connection, self.sender, self.receiver)
     }
 
     /// Sends one protocol message.

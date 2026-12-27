@@ -2,7 +2,6 @@ import {
   ArrowRightLeft,
   Keyboard,
   Maximize,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -18,12 +17,6 @@ interface PlannedShortcut {
 
 /** The planned default global shortcuts, shown as explicitly planned. */
 const PLANNED_SHORTCUTS: PlannedShortcut[] = [
-  {
-    name: "Emergency: restore local input",
-    description:
-      "Immediately return keyboard and mouse control to this PC, no matter where the pointer currently is.",
-    icon: Zap,
-  },
   {
     name: "Switch to next device",
     description:
@@ -51,9 +44,8 @@ export function ShortcutsPage() {
       />
       <div className="max-w-2xl space-y-3 p-6">
         <p className="text-[13px] leading-relaxed text-muted-foreground">
-          Global shortcuts are registered once the input milestone lands. The
-          default set below is planned, not yet active; every shortcut will be
-          configurable here.
+          During input control, press <Kbd>Ctrl + Alt + Shift + F12</Kbd> to end
+          the session and release input.
         </p>
         {PLANNED_SHORTCUTS.map((shortcut) => (
           <Card key={shortcut.name}>

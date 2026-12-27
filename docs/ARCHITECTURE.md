@@ -1,11 +1,29 @@
 # ARCHITECTURE.md — Relay system design
 
+## Implemented desktop sessions
+
+The Tauri session commands own a `relay_agent::desktop::Desktop` manager.
+It starts a foreground worker with a fresh identity and an explicitly pinned
+peer fingerprint. The worker uses one QUIC connection with separate control,
+video, clipboard and file streams. Both endpoints must enable optional access.
+Native capture, H.264 encoding and decoding, rendering and input adapters live
+in their respective workspace crates. The controller renders a borderless
+window on the selected monitor and Windows input routing follows the pointer.
+The emergency chord or disconnect stops the session and releases input.
+
+The Linux agent can share an existing X11 display or start a private Xvfb
+terminal through `relay-agent headless`. Its display is not a security sandbox.
+Linux viewer-side input suppression and Wayland capture are unavailable.
+Only one desktop session is active per controller today. Discovery and durable
+pairing are separate prototypes. File exchange currently transfers single
+files to the Relay Inbox, and clipboard sync supports text and images.
+
 ## Stack
 
 | Concern       | Choice                                 | Notes                                                      |
 | ------------- | -------------------------------------- | ---------------------------------------------------------- |
 | Desktop shell | Tauri 2                                | Rust backend + system webview; small binaries, no Electron |
-| Backend       | Rust, Tokio (planned)                  | Async runtime arrives with networking (M1)                 |
+| Backend       | Rust, Tokio                            | Session workers and direct network transport               |
 | Frontend      | React 19 + TypeScript + Vite 8         | Strict TS, `@/` alias                                      |
 | Styling       | Tailwind CSS 4 + shadcn/ui + Lucide    | Tokens in `src/styles/globals.css`                         |
 | Theming       | next-themes                            | class strategy; dark default, light + system               |
@@ -79,7 +97,7 @@ src-tauri/
   hostname/OS/arch). It exists to prove the full IPC path: Rust → Tauri →
   typed frontend hook → rendered UI, including loading and error states.
 
-## Planned runtime architecture (M1+)
+## Planned runtime architecture
 
 ```
 ┌──────────────────────────── controller PC (Windows) ───────────────────────────┐

@@ -4,6 +4,10 @@ Milestones are sequential; each one leaves the application in a shippable,
 honest state. Estimates are deliberately coarse — they exist for ordering,
 not budgeting.
 
+Task 006 added direct foreground sessions ahead of the remaining discovery,
+persistent pairing and multi-session work. See TASKS.md and PROGRESS.md for
+the implemented scope and verification gaps.
+
 ---
 
 ## M0 — Foundation ✅ (complete, v0.1.0)

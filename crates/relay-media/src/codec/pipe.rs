@@ -257,6 +257,13 @@ impl Pipe {
                         };
                         match tx.try_send(output) {
                             Ok(()) => {}
+                            // A late decoded picture can be skipped. Never discard an
+                            // encoded packet that subsequent pictures may reference.
+                            Err(mpsc::TrySendError::Full(_))
+                                if matches!(format, OutputFormat::Bgra(_)) =>
+                            {
+                                continue;
+                            }
                             Err(mpsc::TrySendError::Full(_)) => {
                                 return Err(MediaError::Backpressure);
                             }

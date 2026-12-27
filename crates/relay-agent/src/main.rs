@@ -1,6 +1,8 @@
 //! relay-agent binary: runs the agent (default) and exposes the local
 //! approval CLI (`pair list/approve/deny`, `trust list/revoke`).
 
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod headless;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -40,6 +42,25 @@ struct Cli {
 enum Command {
     /// Run the agent (the default when no subcommand is given).
     Run,
+    /// Share a selected monitor with a single explicitly authorized peer.
+    #[cfg(feature = "desktop")]
+    Share {
+        /// One-based display number (omit to list displays).
+        #[arg(long)]
+        monitor: Option<usize>,
+        /// Allow keyboard and mouse control until release.
+        #[arg(long)]
+        control: bool,
+        /// Allow bidirectional clipboard synchronization.
+        #[arg(long)]
+        clipboard: bool,
+        /// Allow inbox file exchange.
+        #[arg(long)]
+        files: bool,
+    },
+    /// Start a temporary private X11 desktop with a terminal (Linux).
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    Headless(headless::Options),
     /// Pairing requests and local approval.
     Pair {
         #[command(subcommand)]
@@ -81,6 +102,14 @@ enum TrustCommand {
 
 fn main() {
     let mut cli = Cli::parse();
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    if let Some(Command::Headless(options)) = &cli.command {
+        if let Err(e) = headless::launch(cli.bind, options) {
+            eprintln!("Headless startup failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let data_dir = cli
         .data_dir
         .take()
@@ -97,6 +126,21 @@ fn main() {
 
 async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
     match cli.command {
+        #[cfg(all(feature = "desktop", target_os = "linux"))]
+        Some(Command::Headless(_)) => unreachable!("handled before starting Tokio"),
+        #[cfg(feature = "desktop")]
+        Some(Command::Share {
+            monitor,
+            control,
+            clipboard,
+            files,
+        }) => match share(cli.bind, monitor, control, clipboard, files).await {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("Desktop session failed: {e}");
+                1
+            }
+        },
         None | Some(Command::Run) => {
             let config = AgentConfig {
                 data_dir,
@@ -108,7 +152,13 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
             };
             match AgentRuntime::start(config).await {
                 Ok(agent) => {
+                    println!("Listening on {}. Press Ctrl+C to stop.", agent.local_addr());
+                    let stop = tokio::signal::ctrl_c().await;
                     agent.shutdown().await;
+                    if let Err(error) = stop {
+                        eprintln!("signal error: {error}");
+                        return 1;
+                    }
                     0
                 }
                 Err(error) => {
@@ -297,4 +347,73 @@ fn unix_to_string(milliseconds: u64) -> String {
         format!("{}d ago", age / 86_400_000)
     };
     format!("{age_string} ({milliseconds})")
+}
+
+#[cfg(feature = "desktop")]
+async fn share(
+    bind: Option<SocketAddr>,
+    monitor: Option<usize>,
+    control: bool,
+    clipboard: bool,
+    files: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use relay_agent::desktop::{Desktop, Request};
+    #[cfg(target_os = "linux")]
+    let mut terminal = headless::Terminal::start_if_requested()?;
+    let displays = relay_media::enumerate_displays()?;
+    for (i, d) in displays.iter().enumerate() {
+        println!(
+            "{} · {} ({} × {})",
+            i + 1,
+            d.name,
+            d.size.width,
+            d.size.height
+        )
+    }
+    let Some(index) = monitor else { return Ok(()) };
+    let display = displays
+        .get(index.checked_sub(1).ok_or("Invalid monitor")?)
+        .ok_or("Invalid monitor")?;
+    let mut desktop = Desktop::new()?;
+    println!("One-use fingerprint {}", desktop.status()?.fingerprint);
+    println!(
+        "Share {} · control {control} · clipboard {clipboard} · files {files}.",
+        display.name
+    );
+    println!("Enter the trusted controller fingerprint to authorize. Ctrl+C ends sharing.");
+    let mut peer = String::new();
+    std::io::stdin().read_line(&mut peer)?;
+    desktop.start(Request {
+        host: true,
+        address: bind.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 51821))),
+        peer: peer.trim().to_owned(),
+        display: display.id.0.clone(),
+        control,
+        clipboard,
+        files,
+    })?;
+    let mut last = String::new();
+    loop {
+        #[cfg(target_os = "linux")]
+        if let Some(term) = terminal.as_mut()
+            && term.exited()?
+        {
+            desktop.stop()?;
+            terminal = None;
+        }
+        let status = desktop.status()?;
+        if status.detail != last {
+            println!("{}", status.detail);
+            last = status.detail.clone();
+        }
+        match status.phase.as_str() {
+            "idle" => return Ok(()),
+            "error" => return Err(status.detail.into()),
+            _ => {}
+        }
+        tokio::select! {
+            r=tokio::signal::ctrl_c()=>{r?;desktop.stop()?;}
+            _=tokio::time::sleep(Duration::from_millis(150))=>{}
+        }
+    }
 }

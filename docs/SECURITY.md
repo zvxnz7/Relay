@@ -1,13 +1,13 @@
 # SECURITY.md — Relay security model
 
-Relay is a personal, LAN-only tool, but it grants one machine control over
+Relay is a personal, direct-connection tool, and it grants one machine control over
 another. The security bar is therefore "remote-control grade", even without
 a cloud in the middle.
 
 ## Principles
 
-1. **Local-first.** No cloud services, no accounts, no telemetry. Device
-   data never leaves the LAN unless the user moves it.
+1. **Local-first.** No cloud services, no accounts, no telemetry. Sessions
+   connect directly to the IP address supplied by the user.
 2. **Authenticated pairing before access.** No device can be controlled
    until it has explicitly paired. Pairing requires confirmation on both
    ends (out-of-band), so a rogue device on the LAN cannot silently attach.
@@ -20,49 +20,36 @@ a cloud in the middle.
 6. **Honest errors.** Failures surface as `AppError { kind, message }` and
    are shown to the user; security-relevant failures are never silent.
 
-## Pairing (planned, M1)
+## Desktop session authorization
 
-- Each device generates a stable identity key pair at first run; the public
-  key is advertised via mDNS alongside the device ID.
-- Pairing flow: controller initiates → target shows a confirmation (and/or
-  both show a matching short code) → user confirms → both sides derive and
-  store per-device secrets.
-- Secrets are stored per device in the local database; OS keyring storage
-  (Windows Credential Manager / libsecret) is an open decision (see
-  docs/ARCHITECTURE.md open questions) and must be resolved before pairing
-  keys ship.
-- Revocation: unpairing removes the device secret immediately; the target
-  drops the session on next message.
+- Each session uses a fresh identity. Both users exchange the full
+  fingerprints through a trusted channel and enter the other fingerprint
+  before connecting. The host rejects other identities. Verify the host
+  fingerprint on the controller as well.
+- Input, clipboard and file permissions are granted only when enabled at
+  both endpoints. Stopping the session ends access. Persistent pairing and
+  automatic discovery are separate, unfinished features.
+- QUIC with TLS 1.3 (quinn and rustls) carries control, video, clipboard and
+  files over separate streams. No custom cryptography is used.
+- Windows input routing includes Ctrl+Alt+Shift+F12 for emergency release.
+  Linux can host X11 input but cannot safely suppress input as a viewer.
 
-## Transport (planned, M1)
-
-- QUIC with TLS 1.3 (rustls) — multiplexed streams for control, input,
-  video, files and clipboard over one authenticated connection per device.
-- Connection setup re-authenticates the device key; a resumed-but-unpaired
-  connection grants nothing.
-- No custom cryptography: rustls + the platform's QUIC implementation only.
-
-## Application security (implemented, M0)
+## Application security
 
 - **CSP** (`src-tauri/tauri.conf.json`): `default-src 'self'` with narrow
   allowances for inline styles, self-hosted fonts/images and the Tauri IPC
   - Vite HMR endpoints. Must be widened deliberately, feature by feature.
 - **Capabilities** (`src-tauri/capabilities/default.json`): the main window
-  can enumerate attached monitors. The default build has no opener plugin,
-  device commands or discovery runtime. The experimental device code is
-  unreviewed and excluded from normal launches.
-- **No remote surface yet:** the default app exposes read-only app_info and
-  native_report commands. The latter enumerates displays and checks geometry
-  and size limits. It never activates capture, injection or clipboard access.
-- **Firewall rule:** Relay may need inbound LAN ports (mDNS 5353, QUIC
-  port). Firewall changes require explicit user approval — Relay will
-  propose, never apply silently.
+  can enumerate monitors and use local session commands. Capture, input and
+  clipboard access start only after explicit session authorization.
+- **Firewall:** direct connections require a reachable UDP port. Relay never
+  changes firewall settings automatically. Changes require user approval.
 
-## Data at rest (planned)
+## Data at rest
 
-- SQLite database on the controller machine holds device records, pairings,
-  monitor assignments, shortcuts and settings.
-- File transfers and shared libraries write only to user-chosen folders.
+- Desktop session identities are temporary. Received files are written to
+  `~/Relay Inbox` with unique names. Persistent device storage and shared
+  libraries remain planned.
 - Clipboard history (when implemented) is stored locally and can be capped
   or cleared by the user.
 
@@ -76,6 +63,19 @@ a cloud in the middle.
 | Webview XSS → IPC abuse           | CSP + least-privilege capabilities; Tauri IPC allow-list   |
 | Lost/stolen controller            | Local secrets + future OS keyring; unpair from target side |
 | Accidental remote control         | Emergency shortcut restores local input instantly (M2)     |
+
+## Headless Linux sessions
+
+The Linux `headless` command starts Xvfb with an Xauthority cookie and TCP
+listening disabled. It creates a terminal under the account running the agent.
+The host requires the controller's full fingerprint and the controller must
+verify the host fingerprint through a trusted channel. Permissions for input,
+clipboard and files are enabled independently for the session.
+
+Remote keyboard control grants the controller shell access as that account.
+The virtual display provides display separation and does not isolate the
+filesystem or processes. Run the agent under a dedicated unprivileged account
+when testing. Firewall changes require explicit approval.
 
 ## Rules for contributors
 

@@ -1,44 +1,32 @@
-import { Radar } from "lucide-react";
+import { Monitor } from "lucide-react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-
-/**
- * Devices: the list of paired computers. Empty until the discovery and
- * pairing milestone; the scan action is honestly disabled.
- */
+import { useSession } from "@/hooks/use-session";
 export function DevicesPage() {
+  const { session: s, active } = useSession();
+
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader
-        title="Devices"
-        description="Computers and servers paired with Relay."
-        actions={
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button disabled>
-                  <Radar aria-hidden />
-                  Scan network
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                Available with the discovery milestone
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        }
-      />
+      <PageHeader title="Devices" />
       <EmptyState
-        icon={Radar}
-        title="No devices paired"
-        description="Relay hasn't discovered or paired any computers yet. Automatic network discovery and authenticated pairing arrive in the next milestone."
+        icon={Monitor}
+        title={
+          s?.phase === "connected" ? "One paired computer" : "No devices paired"
+        }
+        description={
+          active
+            ? (s?.peer ?? "")
+            : "Pair directly using the other computer’s IP and one-use fingerprint. Trust ends when the session closes."
+        }
+        action={
+          <Button asChild>
+            <Link to="/remote-desktop">
+              {active ? "Manage session" : "Pair a computer"}
+            </Link>
+          </Button>
+        }
       />
     </div>
   );

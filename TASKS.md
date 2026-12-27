@@ -6,6 +6,18 @@ it being `ready` or explicitly approved.
 
 ---
 
+## Task 006 — Foreground remote desktop integration
+
+- [done] Direct, fingerprint-authorized QUIC sessions and native video viewer.
+- [done] Per-session input, text/image clipboard and single-file exchange.
+- [done] Select a physical monitor for the viewer and route Windows input by
+  pointer position. Emergency release is available during routing.
+- [done] Linux headless host with a private Xvfb terminal.
+- [ ] Validate an interactive Windows-to-Linux session over a reachable UDP
+      endpoint and test physical multi-monitor input routing.
+- [ ] Support simultaneous sessions on multiple monitors. The current
+      controller supports one session at a time.
+
 ## M0 — Foundation
 
 - [done] Project scaffold (Tauri 2 + React + TS + Vite)

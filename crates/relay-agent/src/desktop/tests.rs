@@ -1,0 +1,158 @@
+use super::*;
+use relay_clipboard::{Activation, Representation, Snapshot, Update};
+use relay_media::{
+    Decoder, DecoderBackend, Encoder, EncoderChoice, EncoderConfig, EncoderKind, MediaTime,
+    RawFrame, Size,
+};
+use tokio::time::timeout;
+
+#[test]
+fn stopping_a_finished_session_is_safe() -> Result<()> {
+    let mut desktop = Desktop::new()?;
+    let (tx, rx) = oneshot::channel();
+    drop(rx);
+    desktop.stop = Some(tx);
+    desktop.stop()?;
+    desktop.stop()?;
+    Ok(())
+}
+
+async fn peers() -> Result<(wire::Channels, wire::Channels, String, String)> {
+    let a = DeviceIdentity::generate()?;
+    let b = DeviceIdentity::generate()?;
+    let (tx, rx) = oneshot::channel();
+    let host = wire::connect(&a, b.device_id(), "127.0.0.1:0".parse()?, true, |addr| {
+        tx.send(addr).unwrap()
+    });
+    let client = async { wire::connect(&b, a.device_id(), rx.await?, false, |_| {}).await };
+    let (h, c) = timeout(5 * SECOND, async { tokio::try_join!(host, client) }).await??;
+    Ok((h, c, a.device_id().into(), b.device_id().into()))
+}
+
+#[tokio::test]
+async fn pair_and_exchange() -> Result<()> {
+    let (mut h, mut c, a, b) = peers().await?;
+    let payload = vec![42u8; 300_000];
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("sample.bin");
+    std::fs::write(&path, &payload)?;
+    let mut budget = 400_000;
+    let (sent, (received, name)) = timeout(10 * SECOND, async {
+        tokio::try_join!(
+            exchange::upload(&mut h.files.0, path, &a, &b),
+            exchange::download(&mut c.files.1, dir.path(), &a, &mut budget)
+        )
+    })
+    .await??;
+    assert_eq!(sent, received);
+    assert_eq!(std::fs::read(dir.path().join(name))?, payload);
+    assert_eq!(budget, 100_000);
+    let mut writer = exchange::engine(&b, &a)?;
+    let mut reader = exchange::engine(&a, &b)?;
+    writer.activate(Activation::RemoteSession)?;
+    reader.activate(Activation::RemoteSession)?;
+    let clip = Snapshot {
+        representations: vec![Representation::Text("Relay ✓".into())],
+    };
+    let (_, change) = writer.local_change(&clip)?.pop().unwrap();
+    send(&mut c.clipboard.0, &change, 8192).await?;
+    let received: Update = recv(&mut h.clipboard.1, 8192).await?;
+    assert_eq!(
+        reader.receive(&b, &received)?.unwrap().hash(8192)?,
+        clip.hash(8192)?
+    );
+    assert!(reader.receive(&b, &received)?.is_none());
+    send(&mut c.control.0, &input::Control::Release, 256).await?;
+    let release = recv(&mut h.control.1, 256).await?;
+    assert!(input::authorize(true, false, &release).is_err());
+    assert!(input::authorize(false, true, &release).is_err());
+    input::authorize(true, true, &release)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_unapproved_controller() -> Result<()> {
+    let a = DeviceIdentity::generate()?;
+    let b = DeviceIdentity::generate()?;
+    let wrong = DeviceIdentity::generate()?;
+    let (tx, rx) = oneshot::channel();
+    let host = wire::connect(
+        &a,
+        wrong.device_id(),
+        "127.0.0.1:0".parse()?,
+        true,
+        |addr| tx.send(addr).unwrap(),
+    );
+    let client = async { wire::connect(&b, a.device_id(), rx.await?, false, |_| {}).await };
+    timeout(5*SECOND,async{
+        tokio::select!{_=host=>panic!("host accepted unauthorized key"),r=client=>assert!(r.is_err())}
+    }).await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires FFmpeg"]
+async fn h264_over_quic() -> Result<()> {
+    let (mut h, mut c, _, _) = peers().await?;
+    let size = Size::new(320, 180)?;
+    let mut enc = Encoder::new(EncoderConfig {
+        input_size: size,
+        output_size: size,
+        fps: 30,
+        bitrate: 1_000_000,
+        choice: EncoderChoice::Explicit(EncoderKind::X264),
+    })?;
+    let mut decoder: Option<Decoder> = None;
+    for i in 1..=90 {
+        enc.submit(RawFrame::new(
+            size,
+            i,
+            MediaTime(i * 33333),
+            vec![i as u8; size.bgra_len()?],
+        )?)?;
+        tokio::time::sleep(Duration::from_millis(32)).await;
+        while let Some(packet) = enc.receive(Duration::ZERO)? {
+            video::write_frame(&mut h.video.0, &packet).await?;
+            let frame = timeout(SECOND, video::read_frame(&mut c.video.1, size)).await??;
+            if decoder.is_none() {
+                decoder = Some(Decoder::new(
+                    frame.config.clone().unwrap(),
+                    DecoderBackend::Auto,
+                )?)
+            }
+            let d = decoder.as_mut().unwrap();
+            d.submit(&frame)?;
+            if let Some(decoded) = d.receive(Duration::from_millis(10))? {
+                assert_eq!(decoded.frame.size, size);
+                return Ok(());
+            }
+        }
+    }
+    Err("No frame decoded before flush".into())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires two physical displays, capture permission and FFmpeg"]
+async fn physical_loopback() -> Result<()> {
+    let displays = relay_media::enumerate_displays()?;
+    let (h, c, _, _) = peers().await?;
+    let (active, mut ready) = tokio::sync::watch::channel(false);
+    let host = Shared::default();
+    let viewer = Shared::default();
+    let result = timeout(45 * SECOND, async {
+        tokio::select! {
+            r=video::publish(h.video.0,&displays[0],&host)=>r,
+            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer)=>r,
+            r=ready.changed()=>{r?;tokio::task::yield_now().await;Ok(())}
+        }
+    })
+    .await?;
+    result?;
+    assert!(viewer.lock().unwrap().frames > 0);
+    println!(
+        "{} → {}",
+        host.lock().unwrap().detail,
+        viewer.lock().unwrap().detail
+    );
+    Ok(())
+}

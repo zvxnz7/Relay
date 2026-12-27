@@ -1,0 +1,126 @@
+//! Opt-in interoperability test for an explicitly authorized disposable Xvfb host.
+//! No capture, hooks, injection or clipboard access on the controller.
+use super::*;
+use input::Control;
+use relay_clipboard::{Activation, Representation, Snapshot, Update};
+use relay_input::{InputEvent, InputKind, KeyCode, NormalizedPoint, State};
+use tokio::time::{sleep, timeout};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a dedicated Xvfb session and trusted channel for fingerprint exchange"]
+async fn isolated_host() -> Result<()> {
+    let addr = std::env::var("RELAY_TEST_XVFB_HOST")?.parse()?;
+    let id = DeviceIdentity::generate()?;
+    println!("Test controller {}", id.device_id());
+    let mut key = String::new();
+    std::io::stdin().read_line(&mut key)?;
+    let peer = key.trim();
+    if peer.len() != 64 {
+        return Err("Missing trusted host key".into());
+    }
+    let mut c = timeout(12 * SECOND, wire::connect(&id, peer, addr, false, |_| {})).await??;
+    let offer = Offer {
+        version: 1,
+        host: false,
+        control: true,
+        clipboard: true,
+        files: true,
+        width: 1280,
+        height: 720,
+        display: "test".into(),
+    };
+    send(&mut c.control.0, &offer, 4096).await?;
+    let host: Offer = recv(&mut c.control.1, 4096).await?;
+    assert!(host.control && host.host && host.files && host.clipboard && host.version == 1);
+    let size = relay_media::Size::new(host.width, host.height)?;
+    let screen = relay_media::enumerate_displays()?
+        .pop()
+        .ok_or("Missing controller display")?;
+    let (active, mut ready) = tokio::sync::watch::channel(false);
+    let state = Shared::default();
+    let mut writer = exchange::engine(id.device_id(), peer)?;
+    writer.activate(Activation::RemoteSession)?;
+    let exercise = async {
+        loop {
+            tokio::select! {
+                r=ready.changed()=>{r?;break;}
+                _=sleep(Duration::from_millis(250))=>send(&mut c.control.0,&Control::Pulse,256).await?,
+            }
+        }
+        println!("Video presented");
+        for (i, kind) in [
+            InputKind::Absolute(NormalizedPoint { x: 16384, y: 16384 }),
+            InputKind::Key {
+                key: KeyCode::A,
+                state: State::Down,
+            },
+            InputKind::Key {
+                key: KeyCode::A,
+                state: State::Up,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            send(
+                &mut c.control.0,
+                &Control::Event(InputEvent {
+                    sequence: i as u64 + 1,
+                    timestamp_us: i as u64,
+                    kind,
+                }),
+                256,
+            )
+            .await?;
+        }
+        send(&mut c.control.0, &Control::Release, 256).await?;
+        let clip = Snapshot {
+            representations: vec![Representation::Text("relay-xvfb-check".into())],
+        };
+        let (_, change) = writer.local_change(&clip)?.pop().unwrap();
+        send(&mut c.clipboard.0, &change, 8192).await?;
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("relay-check.bin");
+        std::fs::write(&path, vec![42u8; 500_000])?;
+        send(&mut c.files.0, &1u8, 8).await?;
+        let sent = exchange::upload(&mut c.files.0, path, id.device_id(), peer).await?;
+        assert_eq!(recv::<u8>(&mut c.files.1, 8).await?, 2);
+        assert_eq!(recv::<String>(&mut c.files.1, 64).await?, sent);
+        println!("File verified");
+        for _ in 0..36 {
+            send(&mut c.control.0, &Control::Pulse, 256).await?;
+            tokio::select! {
+                _=sleep(Duration::from_millis(250))=>{},
+                r=recv::<Update>(&mut c.clipboard.1,8192)=>{
+                    let r=r?;
+                    if let Some(snapshot)=writer.receive(peer,&r)? {
+                        let expected=Snapshot{representations:vec![Representation::Text("relay-xvfb-response".into())]};
+                        assert_eq!(snapshot.hash(8192)?,expected.hash(8192)?);
+                        println!("Clipboard response verified");return Ok(());
+                    }
+                }
+            }
+        }
+        Err("Missing clipboard response".into())
+    };
+    let status = async {
+        loop {
+            if !matches!(
+                recv::<Control>(&mut c.control.1, 256).await?,
+                Control::Pulse
+            ) {
+                return Err("Unexpected control".into());
+            }
+        }
+    };
+    let result = timeout(30 * SECOND, async {
+        tokio::select! {
+            r=video::view(c.video.1,&screen,size,active,&state)=>r,
+            r=exercise=>r,
+            r=status=>r,
+        }
+    })
+    .await?;
+    println!("Frames presented {}", state.lock().unwrap().frames);
+    result
+}

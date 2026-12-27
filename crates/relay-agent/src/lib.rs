@@ -13,6 +13,8 @@
 //! edits the pending-pairing JSON file and the running agent polls for the
 //! change, so a headless machine can be paired from its own console.
 
+#[cfg(feature = "desktop")]
+pub mod desktop;
 pub mod info;
 
 use std::net::SocketAddr;
