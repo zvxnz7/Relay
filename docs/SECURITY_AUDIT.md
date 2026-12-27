@@ -69,3 +69,17 @@ The Windows OSV graph had no vulnerability findings on 2026-12-27. Bincode
 1.3.3 and chrono 0.4.46 are unmaintained and remain migration items.
 Independent WAN traversal, relay deployment and physical performance remain
 unverified.
+
+## Integration review, 2026-12-27
+
+The Windows dependency graph contained ZIP extraction advisories through
+`tauri-plugin-updater` 2.12.0. The updater now requires 2.14.1 and the lockfile
+resolves ZIP 9.7.3. The Windows and Linux OSV graph checks report no in-scope
+vulnerabilities after the update. `npm audit` reports zero vulnerabilities.
+The checks still report unmaintained Bincode 1.3.3 in both graphs and Chrono
+0.4.46 in the Windows graph. These remain dependency migration items.
+
+The updater still requires signed versions. Actual signed release installation
+remains unverified until a release key and repository are configured. The
+audit covers resolved dependency graphs and selected trust boundaries. It is
+not a penetration test.
