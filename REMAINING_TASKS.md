@@ -8,14 +8,14 @@ is tracked separately from automated and virtual-display tests.
 
 - [x] Foreground encrypted H.264 desktop sessions and native viewer.
 - [x] Remote system audio with explicit permission and bounded buffering.
-- [ ] Concurrent desktop sessions.
+- [x] Concurrent desktop sessions.
 - [ ] Measure latency and verify GPU capture and input on physical Windows displays.
 - [ ] Verify a physical Windows-to-Linux session and cross-machine discovery.
 
 ## M3 — Displays and input
 
 - [ ] Interactive physical display layout with per-monitor session assignment.
-- [ ] One input router for simultaneous sessions and emergency recovery.
+- [x] One input router for simultaneous sessions and emergency recovery.
 - [ ] Verify pointer crossing on physical multi-monitor hardware.
 
 ## M4 — Files and clipboard

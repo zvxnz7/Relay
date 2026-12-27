@@ -15,8 +15,7 @@ it being `ready` or explicitly approved.
 - [done] Linux headless host with a private Xvfb terminal.
 - [ ] Validate an interactive Windows-to-Linux session over a reachable UDP
       endpoint and test physical multi-monitor input routing.
-- [ ] Support simultaneous sessions on multiple monitors. The current
-      controller supports one session at a time.
+- [done] Support simultaneous sessions on multiple monitors.
 
 ## M0 — Foundation
 
@@ -57,7 +56,7 @@ it being `ready` or explicitly approved.
 - [done] Windows input routing and emergency release are integrated.
 - [ ] Measure capture latency and validate hardware encoding and input
       routing on physical Windows displays.
-- [ ] Support simultaneous desktop sessions.
+- [done] Support simultaneous desktop sessions with one controller input hook.
 - [done] Opt-in system-output audio over a separate encrypted stream.
 
 ## M3 — Monitors & input flow

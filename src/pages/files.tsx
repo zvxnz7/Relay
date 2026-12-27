@@ -39,7 +39,12 @@ export function FilesPage() {
             <Button
               disabled={!path.trim() || busy}
               onClick={async () => {
-                if (await run("session_send_file", { path: path.trim() }))
+                if (
+                  await run("session_send_file", {
+                    path: path.trim(),
+                    id: s.id,
+                  })
+                )
                   setPath("");
               }}
             >

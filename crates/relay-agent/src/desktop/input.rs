@@ -21,15 +21,26 @@ pub(super) fn authorize(host: bool, enabled: bool, msg: &Control) -> Result<()> 
     }
     Ok(())
 }
-pub async fn drive(
-    pair: Pair,
-    local: &Display,
-    displays: Vec<Display>,
-    source: &Offer,
-    req: &Request,
-    enabled: bool,
-    ready: tokio::sync::watch::Receiver<bool>,
-) -> Result<()> {
+pub(super) struct Context<'a> {
+    pub local: &'a Display,
+    pub displays: Vec<Display>,
+    pub source: &'a Offer,
+    pub req: &'a Request,
+    pub enabled: bool,
+    pub ready: tokio::sync::watch::Receiver<bool>,
+    pub flow: Option<FlowHandle>,
+}
+
+pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
+    let Context {
+        local,
+        displays,
+        source,
+        req,
+        enabled,
+        ready,
+        flow,
+    } = context;
     let (mut tx, mut rx) = pair;
     let host = req.host;
     let inject = if enabled && host {
@@ -66,6 +77,7 @@ pub async fn drive(
         let mut pulse = Instant::now();
         let mut sequence = 0;
         let mut capture = None;
+        let mut routed = None;
         let bounds = local.bounds;
         let size = relay_media::Size::new(source.width, source.height)?;
         let viewport = Viewport::new(
@@ -83,7 +95,31 @@ pub async fn drive(
                 send(&mut tx, &Control::Pulse, 256).await?;
                 pulse = Instant::now();
             }
-            if enabled && capture.is_none() && (host || *ready.borrow()) {
+            if let Some(flow) = flow
+                .as_ref()
+                .filter(|_| enabled && !host && routed.is_none() && *ready.borrow())
+            {
+                let target = RemoteTarget {
+                    // The local display ID identifies this session inside the flow.
+                    device_id: local.id.0.clone(),
+                    display_id: source.display.clone(),
+                    size,
+                };
+                routed = Some(flow.register(local.clone(), target)?);
+            }
+            if let Some((lease, incoming)) = &mut routed {
+                if let Some(reason) = lease.reason() {
+                    return Err(reason.into());
+                }
+                for _ in 0..64 {
+                    let Ok(message) = incoming.try_recv() else {
+                        break;
+                    };
+                    tokio::time::timeout(Duration::from_millis(500), send(&mut tx, &message, 256))
+                        .await??;
+                }
+            }
+            if enabled && capture.is_none() && (host || (flow.is_none() && *ready.borrow())) {
                 let (router, mode) = if host {
                     // Local emergency chord only. Never transmit observed host events.
                     (

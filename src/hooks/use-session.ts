@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "@/lib/tauri";
 
 export interface Session {
+  id: string;
   phase: "idle" | "connecting" | "connected" | "error";
   fingerprint: string;
   host: boolean;
@@ -32,16 +33,17 @@ export interface MonitorOption {
   height: number;
 }
 export function useSessionManager() {
-  const [session, setSession] = useState<Session>();
+  const [sessions, setSessions] = useState<Session[]>();
+  const [selectedId, selectSession] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const serial = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++serial.current;
     try {
-      const current = await invoke<Session>("session_status");
+      const current = await invoke<Session[]>("sessions_list");
       if (serial.current === id) {
-        setSession(current);
+        setSessions(current);
         setError("");
       }
     } catch (e) {
@@ -74,10 +76,42 @@ export function useSessionManager() {
       setBusy(false);
     }
   }
-  const active =
-    session?.phase === "connected" || session?.phase === "connecting";
-  return { session, error: error || failure, busy, run, active };
+  const live = (sessions ?? []).filter(
+    (s) => s.phase === "connected" || s.phase === "connecting",
+  );
+  const session =
+    sessions === undefined
+      ? undefined
+      : (live.find((s) => s.id === selectedId) ??
+        live[0] ??
+        sessions[0] ??
+        idleSession);
+  return {
+    session,
+    sessions: sessions ?? [],
+    live,
+    selectSession,
+    error: error || failure,
+    busy,
+    run,
+    active: live.length > 0,
+  };
 }
+const idleSession: Session = {
+  id: "",
+  phase: "idle",
+  fingerprint: "",
+  host: false,
+  peer: "",
+  display: "",
+  control: false,
+  clipboard: false,
+  files: false,
+  audio: false,
+  frames: 0,
+  detail: "",
+  transfer: "",
+};
 export const SessionContext = createContext<ReturnType<
   typeof useSessionManager
 > | null>(null);

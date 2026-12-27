@@ -194,3 +194,14 @@ transport (see docs/ROADMAP.md M1).
   separate QUIC stream. The QUIC server stream limit now covers audio.
 - Windows audio conversion and QUIC exchange are tested automatically.
   Physical audio capture/playback and Linux audio devices remain unverified.
+
+## Task 010 — Concurrent desktop sessions (2026-12-27)
+
+- Added independent foreground views on distinct physical displays and a
+  session list with targeted disconnects and file sends.
+- Centralized Windows input suppression in one monitor flow. Layout changes
+  release remote input and rebuild the hook. Failure or emergency release ends
+  control sessions.
+- Automated tests cover routing across negative and positive monitor
+  coordinates, release ordering, duplicate assignments and cancellation.
+  Windows physical multi-monitor handoff and concurrent video remain unverified.

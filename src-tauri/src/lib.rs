@@ -16,7 +16,7 @@ pub fn run() {
         .setup(commands::devices::setup)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
-            commands::session::session_status,
+            commands::session::sessions_list,
             commands::session::session_start,
             commands::session::session_stop,
             commands::session::session_displays,

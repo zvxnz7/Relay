@@ -237,3 +237,15 @@ low-bandwidth scheduling and duration fixes with their regression test.
 the workspace and subsequently extended. Replacing the workspace with the
 older branch would discard those integrations. Scoped file access and
 explicit clipboard synchronization remain required.
+
+## D018 — One input hook for concurrent views
+
+**Status:** accepted (2026-12-27)
+
+**Decision:** assign each controller view to one physical display and route
+all views through a single native input capture. Release remote input before
+rebuilding the hook when the set of views changes. Keep sharing exclusive.
+
+**Rationale:** independent global hooks can compete for suppression and leave
+keys held on a remote machine. A single router owns the physical layout,
+tracks each target and closes the affected sessions on input failure.

@@ -125,7 +125,7 @@ export function Sidebar() {
             disabled={busy}
             onClick={() => void run("session_stop")}
           >
-            End session
+            End all sessions
           </Button>
         )}
         <ThemeMenu />

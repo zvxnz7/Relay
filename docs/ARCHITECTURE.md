@@ -15,9 +15,12 @@ The emergency chord or disconnect stops the session and releases input.
 The Linux agent can share an existing X11 display or start a private Xvfb
 terminal through `relay-agent headless`. Its display is not a security sandbox.
 Linux viewer-side input suppression and Wayland capture are unavailable.
-Only one desktop session is active per controller today. File exchange currently
-transfers single files to the Relay Inbox, and clipboard sync supports text and
-images.
+The controller can open one view per physical display, up to 16 views. A single
+input flow owns the native hook and routes events to the assigned sessions.
+Changing the layout releases remote input before the hook is rebuilt.
+Sharing a local display remains exclusive with viewing sessions. File exchange
+currently transfers single files to the Relay Inbox, and clipboard sync supports
+text and images.
 
 Desktop protocol version 2 adds an independently authorized audio stream.
 Windows uses WASAPI loopback and the default output device through CPAL.

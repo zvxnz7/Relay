@@ -7,6 +7,7 @@ import App from "@/App";
 import { NAV_SECTIONS } from "@/lib/nav";
 
 const fixtures = vi.hoisted(() => ({
+  sessions: [] as Record<string, unknown>[],
   devices: [] as {
     deviceId: string;
     name: string;
@@ -29,8 +30,8 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((command: string) => {
-    if (command === "session_status")
-      return Promise.resolve({ phase: "idle", fingerprint: "a".repeat(64) });
+    if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
+    if (command === "session_stop") return Promise.resolve();
     if (command === "devices_list") return Promise.resolve(fixtures.devices);
     if (command === "host_status")
       return Promise.resolve({
@@ -79,8 +80,40 @@ vi.mock("@tauri-apps/api/window", () => ({
 describe("Relay application shell", () => {
   beforeEach(() => {
     fixtures.devices.length = 0;
+    fixtures.sessions.length = 0;
     fixtures.pending.length = 0;
     window.history.replaceState(null, "", "#/overview");
+  });
+
+  it("shows independent sessions and disconnects the selected view", async () => {
+    fixtures.sessions.push(
+      {
+        id: "view:left",
+        phase: "connected",
+        host: false,
+        display: "Left",
+        detail: "Viewing",
+        peer: "a",
+      },
+      {
+        id: "view:right",
+        phase: "connected",
+        host: false,
+        display: "Right",
+        detail: "Viewing",
+        peer: "b",
+      },
+    );
+    window.history.replaceState(null, "", "#/remote-desktop");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("Viewing · Left")).toBeVisible();
+    expect(screen.getByText("Viewing · Right")).toBeVisible();
+    await user.click(
+      screen.getAllByRole("button", { name: "Select session" })[1]!,
+    );
+    await user.click(screen.getAllByRole("button", { name: "Disconnect" })[1]!);
+    expect(invoke).toHaveBeenCalledWith("session_stop", { id: "view:right" });
   });
 
   it("opens each sidebar destination and highlights the current link", async () => {

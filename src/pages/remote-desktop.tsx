@@ -118,7 +118,7 @@ const permissions = [
   ],
 ] as const;
 function PairForm() {
-  const { run, busy } = useSession();
+  const { run, busy, live } = useSession();
   const displays = useSessionDisplays();
   const devices = useDevices();
   const hostStatus = useHost();
@@ -191,6 +191,7 @@ function PairForm() {
               <Button
                 type="button"
                 key={String(value)}
+                disabled={value ? live.length > 0 : live.some((s) => s.host)}
                 variant={host === value ? "default" : "outline"}
                 aria-pressed={host === value}
                 onClick={() => {
@@ -320,7 +321,8 @@ function PairForm() {
   );
 }
 export function RemoteDesktopPage() {
-  const { session: s, error, active, run, busy } = useSession();
+  const { session, sessions, live, selectSession, error, run, busy } =
+    useSession();
   return (
     <div>
       <PageHeader
@@ -328,13 +330,13 @@ export function RemoteDesktopPage() {
         description="Direct encrypted sessions over QUIC and TLS 1.3."
       />
       <div className="space-y-4 p-6">
-        {(error || s?.phase === "error") && (
+        {error && (
           <p role="alert" className="text-sm text-destructive">
-            {error || s?.detail}
+            {error}
           </p>
         )}
-        {s && active ? (
-          <Card>
+        {sessions.map((s) => (
+          <Card key={s.id}>
             <CardHeader>
               <CardTitle>
                 {s.host ? "Sharing" : "Viewing"} · {s.display}
@@ -359,20 +361,37 @@ export function RemoteDesktopPage() {
                 Press Ctrl + Alt + Shift + F12 during control for emergency
                 release.
               </p>
-              <Button
-                variant="destructive"
-                disabled={busy}
-                onClick={() => void run("session_stop")}
-              >
-                Disconnect
-              </Button>
+              {s.phase === "error" && (
+                <p role="alert" className="text-destructive">
+                  {s.detail}
+                </p>
+              )}
+              {s.phase !== "error" && (
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={session?.id === s.id}
+                    onClick={() => selectSession(s.id)}
+                  >
+                    Select session
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => void run("session_stop", { id: s.id })}
+                  >
+                    Disconnect
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
-        ) : s ? (
+        ))}
+        {session && !live.some((s) => s.host) ? (
           <PairForm />
-        ) : (
-          !error && "Loading…"
-        )}
+        ) : !session && !error ? (
+          "Loading…"
+        ) : null}
       </div>
     </div>
   );

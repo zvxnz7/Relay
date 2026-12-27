@@ -1,6 +1,7 @@
 //! Foreground, one-use desktop sessions with mutual out-of-band public key pinning.
 mod audio;
 mod exchange;
+mod flow;
 mod input;
 #[cfg(test)]
 mod lan_test;
@@ -8,6 +9,8 @@ mod lan_test;
 mod tests;
 mod video;
 mod wire;
+
+pub use flow::{Flow, FlowHandle};
 
 use relay_identity::{DataRole, DeviceIdentity, default_data_dir};
 use relay_media::Display;
@@ -137,6 +140,18 @@ impl Desktop {
         Ok(())
     }
     pub fn start(&mut self, req: Request) -> Result<()> {
+        self.start_inner(req, None)
+    }
+
+    /// Route controller input through the application-wide monitor flow.
+    pub fn start_with_flow(&mut self, req: Request, flow: FlowHandle) -> Result<()> {
+        if req.host {
+            return Err("A host session cannot use controller input flow".into());
+        }
+        self.start_inner(req, Some(flow))
+    }
+
+    fn start_inner(&mut self, req: Request, flow: Option<FlowHandle>) -> Result<()> {
         let status = self.status()?;
         if req.peer.len() != 64
             || !req.peer.bytes().all(|b| b.is_ascii_hexdigit())
@@ -200,7 +215,7 @@ impl Desktop {
                                 biased;
                                 _=rx=>Ok(()),
                                 result=watch_trust(trust_directory, &trust_peer)=>result,
-                                result=run(id,req,display,displays,files,&shared)=>result
+                                result=run(id,req,display,displays,files,flow,&shared)=>result
                             }
                         })
                     }))
@@ -267,6 +282,7 @@ async fn run(
     display: Display,
     displays: Vec<Display>,
     files: mpsc::Receiver<PathBuf>,
+    flow: Option<FlowHandle>,
     state: &Shared,
 ) -> Result<()> {
     let host = req.host;
@@ -321,7 +337,9 @@ async fn run(
     };
     let result = tokio::select! {
         r=video=>r,
-        r=input::drive(channels.control,&display,displays,source,&req,control,ready)=>r,
+        r=input::drive(channels.control,input::Context {
+            local:&display, displays, source, req:&req, enabled:control, ready, flow,
+        })=>r,
         r=exchange::clipboard(channels.clipboard,clip,id.device_id(),&req.peer)=>r,
         r=exchange::files(channels.files,exchange,files,id.device_id(),&req.peer,state)=>r,
         r=audio::stream(channels.audio,host,audio)=>r,
