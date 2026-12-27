@@ -233,6 +233,10 @@ impl Pool {
     }
 
     fn send_file(&mut self, id: Option<&str>, path: PathBuf) -> Result<()> {
+        self.send_files(id, vec![path])
+    }
+
+    fn send_files(&mut self, id: Option<&str>, paths: Vec<PathBuf>) -> Result<()> {
         let id = match id {
             Some(id) => id.to_owned(),
             None => {
@@ -251,7 +255,7 @@ impl Pool {
         self.desktops
             .get_mut(&id)
             .ok_or_else(|| error("Session no longer exists"))?
-            .send_file(path)
+            .send_files(paths)
             .map_err(error)
     }
     fn library_request(
@@ -298,6 +302,20 @@ pub fn session_send_file(
         .lock()
         .map_err(error)?
         .send_file(id.as_deref(), path)
+}
+
+/// Queue one native file-drop selection for an authorized desktop session.
+#[tauri::command]
+pub fn session_send_files(
+    state: State<'_, Session>,
+    paths: Vec<PathBuf>,
+    id: Option<String>,
+) -> Result<()> {
+    state
+        .0
+        .lock()
+        .map_err(error)?
+        .send_files(id.as_deref(), paths)
 }
 
 /// Browse or download from a host's explicitly shared read-only libraries.

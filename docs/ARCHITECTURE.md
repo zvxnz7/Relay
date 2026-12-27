@@ -76,6 +76,9 @@ process. Copied regular files require separate consent on both endpoints.
 A bounded clipboard offer triggers a local paste dialog on the receiver before
 it requests contents. Windows uses a cancellable native dialog and Linux uses
 Zenity in a graphical session. An unavailable dialog declines the offer.
+Native drops queue up to 16 regular files as one selection. Sources are
+validated before the first offer and transferred sequentially within the
+receiver's 1 GiB and 64-file session limits.
 
 ## Management
 

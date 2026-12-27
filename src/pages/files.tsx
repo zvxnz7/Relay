@@ -133,21 +133,14 @@ export function FilesPage() {
         if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)
           return;
         setFailure("");
-        void (async () => {
-          try {
-            for (const dropped of event.payload.type === "drop"
-              ? event.payload.paths
-              : []) {
-              await invoke("session_send_file", {
-                id: sessionId,
-                path: dropped,
-              });
-            }
-            setMessage("Files queued for transfer");
-          } catch (e) {
-            setFailure(errorMessage(e));
-          }
-        })();
+        setMessage("");
+        void invoke("session_send_files", {
+          id: sessionId,
+          paths: event.payload.paths,
+        }).then(
+          () => setMessage("Files queued for transfer"),
+          (e) => setFailure(errorMessage(e)),
+        );
       })
       .then(
         (stop) => {
@@ -386,8 +379,8 @@ export function FilesPage() {
                   className="space-y-2 rounded-lg border border-dashed p-4"
                 >
                   <p className="text-sm text-muted-foreground">
-                    <Upload className="mr-1 inline size-4" /> Drop local files
-                    here or enter an absolute path.
+                    <Upload className="mr-1 inline size-4" /> Drop up to 16
+                    local files here or enter an absolute path.
                   </p>
                   <Input
                     aria-label="Local file path"

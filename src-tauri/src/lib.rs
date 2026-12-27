@@ -26,6 +26,7 @@ pub fn run() {
             commands::session::session_stop,
             commands::session::session_displays,
             commands::session::session_send_file,
+            commands::session::session_send_files,
             commands::session::library_request,
             commands::session::drag_downloaded,
             commands::session::libraries_list,

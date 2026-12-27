@@ -7,6 +7,35 @@ use relay_media::{
 use tokio::time::timeout;
 
 #[test]
+fn local_file_selections_are_queued_as_one_bounded_operation() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let paths = vec![temp.path().join("one.txt"), temp.path().join("two.txt")];
+    let mut desktop = Desktop::new()?;
+    let (tx, mut rx) = mpsc::channel(1);
+    desktop.outgoing = Some(tx);
+    assert!(desktop.send_files(paths.clone()).is_err());
+    {
+        let mut state = desktop.state.lock().unwrap();
+        state.phase = "connected".into();
+        state.files = true;
+    }
+    assert!(desktop.send_files(Vec::new()).is_err());
+    assert!(desktop.send_files(vec!["relative.txt".into()]).is_err());
+    assert!(
+        desktop
+            .send_files(vec![paths[0].clone(); MAX_FILE_SELECTION + 1])
+            .is_err()
+    );
+    desktop.send_files(paths.clone())?;
+    assert!(desktop.send_files(paths.clone()).is_err());
+    let intent = rx.try_recv()?;
+    assert_eq!(intent.paths, paths);
+    assert!(!intent.clipboard);
+    assert!(rx.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn desktop_session_rejects_peers_without_paste_approval() -> Result<()> {
     let mut offer = Offer {
         version: DESKTOP_PROTOCOL_VERSION,

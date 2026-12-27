@@ -1,6 +1,6 @@
 //! Bounded, resumable file exchange. A checkpoint is local to the authenticated
 //! peer and is reused only for an identical name, size and BLAKE3 digest.
-use super::{Result, Shared, clipboard_approval, exchange, recv, send, update};
+use super::{MAX_FILE_SELECTION, Result, Shared, clipboard_approval, exchange, recv, send, update};
 use relay_files::{
     RelPath,
     transfer::{
@@ -19,7 +19,7 @@ use uuid::Uuid;
 const BLOCK: usize = 128 * 1024;
 const LIMIT: u64 = 1024 * 1024 * 1024;
 const CHECKPOINT_INTERVAL: u64 = 4 * 1024 * 1024;
-const MAX_CLIPBOARD_FILES: usize = 16;
+const MAX_SESSION_FILES: usize = 64;
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 pub(super) struct Intent {
@@ -62,7 +62,7 @@ fn needs_paste_confirmation(
     if !enabled
         || batch.id.is_nil()
         || batch.count == 0
-        || batch.count > MAX_CLIPBOARD_FILES
+        || batch.count > MAX_FILE_SELECTION
         || batch.index >= batch.count
     {
         return Err("Clipboard file sharing is not authorized".into());
@@ -300,29 +300,39 @@ pub(super) struct Session<'a> {
 }
 
 pub(super) async fn drive(
+    files: super::Pair,
+    receipts: super::Pair,
+    outgoing: &mut mpsc::Receiver<Intent>,
+    session: Session<'_>,
+) -> Result<()> {
+    if !session.enabled {
+        return std::future::pending().await;
+    }
+    let root = exchange::inbox()?;
+    drive_in(files, receipts, outgoing, session, &root).await
+}
+
+async fn drive_in(
     (mut tx, mut rx): super::Pair,
     (mut ack_tx, mut ack_rx): super::Pair,
     outgoing: &mut mpsc::Receiver<Intent>,
     session: Session<'_>,
+    root: &Path,
 ) -> Result<()> {
     let Session {
-        enabled,
+        enabled: _,
         clipboard_files,
         me,
         peer,
         state,
     } = session;
-    if !enabled {
-        return std::future::pending().await;
-    }
-    let root = exchange::inbox()?;
     let read = async {
         let mut budget = LIMIT;
         let mut count = 0usize;
         let mut batch: Option<(Uuid, usize, Vec<PathBuf>)> = None;
         let mut last_prompt: Option<Instant> = None;
         loop {
-            if count >= 64 {
+            if count >= MAX_SESSION_FILES {
                 return Err("Session file limit reached".into());
             }
             let offer: Offer = recv(&mut rx, 16384).await?;
@@ -366,7 +376,7 @@ pub(super) async fn drive(
                 }
             }
             let (path, clipboard) =
-                receive_one(&mut rx, &mut ack_tx, &root, peer, state, offer, &mut budget).await?;
+                receive_one(&mut rx, &mut ack_tx, root, peer, state, offer, &mut budget).await?;
             if let Some(b) = clipboard {
                 if b.index == 0 {
                     batch = Some((b.id, b.count, Vec::new()));
@@ -401,17 +411,46 @@ pub(super) async fn drive(
         }
     };
     let write = async {
+        let mut remaining = LIMIT;
+        let mut offered = 0usize;
         while let Some(intent) = outgoing.recv().await {
             if intent.paths.is_empty()
-                || intent.paths.len() > MAX_CLIPBOARD_FILES
+                || intent.paths.len() > MAX_FILE_SELECTION
                 || (intent.clipboard && !clipboard_files)
             {
                 update(state, |s| s.transfer = "Invalid file selection".into());
                 continue;
             }
-            let batch_id = Uuid::new_v4();
             let count = intent.paths.len();
-            for (index, path) in intent.paths.into_iter().enumerate() {
+            if count > MAX_SESSION_FILES - offered {
+                update(state, |s| s.transfer = "Session file limit reached".into());
+                continue;
+            }
+            // Validate the entire selection before sending its first offer.
+            let (paths, validation) = tokio::task::spawn_blocking(move || {
+                let result: Result<u64> = intent.paths.iter().try_fold(0u64, |total, path| {
+                    total
+                        .checked_add(exchange::validate_source(path)?)
+                        .ok_or_else(|| "File selection is too large".into())
+                });
+                (intent.paths, result)
+            })
+            .await?;
+            match validation {
+                Ok(size) if size <= remaining => {}
+                Ok(_) => {
+                    update(state, |s| s.transfer = "Session byte limit reached".into());
+                    continue;
+                }
+                Err(error) => {
+                    update(state, |s| {
+                        s.transfer = format!("Cannot send selection: {error}")
+                    });
+                    continue;
+                }
+            }
+            let batch_id = Uuid::new_v4();
+            for (index, path) in paths.into_iter().enumerate() {
                 update(state, |s| s.transfer = "Preparing file…".into());
                 let (me, peer) = (me.to_owned(), peer.to_owned());
                 let offer =
@@ -428,12 +467,19 @@ pub(super) async fn drive(
                     index,
                     count,
                 });
+                let size = offer.manifest.validate()?;
+                if size > remaining {
+                    update(state, |s| s.transfer = "Session byte limit reached".into());
+                    break;
+                }
+                offered += 1;
                 if !send_one(&mut tx, &mut ack_rx, offer, batch, state).await? {
                     update(state, |s| {
                         s.transfer = "Recipient declined the file transfer".into()
                     });
                     break;
                 }
+                remaining -= size;
             }
         }
         Err("File queue closed".into())
@@ -444,6 +490,98 @@ pub(super) async fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn transfers_multiple_files_after_validating_the_whole_selection() -> Result<()> {
+        let (host, client, host_id, client_id) = super::super::tests::peers().await?;
+        let temp = tempfile::tempdir()?;
+        let inbox = temp.path().join("received");
+        let host_inbox = temp.path().join("host");
+        std::fs::create_dir(&inbox)?;
+        std::fs::create_dir(&host_inbox)?;
+        let first = temp.path().join("one.txt");
+        let second = temp.path().join("żółć.txt");
+        std::fs::write(&first, b"one")?;
+        std::fs::write(&second, b"two")?;
+        let (sender, mut host_rx) = mpsc::channel(2);
+        let (_client_sender, mut client_rx) = mpsc::channel(2);
+        let host_state = Shared::default();
+        let client_state = Shared::default();
+        let host_drive = drive_in(
+            host.files,
+            host.receipts,
+            &mut host_rx,
+            Session {
+                enabled: true,
+                clipboard_files: false,
+                me: &host_id,
+                peer: &client_id,
+                state: &host_state,
+            },
+            &host_inbox,
+        );
+        let client_drive = drive_in(
+            client.files,
+            client.receipts,
+            &mut client_rx,
+            Session {
+                enabled: true,
+                clipboard_files: false,
+                me: &client_id,
+                peer: &host_id,
+                state: &client_state,
+            },
+            &inbox,
+        );
+        let check = async {
+            sender
+                .send(Intent {
+                    paths: vec![first.clone(), temp.path().to_owned()],
+                    clipboard: false,
+                })
+                .await?;
+            while !host_state
+                .lock()
+                .unwrap()
+                .transfer
+                .starts_with("Cannot send selection")
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert_eq!(std::fs::read_dir(&inbox)?.count(), 0);
+            sender
+                .send(Intent {
+                    paths: vec![first, second],
+                    clipboard: false,
+                })
+                .await?;
+            loop {
+                let files = std::fs::read_dir(&inbox)?
+                    .filter_map(|entry| {
+                        let entry = entry.ok()?;
+                        entry.file_type().ok()?.is_file().then_some(entry.path())
+                    })
+                    .collect::<Vec<_>>();
+                if files.len() == 2
+                    && host_state.lock().unwrap().transfer == "File verified by recipient"
+                {
+                    let mut contents = files
+                        .iter()
+                        .map(std::fs::read)
+                        .collect::<std::io::Result<Vec<_>>>()?;
+                    contents.sort();
+                    assert_eq!(contents, [b"one".to_vec(), b"two".to_vec()]);
+                    return Ok::<(), Box<dyn std::error::Error + Send + Sync>>(());
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            result = host_drive => Err(format!("Host file stream ended early: {result:?}").into()),
+            result = client_drive => Err(format!("Client file stream ended early: {result:?}").into()),
+            result = tokio::time::timeout(Duration::from_secs(10), check) => { result??; Ok(()) },
+        }
+    }
 
     #[test]
     fn clipboard_batch_requires_one_local_confirmation_and_ordered_items() {

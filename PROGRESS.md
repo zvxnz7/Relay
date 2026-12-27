@@ -395,3 +395,11 @@ transport (see docs/ROADMAP.md M1).
   private filesystem. Launch reached WebKit, which failed to start its sandbox
   because nested user namespaces were denied. No system packages or security
   settings were changed. The installed-package launch remains unverified.
+
+### Native multi-file drops
+
+- Queue a native drop as one selection and validate every source before sending
+  the first file. The sender enforces the receiver's session byte and file limits.
+- Windows workspace checks, Clippy and tests passed, including a loopback QUIC
+  transfer of two files and rejection of an invalid selection. Frontend checks,
+  23 tests and the production build passed. Physical drag gestures remain untested.

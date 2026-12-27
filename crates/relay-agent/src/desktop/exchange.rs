@@ -72,7 +72,7 @@ pub async fn clipboard(
                             // Never echo files published by Relay back to another session.
                             let root = inbox()?.canonicalize()?;
                             let paths = change.local_files;
-                            let valid = paths.len() <= 16 && paths.iter().all(|p| {
+                            let valid = paths.len() <= MAX_FILE_SELECTION && paths.iter().all(|p| {
                                 p.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= FILE_LIMIT)
                                     && p.canonicalize().is_ok_and(|p| !p.starts_with(&root))
                             });
@@ -105,11 +105,27 @@ pub(super) fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedSha
     )?;
     Ok(shares.open(id, peer)?)
 }
-pub(super) fn prepare(path: PathBuf, me: String, peer: String) -> Result<PreparedTransfer> {
+pub(super) fn validate_source(path: &Path) -> Result<u64> {
+    if !path.is_absolute() {
+        return Err("Select an absolute file path".into());
+    }
     let info = path.symlink_metadata()?;
-    if !path.is_absolute() || !info.is_file() || info.len() > FILE_LIMIT {
+    if !info.is_file() || info.len() > FILE_LIMIT {
         return Err("Select one regular file of at most 1 GiB".into());
     }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid file name")?;
+    if name.len() > 150 {
+        return Err("File name exceeds the 150-byte transfer limit".into());
+    }
+    RelPath::new(name)?;
+    Ok(info.len())
+}
+
+pub(super) fn prepare(path: PathBuf, me: String, peer: String) -> Result<PreparedTransfer> {
+    validate_source(&path)?;
     let root = path.parent().ok_or("Missing source folder")?;
     let name = path
         .file_name()
@@ -121,6 +137,7 @@ pub(super) fn prepare(path: PathBuf, me: String, peer: String) -> Result<Prepare
         &[RelPath::new(name)?],
     )?)
 }
+
 #[cfg(test)]
 pub(super) async fn upload(
     tx: &mut quinn::SendStream,
@@ -204,4 +221,23 @@ pub(super) fn inbox() -> Result<PathBuf> {
         return Err("Invalid Relay Inbox".into());
     }
     Ok(root)
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn validates_local_selection_before_transfer() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("żółć.txt");
+        std::fs::write(&file, b"sample")?;
+        assert_eq!(validate_source(&file)?, 6);
+        assert!(validate_source(temp.path()).is_err());
+        assert!(validate_source(Path::new("relative.txt")).is_err());
+        let long = temp.path().join(format!("{}.txt", "é".repeat(80)));
+        std::fs::write(&long, b"sample")?;
+        assert!(validate_source(&long).is_err());
+        Ok(())
+    }
 }

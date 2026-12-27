@@ -15,6 +15,9 @@ mod wire;
 
 pub use flow::{Flow, FlowHandle};
 
+/// Maximum number of regular files accepted in one local selection.
+pub const MAX_FILE_SELECTION: usize = 16;
+
 use relay_identity::{DataRole, DeviceIdentity, default_data_dir};
 use relay_media::Display;
 use relay_pairing::TrustStore;
@@ -151,15 +154,27 @@ impl Desktop {
         Ok(())
     }
     pub fn send_file(&mut self, path: PathBuf) -> Result<()> {
+        self.send_files(vec![path])
+    }
+
+    /// Queue a selection as one bounded operation. File contents are prepared
+    /// by the transfer worker after the selection has been accepted.
+    pub fn send_files(&mut self, paths: Vec<PathBuf>) -> Result<()> {
+        if paths.is_empty()
+            || paths.len() > MAX_FILE_SELECTION
+            || paths.iter().any(|p| !p.is_absolute())
+        {
+            return Err("Select up to 16 files using absolute paths".into());
+        }
         let status = self.status()?;
-        if status.phase != "connected" || !status.files || !path.is_absolute() {
-            return Err("File exchange requires permission and an absolute file path".into());
+        if status.phase != "connected" || !status.files {
+            return Err("File exchange requires an authorized session".into());
         }
         self.outgoing
             .as_ref()
             .ok_or("Session ended")?
             .try_send(resumable::Intent {
-                paths: vec![path],
+                paths,
                 clipboard: false,
             })?;
         Ok(())
