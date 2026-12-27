@@ -468,9 +468,66 @@ fn task_name(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"\\ _.()-".contains(&b))
 }
 
+fn timer_name(value: &str) -> bool {
+    valid_service_name(value) && value.ends_with(".timer")
+}
+
+fn timer_service(value: &str) -> Option<&str> {
+    let value = value.trim();
+    (valid_service_name(value) && value.ends_with(".service")).then_some(value)
+}
+
+#[derive(Deserialize)]
+struct SystemdTimer {
+    unit: String,
+    activates: Option<String>,
+}
+
+fn timer_inventory(output: &str) -> Result<AdminResponse> {
+    let timers: Vec<SystemdTimer> = serde_json::from_str(output)?;
+    let truncated = timers.len() > LIMIT;
+    let tasks = timers
+        .into_iter()
+        .take(LIMIT)
+        .filter(|timer| timer_name(&timer.unit))
+        .map(|timer| ScheduledTask {
+            name: timer.unit,
+            state: timer.activates.map_or_else(
+                || "Activation unknown".into(),
+                |unit| format!("Triggers {unit}"),
+            ),
+        })
+        .collect();
+    Ok(AdminResponse::Tasks { tasks, truncated })
+}
+
+async fn run_timer(name: &str) -> Result<()> {
+    if !timer_name(name) {
+        return Err("Invalid systemd timer".into());
+    }
+    // Resolve the activated unit on the host. A controller cannot supply an
+    // arbitrary service name in place of a timer.
+    let triggers = command_output(
+        "systemctl",
+        &["show", "--property=Triggers", "--value", "--", name],
+    )
+    .await?;
+    let service = timer_service(&triggers).ok_or("Timer does not activate a single service")?;
+    command_output("systemctl", &["--no-ask-password", "start", "--", service]).await?;
+    Ok(())
+}
+
 async fn tasks() -> Result<AdminResponse> {
+    if cfg!(target_os = "linux") {
+        let output = command_output(
+            "systemctl",
+            &["list-timers", "--all", "--no-pager", "--output=json"],
+        )
+        .await?;
+        return timer_inventory(&output);
+    }
     if !cfg!(windows) {
-        return Err("Scheduled task management requires Windows".into());
+        return Err("Scheduled task management requires Windows or systemd".into());
     }
     #[derive(Deserialize)]
     struct Task {
@@ -615,10 +672,13 @@ pub(crate) async fn execute(request: AdminRequest, directory: &Path) -> Result<A
             confirmed: confirm,
         } => {
             confirmed(confirm)?;
-            if !cfg!(windows) || !task_name(&name) {
-                return Err("Invalid Windows scheduled task".into());
+            if cfg!(target_os = "linux") {
+                run_timer(&name).await?;
+            } else if cfg!(windows) && task_name(&name) {
+                command_output("schtasks.exe", &["/Run", "/TN", &name]).await?;
+            } else {
+                return Err("Invalid scheduled task".into());
             }
-            command_output("schtasks.exe", &["/Run", "/TN", &name]).await?;
             Ok(AdminResponse::Completed)
         }
     }
@@ -637,8 +697,25 @@ mod tests {
         assert!(confirmed(false).is_err());
         assert!(task_name(r"\Microsoft\Task 1"));
         assert!(!task_name(r"\task' & whoami"));
+        assert!(timer_name("backup.timer"));
+        assert!(!timer_name("--evil.timer"));
+        assert_eq!(timer_service("backup.service\n"), Some("backup.service"));
+        assert_eq!(timer_service("a.service b.service"), None);
+        assert_eq!(timer_service("--evil.service"), None);
         assert_eq!(percent("12.5%"), Some(12.5));
         assert_eq!(percent("NaN%"), None);
+    }
+
+    #[test]
+    fn timer_inventory_uses_only_valid_timer_units() {
+        let result = timer_inventory(r#"[{"unit":"backup.timer","activates":"backup.service"},{"unit":"--bad.timer","activates":null}]"#).unwrap();
+        let AdminResponse::Tasks { tasks, truncated } = result else {
+            panic!("expected tasks")
+        };
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].name, "backup.timer");
+        assert_eq!(tasks[0].state, "Triggers backup.service");
+        assert!(!truncated);
     }
 
     #[test]

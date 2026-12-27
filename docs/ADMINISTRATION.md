@@ -23,7 +23,8 @@ Compose projects. Container terminals use the host's Docker CLI and
 configuration on the host. Projects with missing or multiple configuration
 files must be managed locally. Compose down removes containers and networks.
 
-Linux service management uses systemd and the journal. Windows uses the
+Linux service management uses systemd and the journal. Scheduled tasks lists
+systemd timers and can run the service activated by a selected timer. Windows uses the
 Service Control Manager and Task Scheduler. Service start, stop, restart and
 startup changes, and scheduled task runs, require confirmation in Relay.
 Commands run with the existing host account's permissions. Relay does not
@@ -62,3 +63,12 @@ the running agent and the local policy command. Pair first, then run
 Grant commands replace the full grant set, so include other permissions to
 retain them. Add `--terminal` for container terminals. An interactive container terminal needs a running
 container with a shell. See [the user guide](USER_GUIDE.md) for pairing.
+
+## Validation
+
+Windows read-only service and scheduled-task inventory smoke tests passed.
+Linux isolated desktop and headless builds and tests passed, including timer
+inventory parsing and input validation. The Linux desktop agent ran 50 tests
+with 5 ignored, and the headless agent ran 24 tests. Actual Docker, Compose,
+systemd, Windows service and scheduled-task mutations require an authorized
+live host and remain unverified.

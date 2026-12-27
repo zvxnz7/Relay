@@ -681,6 +681,8 @@ async fn command_capture_in(
 ) -> Result<(String, String)> {
     let mut command = Command::new(program);
     command.args(args);
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     if let Some(directory) = directory {
         command.current_dir(directory);
     }

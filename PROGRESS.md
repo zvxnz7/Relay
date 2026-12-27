@@ -520,3 +520,14 @@ transport (see docs/ROADMAP.md M1).
   docs/ADMINISTRATION.md.
 - Real Docker, Compose, systemd and Windows service or task mutations remain
   unverified. No privileged operations or standalone builds were performed.
+
+### Integration follow-up — server timers and dependency audit
+
+- Added Linux systemd timer inventory and confirmed execution of the single
+  service resolved by the host. Inventory parsing and validation are tested.
+- Updated the signed updater dependency to resolve ZIP advisories. Windows and
+  Linux OSV graph checks report no in-scope vulnerabilities, and npm audit
+  reports zero. Bincode and Windows Chrono remain unmaintained dependencies.
+- Windows workspace Clippy and tests, frontend checks and production build,
+  and isolated Linux desktop and headless checks passed. Live service and timer
+  mutations remain unverified.

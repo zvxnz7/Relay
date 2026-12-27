@@ -25,7 +25,7 @@ const modes: [AdminMode, string][] = [
   ["dockerAssets", "Images and volumes"],
   ["systemd", "Linux services"],
   ["windows", "Windows services"],
-  ["scheduledTasks", "Windows scheduled tasks"],
+  ["scheduledTasks", "Scheduled tasks and timers"],
   ["shortcuts", "Host command shortcuts"],
 ];
 const basic: AdminAction[] = ["start", "stop", "restart"];
@@ -166,10 +166,8 @@ function AdministrationSession({
           {modes
             .filter(
               ([id]) =>
-                !(
-                  os === "linux" &&
-                  (id === "windows" || id === "scheduledTasks")
-                ) && !(os === "windows" && id === "systemd"),
+                !(os === "linux" && id === "windows") &&
+                !(os === "windows" && id === "systemd"),
             )
             .map(([id, label]) => (
               <option key={id} value={id}>
@@ -189,8 +187,11 @@ function AdministrationSession({
       {pending && (
         <div className="space-y-2 rounded-md border p-3 text-sm">
           <p>
-            Confirm {pending.label}? Compose down removes containers and
-            networks.
+            Confirm {pending.label}?
+            {typeof pending.request === "object" &&
+              "composeControl" in pending.request &&
+              pending.request.composeControl.action === "down" &&
+              " Compose down removes containers and networks."}
           </p>
           <div className="flex gap-2">
             <Button
@@ -411,7 +412,9 @@ function AdministrationSession({
                 disabled={busy}
                 onClick={() =>
                   setPending({
-                    label: `Run ${task.name}`,
+                    label: task.state.startsWith("Triggers ")
+                      ? `Run ${task.state.slice(9)} via ${task.name}`
+                      : `Run ${task.name}`,
                     request: { runTask: { name: task.name, confirmed: true } },
                   })
                 }

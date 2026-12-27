@@ -189,5 +189,6 @@ in explicitly authorized desktop sessions.
 - [done] Add container terminals, host-configured command shortcuts, device
   groups, dashboards, opt-in metric history and alerts. Headless agents use
   the same local authorization policy.
+- [done] List systemd timers and run their host-resolved service on confirmation.
 - [ ] Validate mutations on dedicated Docker, systemd and Windows test hosts.
-  See docs/ADMINISTRATION.md for permissions and limitations.
+      See docs/ADMINISTRATION.md for permissions and limitations.
