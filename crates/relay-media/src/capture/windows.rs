@@ -452,23 +452,29 @@ impl Duplication {
                     ));
                 }
                 let staging = &self.staging.as_ref().expect("staging texture created").1;
+                let byte_count = size.bgra_len()?;
                 self.context.CopyResource(staging, &texture);
+                // Reserve while the GPU copies. Every byte comes from DXGI.
+                let mut pixels = Vec::with_capacity(byte_count);
                 let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
                 self.context
                     .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                     .map_err(|e| capture_error("map desktop texture", e))?;
                 let row = size.width as usize * 4;
-                let mut pixels = vec![0; size.bgra_len()?];
                 if mapped.pData.is_null() || (mapped.RowPitch as usize) < row {
                     self.context.Unmap(staging, 0);
                     return Err(MediaError::Capture("invalid mapped texture layout".into()));
                 }
-                for y in 0..size.height as usize {
-                    let src = std::slice::from_raw_parts(
-                        (mapped.pData as *const u8).add(y * mapped.RowPitch as usize),
-                        row,
-                    );
-                    pixels[y * row..(y + 1) * row].copy_from_slice(src);
+                let base = mapped.pData.cast::<u8>();
+                if mapped.RowPitch as usize == row {
+                    pixels.extend_from_slice(std::slice::from_raw_parts(base, byte_count));
+                } else {
+                    for y in 0..size.height as usize {
+                        pixels.extend_from_slice(std::slice::from_raw_parts(
+                            base.add(y * mapped.RowPitch as usize),
+                            row,
+                        ));
+                    }
                 }
                 self.context.Unmap(staging, 0);
                 let (pixels, size) = rotate_bgra(pixels, size, self.rotation);

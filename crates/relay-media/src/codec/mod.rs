@@ -846,6 +846,20 @@ fn decoder_packet(
     frame: &EncodedFrame,
     prefix: bool,
 ) -> Bytes {
+    // Mark the boundary of this complete access unit on the local Annex B
+    // pipe so the parser need not wait for the next desktop update.
+    if codec == VideoCodec::H264 {
+        let header = if prefix {
+            config.parameter_sets.as_ref()
+        } else {
+            &[]
+        };
+        let mut bytes = Vec::with_capacity(header.len() + frame.data.len() + 6);
+        bytes.extend_from_slice(header);
+        bytes.extend_from_slice(&frame.data);
+        bytes.extend_from_slice(&[0, 0, 0, 1, 9, 0xf0]);
+        return Bytes::from(bytes);
+    }
     if !prefix {
         return frame.data.clone();
     }
@@ -1075,6 +1089,24 @@ mod tests {
             config: None,
             encode_latency: Duration::ZERO,
         }
+    }
+
+    #[test]
+    fn h264_parser_boundaries_are_local_and_preserve_the_wire_data() {
+        let config = CodecConfig {
+            size: Size::new(32, 32).unwrap(),
+            parameter_sets: Arc::from(&b"sets"[..]),
+        };
+        let frame = packet(1, true);
+        let boundary = [0, 0, 0, 1, 9, 0xf0];
+        let first = decoder_packet(VideoCodec::H264, &config, &frame, true);
+        assert_eq!(first.strip_suffix(&boundary[..]), Some(&b"setsframe"[..]));
+        let later = decoder_packet(VideoCodec::H264, &config, &frame, false);
+        assert_eq!(later.strip_suffix(&boundary[..]), Some(&b"frame"[..]));
+        for codec in [VideoCodec::Av1, VideoCodec::Hevc] {
+            assert_eq!(decoder_packet(codec, &config, &frame, false), frame.data);
+        }
+        assert_eq!(frame.data.as_ref(), b"frame");
     }
 
     #[test]

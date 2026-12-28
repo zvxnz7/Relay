@@ -331,9 +331,9 @@ impl Pipe {
                             OutputFormat::Bgra(size) => {
                                 let len = size.bgra_len()?;
                                 let mut bytes = vec![0; len];
-                                match stdout.read(&mut bytes[..1]) {
+                                match stdout.read(&mut bytes) {
                                     Ok(0) => break,
-                                    Ok(_) => stdout.read_exact(&mut bytes[1..])?,
+                                    Ok(n) => stdout.read_exact(&mut bytes[n..])?,
                                     Err(e) => return Err(e.into()),
                                 }
                                 (bytes, false, None)

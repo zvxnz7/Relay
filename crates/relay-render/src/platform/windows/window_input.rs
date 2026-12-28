@@ -254,6 +254,27 @@ mod tests {
         assert!(renderer.poll_window(&mut input, source).unwrap());
         renderer.present(&frame, None).unwrap();
         let before = renderer.client_bounds().unwrap();
+        let exact = Size::new(before.width, before.height).unwrap();
+        let native = RawFrame::new(
+            exact,
+            2,
+            relay_media::MediaTime(1),
+            vec![120; exact.bgra_len().unwrap()],
+        )
+        .unwrap();
+        renderer.present(&native, None).unwrap();
+        // Direct submission must leave the scaled-frame upload texture intact.
+        assert_eq!(
+            renderer
+                .presenter
+                .as_ref()
+                .unwrap()
+                .upload
+                .as_ref()
+                .unwrap()
+                .0,
+            source
+        );
         // Only resize the HWND created by this test. No input is injected.
         unsafe {
             SetWindowPos(

@@ -463,6 +463,45 @@ impl Presenter {
         Ok(layers)
     }
 
+    fn wait_for_slot(&self) -> Result<()> {
+        unsafe {
+            if let Some(wait) = self.wait {
+                let status = WaitForSingleObject(wait, 1000);
+                if status != WAIT_OBJECT_0 {
+                    return Err(native("wait for frame latency", format!("{status:?}")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // A native-sized BGRA frame with no layers already matches the flip
+    // chain. Upload it once, skipping the intermediate texture and video pass.
+    fn present_bgra(&self, frame: &RawFrame, vsync: bool) -> Result<()> {
+        if frame.size != self.size || frame.pixels.len() != self.size.bgra_len()? {
+            return Err(RenderError::Invalid("invalid direct BGRA upload".into()));
+        }
+        self.wait_for_slot()?;
+        let back = self
+            .back
+            .as_ref()
+            .ok_or_else(|| RenderError::Invalid("missing back buffer".into()))?;
+        unsafe {
+            self.immediate.UpdateSubresource(
+                back,
+                0,
+                None,
+                frame.pixels.as_ptr().cast(),
+                frame.size.width * 4,
+                0,
+            );
+            self.swap
+                .Present(u32::from(vsync), DXGI_PRESENT(0))
+                .ok()
+                .map_err(|e| native("present BGRA frame", e))
+        }
+    }
+
     fn present(
         &mut self,
         input: (&ID3D11Texture2D, u32),
@@ -472,12 +511,7 @@ impl Presenter {
         vsync: bool,
     ) -> Result<()> {
         unsafe {
-            if let Some(wait) = self.wait {
-                let status = WaitForSingleObject(wait, 1000);
-                if status != WAIT_OBJECT_0 {
-                    return Err(native("wait for frame latency", format!("{status:?}")));
-                }
-            }
+            self.wait_for_slot()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             input.0.GetDesc(&mut desc);
             let texture_size = Size::new(desc.Width, desc.Height)?;
@@ -696,6 +730,12 @@ impl NativeRenderer {
         let size = self.ensure(None)?;
         let viewport = Viewport::new(frame.size, size, self.config.scaling)?;
         let presenter = self.presenter.as_mut().unwrap();
+        if frame.size == size && cursor.is_none() && self.overlay.is_none() {
+            presenter.present_bgra(frame, self.config.vsync)?;
+            return Ok(Presentation {
+                submit_latency: started.elapsed(),
+            });
+        }
         let texture = presenter.upload(frame)?;
         presenter.present(
             (&texture, 0),
