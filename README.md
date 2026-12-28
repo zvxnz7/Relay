@@ -16,7 +16,8 @@ the Rust networking core. See [PROGRESS.md](PROGRESS.md) for verified
 configurations and remaining hardware checks.
 
 The [mobile build guide](apps/mobile/README.md) covers native prerequisites and
-pairing. Native mobile builds and physical devices still need validation.
+pairing. Android native compilation passed for arm64 and x86_64. iOS builds and
+physical-device behavior still need validation.
 
 ## Product capabilities
 
