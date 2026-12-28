@@ -23,10 +23,12 @@ In **Settings**, enable **Launch at login** for the current desktop user.
 Enable **Keep running in the tray** to hide the window when it is closed.
 **Start in the tray** applies only to a login launch and requires both options.
 Open Relay from the tray or launch it again. The tray menu can stop hosting or
-quit Relay. Quitting stops the host and clears its saved automatic restoration.
+quit Relay. Quitting ends the listener for that run. **Stop pairing service**
+keeps it off across launches until you start it again. Disable or revoke
+unattended access separately to stop already authorized screen sharing.
 
-When background operation is enabled, starting the pairing service saves its
-listen address. The next launch restores that service and retries failed core
+While Relay runs it listens for pairing requests on the saved address or,
+by default, UDP 51820 on all IPv4 interfaces. The app retries failed core
 tasks with bounded backoff. Remembered screen access requires an initial
 explicit selection in the interactive desktop session. A hidden window keeps
 the application process running. A process crash requires a new application

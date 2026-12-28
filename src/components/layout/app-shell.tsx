@@ -1,3 +1,4 @@
+import { IncomingPairing } from "@/components/incoming-pairing";
 import { Suspense, useEffect, useRef } from "react";
 import { SessionContext, useSessionManager } from "@/hooks/use-session";
 import { Outlet, useLocation } from "react-router-dom";
@@ -43,24 +44,30 @@ export function AppShell() {
           {t("Skip to main content")}
         </a>
         <Sidebar />
-        <main
-          ref={mainRef}
-          id="main-content"
-          aria-label={pageLabel ? t(pageLabel) : t("Page content")}
-          tabIndex={-1}
-          key={location.pathname}
-          className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
-        >
-          <Suspense
-            fallback={
-              <div role="status" className="p-6 text-sm text-muted-foreground">
-                {t("Loading page…")}
-              </div>
-            }
+        <div className="flex min-w-0 flex-1 flex-col">
+          <IncomingPairing />
+          <main
+            ref={mainRef}
+            id="main-content"
+            aria-label={pageLabel ? t(pageLabel) : t("Page content")}
+            tabIndex={-1}
+            key={location.pathname}
+            className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
           >
-            <Outlet />
-          </Suspense>
-        </main>
+            <Suspense
+              fallback={
+                <div
+                  role="status"
+                  className="p-6 text-sm text-muted-foreground"
+                >
+                  {t("Loading page…")}
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </main>
+        </div>
       </div>
     </SessionContext.Provider>
   );

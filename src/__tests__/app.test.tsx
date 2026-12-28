@@ -102,7 +102,11 @@ vi.mock("@tauri-apps/api/core", () => ({
         pending: fixtures.pending,
         trusted: fixtures.hostTrusted,
       });
-    if (command === "device_confirm" || command === "host_pair_respond")
+    if (
+      command === "device_pair" ||
+      command === "device_confirm" ||
+      command === "host_pair_respond"
+    )
       return Promise.resolve();
     if (command === "session_start") return Promise.resolve();
     if (command === "session_displays" && fixtures.displayError)
@@ -174,6 +178,60 @@ describe("Relay application shell", () => {
     ).toHaveAttribute("href", "#/remote-desktop");
   });
 
+  it("lists nearby peers, excludes this host and starts pairing from the tile", async () => {
+    for (const [letter, name] of [
+      ["a", "Self"],
+      ["b", "Nearby"],
+    ] as const) {
+      fixtures.devices.push({
+        deviceId: letter.repeat(64),
+        name,
+        os: "windows",
+        arch: "x86_64",
+        agentVersion: "1",
+        endpoint: "192.168.1.5:51820",
+        trusted: false,
+        state: "discovered",
+      });
+    }
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("Ready for requests");
+    const tile = await screen.findByRole("button", { name: /Nearby.*Pair/ });
+    expect(screen.queryByText("Self")).toBeNull();
+    vi.mocked(invoke).mockClear();
+    await user.click(tile);
+    expect(invoke).toHaveBeenCalledWith("device_pair", {
+      deviceId: "b".repeat(64),
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      "connection_quick_connect",
+      expect.anything(),
+    );
+  });
+
+  it("allows explicit approval from Overview without opening Devices", async () => {
+    fixtures.pending.push({
+      requestId: "nearby",
+      controllerId: "c".repeat(64),
+      controllerName: "Notebook",
+      code: "473852",
+      expiresAtMs: 9999999999999,
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("473852");
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: /Pair and allow access/ }),
+    );
+    expect(invoke).toHaveBeenCalledWith("host_pair_respond", {
+      requestId: "nearby",
+      approve: true,
+      allowAccess: true,
+    });
+  });
+
   it("connects from Overview and refreshes the session immediately", async () => {
     fixtures.devices.push({
       deviceId: "b".repeat(64),
@@ -188,7 +246,9 @@ describe("Relay application shell", () => {
     window.history.replaceState(null, "", "#/overview");
     const user = userEvent.setup();
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Connect" });
+    const button = await screen.findByRole("button", {
+      name: /Trusted PC.*Connect/,
+    });
     expect(screen.queryByText("Getting connected")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Window" }));
     expect(screen.getByRole("button", { name: "Window" })).toHaveAttribute(
@@ -377,6 +437,7 @@ describe("Relay application shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("link", { name: "Back to Overview" }));
+    await userEvent.click(await screen.findByText("This machine"));
     expect(await screen.findByText("TEST-PC")).toBeVisible();
   });
 
@@ -703,7 +764,7 @@ describe("Relay application shell", () => {
       deviceId: "b".repeat(64),
     });
     await user.click(
-      screen.getByRole("button", { name: "Codes match · Approve" }),
+      screen.getByRole("button", { name: "Codes match · Pair only" }),
     );
     expect(invoke).toHaveBeenCalledWith("host_pair_respond", {
       requestId: "request",

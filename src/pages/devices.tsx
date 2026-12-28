@@ -1,8 +1,9 @@
+import { usePairAndConnect } from "@/hooks/use-pair-and-connect";
 import { ViewerMode } from "@/components/viewer-mode";
 import { Localized } from "@/components/localized";
 import { ConfirmAction } from "@/components/confirm-action";
 import { useLocale } from "@/hooks/use-locale";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuickConnect } from "@/hooks/use-quick-connect";
 import { Link } from "react-router-dom";
 import {
@@ -31,16 +32,12 @@ import { useHost } from "@/hooks/use-host";
 import { DeviceActions } from "@/components/device-actions";
 import { relayId, validRelayId } from "@/lib/device-id";
 import {
-  deviceConfirm,
-  fetchDevices,
-  sharedScreens,
   addDevice,
   addInternetDevice,
   createPairingInvitation,
   errorMessage,
   pairByDeviceId,
   pairWithInvitation,
-  respondToPairing,
   revokePairingInvitation,
   revokeController,
   enableUnattended,
@@ -74,58 +71,8 @@ export function DevicesPage() {
     setup ??
     (devices.status !== "ready" || !devices.data.some((d) => d.trusted));
   const { connecting, failure, connect, mode } = useQuickConnect(adding);
-  const [approving, setApproving] = useState("");
-  const [waiting, setWaiting] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  const { waiting, stopWaiting, pairAndConnect } = usePairAndConnect(connect);
   const addingOrConnecting = adding || Boolean(connecting || waiting);
-
-  async function pairAndConnect(peer: string, code: string) {
-    if (addingOrConnecting || pending.current) return;
-    const job = new AbortController();
-    pending.current = job;
-    setWaiting(peer);
-    try {
-      await deviceConfirm(peer);
-      const timeout = AbortSignal.timeout(120000);
-      let attempts = 0;
-      while (!job.signal.aborted && !timeout.aborted) {
-        const device = (await fetchDevices()).find((d) => d.deviceId === peer);
-        if (job.signal.aborted) return;
-        if (
-          !device ||
-          device.state === "failed" ||
-          (device.pairingCode && device.pairingCode !== code)
-        )
-          throw new Error(t("Pairing ended. Check the code and try again."));
-        if (device.trusted && device.endpoint && !device.internet) {
-          // The host may still be registering displays after mutual confirmation.
-          const screens = await sharedScreens(peer, device.endpoint);
-          if (job.signal.aborted) return;
-          if (timeout.aborted) break;
-          if (screens.length) {
-            await connect(peer, device.endpoint);
-            return;
-          }
-          if (++attempts >= 6)
-            throw new Error(
-              t(
-                "Paired. Enable unattended access on the host, then click Connect.",
-              ),
-            );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      if (!job.signal.aborted) throw new Error(t("Confirmation timed out."));
-    } catch (error) {
-      if (!job.signal.aborted) toast.error(errorMessage(error));
-    } finally {
-      if (pending.current === job) {
-        pending.current = null;
-        setWaiting("");
-      }
-    }
-  }
   async function add() {
     if (!address.trim() || addingOrConnecting) return;
     setAdding(true);
@@ -275,7 +222,7 @@ export function DevicesPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => pending.current?.abort()}
+                  onClick={() => stopWaiting()}
                 >
                   {t("Stop waiting")}
                 </Button>
@@ -302,7 +249,7 @@ export function DevicesPage() {
                 </p>
                 <p className="mt-1">
                   {t(
-                    "Start the host on another computer, or enter its IP and pairing port below.",
+                    "Open Relay on the other computer or add its address below.",
                   )}
                 </p>
               </div>
@@ -391,8 +338,7 @@ export function DevicesPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              if (waiting === device.deviceId)
-                                pending.current?.abort();
+                              if (waiting === device.deviceId) stopWaiting();
                               void devices.actions.cancelPairing(
                                 device.deviceId,
                               );
@@ -684,7 +630,7 @@ export function DevicesPage() {
             <CardDescription>
               <Localized
                 text={
-                  "Start pairing, then enter this Relay ID on the other computer. Compare the codes once."
+                  "Nearby computers can request access while Relay is open. Check the code before accepting."
                 }
               />
             </CardDescription>
@@ -702,82 +648,6 @@ export function DevicesPage() {
             )}
             {host.status === "ready" && (
               <>
-                {approving && (
-                  <p role="status">
-                    {t("Waiting for confirmation on the controller…")}
-                  </p>
-                )}
-                {host.data.pending
-                  .filter((request) => request.requestId !== approving)
-                  .map((request) => (
-                    <div
-                      key={request.requestId}
-                      className="space-y-2 rounded-lg border p-3"
-                    >
-                      <p className="font-medium">
-                        {t("Pairing request from")} {request.controllerName}
-                      </p>
-                      <p className="break-all font-mono text-xs text-muted-foreground">
-                        {request.controllerId}
-                      </p>
-                      <p>
-                        <Localized
-                          text={"Compare this code on the controller."}
-                        />
-                      </p>
-                      <p className="font-mono text-xl font-semibold">
-                        {request.code}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {t(
-                          "Pair and allow access lets this controller view and control all current screens, sync clipboard and transfer files whenever Relay runs until you disable access. Approve only pairs the devices.",
-                        )}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          disabled={
-                            !!approving ||
-                            host.data.trusted.some(
-                              (device) => device.unattended,
-                            )
-                          }
-                          onClick={async () => {
-                            setApproving(request.requestId);
-                            const enabled = await host.run(() =>
-                              respondToPairing(request.requestId, true, true),
-                            );
-                            setApproving("");
-                            if (enabled)
-                              toast.success(t("Unattended access enabled"));
-                          }}
-                        >
-                          {t("Codes match · Pair and allow access")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            void host.run(() =>
-                              respondToPairing(request.requestId, true),
-                            )
-                          }
-                        >
-                          <Localized text={"Codes match · Approve"} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            void host.run(() =>
-                              respondToPairing(request.requestId, false),
-                            )
-                          }
-                        >
-                          <Localized text={"Deny"} />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={host.data.active ? "secondary" : "outline"}>
                     {t(host.data.active ? "Pairing active" : "Stopped")}

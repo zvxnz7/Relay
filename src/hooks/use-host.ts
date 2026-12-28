@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { HostContext } from "@/lib/host-context";
+import { useContext, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLocale } from "@/hooks/use-locale";
 import { errorMessage, fetchHostStatus, type HostStatus } from "@/lib/tauri";
@@ -8,8 +9,8 @@ type HostState =
   | { status: "ready"; data: HostStatus }
   | { status: "error"; message: string };
 
-/** Poll the host's approval queue while its settings are visible. */
-export function useHost() {
+/** Share a single queue and refresh timer across routes. */
+export function useHostManager() {
   const { t } = useLocale();
   const [state, setState] = useState<HostState>({ status: "loading" });
   const generation = useRef(0);
@@ -55,4 +56,10 @@ export function useHost() {
   );
 
   return { ...state, refresh, run };
+}
+
+export function useHost() {
+  const host = useContext(HostContext);
+  if (!host) throw new Error("Missing host context");
+  return host;
 }

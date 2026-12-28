@@ -162,8 +162,12 @@ requests are discarded on interruption.
 
 ## Background services
 
-Startup and background operation are opt-in. The desktop can restore an
-explicitly saved pairing listener and explicitly remembered display access.
+Login startup and tray operation are opt-in. Opening Relay starts the pairing
+listener and advertises the host via mDNS unless explicitly paused. The
+default bind is all IPv4 interfaces on UDP 51820. Discovery conveys no trust.
+Compare the codes on both machines. Only the explicit pair-and-share action
+can add unattended access during code pairing. Stopping the listener does
+not revoke existing screen grants. Disable those separately in Devices.
 Remembered access is restricted to the paired certificate, selected display
 and selected permissions. The user can revoke it in Devices or stop sharing.
 It only operates while Relay runs in the interactive user session.

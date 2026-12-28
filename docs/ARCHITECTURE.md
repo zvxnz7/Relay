@@ -157,8 +157,8 @@ Tauri provides desktop packaging. Separate scripts package the Windows and
 Linux agents. The Linux package includes disabled user and system systemd
 units. Windows provides a restricted Service Control Manager host, with
 registration left to an administrator. The desktop supports opt-in login
-startup and tray operation. The pairing host and explicitly remembered display
-access can be restored. Screen sharing requires an initial authorization in
+startup and tray operation. Opening the desktop starts the pairing listener unless
+paused. The app restores only explicitly remembered display access. Screen sharing requires an initial authorization in
 the logged-in session. No package changes firewall rules. See [INSTALLATION.md](INSTALLATION.md)
 and [PLATFORMS.md](PLATFORMS.md) for deployment and platform limitations.
 

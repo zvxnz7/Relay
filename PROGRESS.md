@@ -776,3 +776,17 @@ transport (see docs/ROADMAP.md M1).
   formatting, frontend build and synthetic H.264, HEVC and AV1 over QUIC
   using development FFmpeg. The isolated Windows debug window responded.
   React logged a client-rendered script warning during launch.
+
+## Automatic discovery and device grid
+
+- Overview shows nearby and saved computers, remote viewing mode, local
+  ID and pairing status. Select a computer to pair or reconnect. The shared
+  approval panel remains available across desktop routes.
+- Opening Relay starts the pairing listener without enabling login startup,
+  installing a service or changing firewall rules. A saved binding takes
+  precedence over the default. Explicitly stopping pairing persists across
+  restarts. Existing desktop grants are managed separately.
+- Tested the Windows debug app with isolated data and confirmed the app
+  bound its saved loopback UDP address without a start action. Workspace
+  tests passed (275), along with 76 UI tests and two release checks. The
+  LAN flow between separate physical machines remains unverified.

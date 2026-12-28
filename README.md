@@ -21,16 +21,16 @@ physical-device behavior still need validation.
 
 ## Connect two PCs on a LAN
 
-1. On the host, open **Devices → Start pairing service**. On the controller,
-   select the nearby computer or enter the host's Relay ID under **Devices**.
-2. Check that the codes match. On the host choose **Pair and allow access**
-   only for a trusted controller. This permits control of all current screens,
-   clipboard sync and file transfers whenever Relay is running. **Approve**
-   alone saves the pairing without sharing screens.
-3. On the controller choose **Codes match · Connect**. The two confirmations
-   can happen in either order while the code is valid. Next time, click
-   **Connect** in Overview. For an existing pairing, use **Devices → Trusted
-   controllers → Enable unattended access** once on the host.
+1. Open Relay on both PCs. On the controlling PC, select the other computer
+   in **Overview**. If discovery is unavailable, use **Devices** to add its
+   reachable address.
+2. Compare the codes. On the receiving PC select **Pair and allow access**
+   once. This allows control of all current screens, clipboard sync and file
+   transfers whenever Relay runs. **Pair only** saves trust without sharing.
+   On the controller select **Codes match · Connect**.
+3. Next time, click the saved computer in Overview. For older pairings that
+   have no sharing grant, use **Devices → Trusted controllers → Enable
+   unattended access** once on the host.
 
 Disable unattended access on the host to stop sharing or revoke the pairing
 to remove trust. Windows viewers request keyboard and mouse control by
@@ -204,13 +204,13 @@ cargo test
 
 ## Combined desktop app
 
-Run the app from this folder. On the host, create a private one-use invitation
+For asynchronous pairing, create a private one-use invitation
 in Devices. Paste it into Devices on the controller to pair later. The host
 starts its pairing service when creating the invitation. The six-digit
 comparison flow remains available. Paired trust survives restarts and can be
 revoked on either computer.
 
-In Remote Desktop, choose whether to share a display or view another
+For manual sessions in Remote Desktop, choose whether to share a display or view another
 computer. Select the paired peer and enable only the permissions both
 endpoints should grant. Start the host session before connecting the viewer.
 Enable **Allow repeat connections** on the host to leave a display available

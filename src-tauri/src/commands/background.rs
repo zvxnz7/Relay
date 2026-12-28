@@ -31,6 +31,7 @@ struct Preferences {
     keep_running: bool,
     start_in_tray: bool,
     restore_address: Option<String>,
+    pairing_paused: bool,
 }
 
 pub struct Background {
@@ -97,12 +98,15 @@ fn save(path: &Path, preferences: &Preferences) -> Result<()> {
 }
 
 impl Background {
-    /// Remember a host only after the user opts into background operation.
+    /// Persist explicit pairing choices independently of login and tray settings.
     pub(crate) fn remember_host(&self, address: Option<String>) -> Result<()> {
         let mut preferences = self.preferences.lock().map_err(error)?;
         let mut next = preferences.clone();
-        next.restore_address = if next.keep_running { address } else { None };
-        if next.restore_address == preferences.restore_address {
+        next.pairing_paused = address.is_none();
+        next.restore_address = address;
+        if next.restore_address == preferences.restore_address
+            && next.pairing_paused == preferences.pairing_paused
+        {
             return Ok(());
         }
         save(&self.path, &next)?;
@@ -174,11 +178,8 @@ pub async fn background_set(
     let next = Preferences {
         keep_running: options.keep_running,
         start_in_tray: options.start_in_tray,
-        restore_address: if options.keep_running {
-            host.address()
-        } else {
-            None
-        },
+        restore_address: host.address(),
+        pairing_paused: old.pairing_paused,
     };
     let autolaunch = app.autolaunch();
     let was_enabled = autolaunch.is_enabled().map_err(error)?;
@@ -261,10 +262,8 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
                     .store(true, Ordering::Release);
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
+                    // Quitting is not an explicit opt-out from future pairing.
                     app.state::<DevicesState>().host.lock().await.stop().await;
-                    if let Err(error) = app.state::<Background>().remember_host(None) {
-                        tracing::error!(%error, "could not clear host startup preference");
-                    }
                     app.exit(0);
                 });
             }
@@ -272,6 +271,17 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<MenuItem<tauri::Wry>> {
         })
         .build(app)?;
     Ok(status)
+}
+
+fn pairing_address(preferences: &Preferences, saved: Option<String>) -> Option<String> {
+    if preferences.pairing_paused {
+        return None;
+    }
+    preferences
+        .restore_address
+        .clone()
+        .or(saved)
+        .or_else(|| Some(relay_agent::AgentConfig::default().bind_addr.to_string()))
 }
 
 pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -283,8 +293,14 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
             (Preferences::default(), Some(error.to_string()))
         }
     };
-    let restore = if preferences.keep_running {
-        preferences.restore_address.clone()
+    // Resolve the intended bind once, before the maintenance worker can run.
+    // Never fall back to a wildcard listener on corrupt preferences.
+    let restore = if load_error.is_none() {
+        pairing_address(
+            &preferences,
+            app.state::<super::connections::Connections>()
+                .quick_host_address()?,
+        )
     } else {
         None
     };
@@ -412,6 +428,25 @@ mod tests {
     }
 
     #[test]
+    fn pairing_uses_saved_binding_and_respects_pause_without_login_startup() {
+        let mut prefs = Preferences::default();
+        assert_eq!(
+            pairing_address(&prefs, None).unwrap(),
+            relay_agent::AgentConfig::default().bind_addr.to_string()
+        );
+        let saved = Some("127.0.0.1:52200".to_string());
+        assert_eq!(pairing_address(&prefs, saved.clone()), saved);
+        prefs.restore_address = Some("127.0.0.1:53200".into());
+        assert_eq!(
+            pairing_address(&prefs, saved.clone()),
+            prefs.restore_address
+        );
+        prefs.pairing_paused = true;
+        assert!(pairing_address(&prefs, saved).is_none());
+        assert!(!prefs.keep_running);
+    }
+
+    #[test]
     fn preferences_round_trip_and_reject_corrupt_or_oversized_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("background.json");
@@ -420,6 +455,7 @@ mod tests {
             keep_running: true,
             start_in_tray: true,
             restore_address: Some("0.0.0.0:51820".into()),
+            pairing_paused: false,
         };
         save(&path, &preferences).unwrap();
         assert_eq!(

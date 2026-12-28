@@ -252,3 +252,8 @@ in explicitly authorized desktop sessions.
   Windows viewer control preferences and reduce decoder buffering.
 - [ ] Measure input-to-display latency and motion FPS on two Windows machines
       across several resolutions and network conditions.
+
+- [done] Start pairing with the desktop, present nearby and saved computers
+  on Overview and show incoming approval on every page.
+- [ ] Verify first-time LAN discovery and one-click reconnect on separate
+      Windows desktops with the installed builds.

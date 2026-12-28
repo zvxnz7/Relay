@@ -260,7 +260,7 @@ impl Connections {
         })
     }
 
-    fn quick_host_address(&self) -> Result<Option<String>> {
+    pub(crate) fn quick_host_address(&self) -> Result<Option<String>> {
         Ok(self
             .stored
             .lock()
@@ -642,14 +642,6 @@ pub fn setup(app: &mut tauri::App) {
     use tauri::{Emitter, Manager};
     let connections = app.state::<Connections>();
     connections.restore(app.state::<Session>().inner());
-    if let Ok(Some(address)) = connections.quick_host_address() {
-        let devices = app.state::<super::devices::DevicesState>();
-        tauri::async_runtime::block_on(async {
-            if let Err(error) = devices.host.lock().await.restore(&address) {
-                tracing::error!(%error, "could not restore the unattended connection service");
-            }
-        });
-    }
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_millis(150));

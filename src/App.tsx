@@ -1,3 +1,5 @@
+import { HostContext } from "@/lib/host-context";
+import { useHostManager } from "@/hooks/use-host";
 import { lazy } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
@@ -46,13 +48,22 @@ const SettingsPage = lazy(() =>
  * Application root: theme provider, hash-based routing (robust inside the
  * Tauri webview) and the shared application shell.
  */
+function DesktopShell() {
+  const host = useHostManager();
+  return (
+    <HostContext.Provider value={host}>
+      <AppShell />
+    </HostContext.Provider>
+  );
+}
+
 export default function App() {
   return (
     <LocaleProvider>
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
         <HashRouter>
           <Routes>
-            <Route element={<AppShell />}>
+            <Route element={<DesktopShell />}>
               <Route index element={<Navigate to="/overview" replace />} />
               <Route path="overview" element={<OverviewPage />} />
               <Route path="devices" element={<DevicesPage />} />

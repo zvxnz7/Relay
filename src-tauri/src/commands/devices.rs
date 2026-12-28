@@ -283,8 +283,13 @@ fn forward_device_events(app: &tauri::App, runtime: Arc<ControllerRuntime>) {
 
 /// Lists every device currently discovered on the network.
 #[tauri::command]
-pub fn devices_list(state: tauri::State<'_, DevicesState>) -> Result<Vec<DeviceView>> {
-    Ok(state.runtime()?.devices())
+pub async fn devices_list(state: tauri::State<'_, DevicesState>) -> Result<Vec<DeviceView>> {
+    let mut devices = state.runtime()?.devices();
+    // Agent and controller use different identities on the same PC.
+    if let Some(local) = state.host.lock().await.runtime.as_ref() {
+        devices.retain(|device| device.device_id != local.device_id());
+    }
+    Ok(devices)
 }
 
 /// Sends one command to a device's state machine.
