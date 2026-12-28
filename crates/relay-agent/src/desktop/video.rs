@@ -189,6 +189,9 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
             }
         }
         let changed = if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
+            if frame.size != display.size {
+                return Err(super::DisplayChanged.into());
+            }
             latest = Some(frame.with_cursor_composited());
             true
         } else {
@@ -254,7 +257,7 @@ pub async fn view(
                 }
                 _=tick.tick()=>{
                     if !renderer.poll()? {return Ok(())}
-                    if renderer.client_bounds()?!=display.bounds{return Err("Display layout changed".into())}
+                    if renderer.client_bounds()?!=display.bounds{return Err(super::DisplayChanged.into())}
                     if last.elapsed()>if *active.borrow(){2*SECOND}else{30*SECOND}{return Err(super::Interrupted.into())}
                     if let Some(decoder)=&mut decoder {
                         let decoder:&mut Decoder=decoder;

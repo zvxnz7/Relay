@@ -6,7 +6,7 @@ use relay_input::platform::X11Injector as Injector;
 use relay_input::{
     GamepadCapture, GamepadState, InputEvent, ManagedInjection, MonitorLayout, Point, RemoteTarget,
     RouteAction, Router,
-    platform::{CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
+    platform::{CaptureEnd, CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
 };
 use relay_render::{ScaleMode, ViewInputRouter, Viewport, map_routing};
 
@@ -48,7 +48,40 @@ pub(super) struct Context<'a> {
     pub flow: Option<FlowHandle>,
 }
 
-pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
+// Preserve a native stop reason even if another branch ends the session at
+// the same instant. An emergency must never turn into an automatic reconnect.
+struct CaptureGuard<'a> {
+    capture: Option<NativeCapture>,
+    failed: &'a std::sync::atomic::AtomicBool,
+}
+
+impl Drop for CaptureGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(capture) = &mut self.capture {
+            capture.stop();
+            if !matches!(
+                capture.end_reason(),
+                Some(CaptureEnd::Stopped | CaptureEnd::TopologyChanged)
+            ) {
+                self.failed
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
+    }
+}
+
+fn capture_ended(reason: CaptureEnd) -> Box<dyn std::error::Error + Send + Sync> {
+    match reason {
+        CaptureEnd::TopologyChanged => super::DisplayChanged.into(),
+        other => InputStopped(format!("Input stopped: {other:?}")).into(),
+    }
+}
+
+pub async fn drive(
+    pair: Pair,
+    context: Context<'_>,
+    capture_failed: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
     let Context {
         local,
         displays,
@@ -113,7 +146,10 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pulse = Instant::now();
         let mut sequence = 0;
-        let mut capture = None;
+        let mut capture = CaptureGuard {
+            capture: None,
+            failed: capture_failed,
+        };
         let mut pad = (gamepad && !host).then(GamepadCapture::new);
         let mut last_pad = None;
         let mut pad_poll = Instant::now();
@@ -168,7 +204,10 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
             }
             if let Some((lease, incoming)) = &mut routed {
                 if let Some(reason) = lease.reason() {
-                    return Err(InputStopped(reason).into());
+                    return Err(match reason {
+                        super::flow::LeaseEnd::Stopped(reason) => InputStopped(reason).into(),
+                        super::flow::LeaseEnd::LayoutChanged => super::DisplayChanged.into(),
+                    });
                 }
                 for _ in 0..64 {
                     let Ok(message) = incoming.try_recv() else {
@@ -179,7 +218,8 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                         .await??;
                 }
             }
-            if enabled && capture.is_none() && (host || (flow.is_none() && *ready.borrow())) {
+            if enabled && capture.capture.is_none() && (host || (flow.is_none() && *ready.borrow()))
+            {
                 let (router, mode) = if host {
                     // Local emergency chord only. Never transmit observed host events.
                     (
@@ -201,7 +241,7 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                     view.set_viewport(bounds, viewport)?;
                     (view.into_native(), CaptureMode::RouteAndSuppress)
                 };
-                capture = Some(NativeCapture::start(
+                capture.capture = Some(NativeCapture::start(
                     router,
                     CaptureOptions {
                         mode,
@@ -209,16 +249,16 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
                     },
                 )?);
             }
-            if let Some(c) = &mut capture {
-                c.heartbeat()?;
+            if let Some(c) = &mut capture.capture {
+                if let Err(error) = c.heartbeat() {
+                    return Err(c.end_reason().map_or_else(|| error.into(), capture_ended));
+                }
                 for _ in 0..64 {
                     let Some(notice) = c.receive(Duration::ZERO) else {
                         break;
                     };
                     let routing = match notice {
-                        CaptureNotice::Ended { reason, .. } => {
-                            return Err(InputStopped(format!("Input stopped: {reason:?}")).into());
-                        }
+                        CaptureNotice::Ended { reason, .. } => return Err(capture_ended(reason)),
                         CaptureNotice::Routing(r) => r,
                     };
                     let routing = map_routing(routing, bounds, bounds, viewport)?;
@@ -247,4 +287,26 @@ pub async fn drive(pair: Pair, context: Context<'_>) -> Result<()> {
         }
     };
     tokio::select! {r=read=>r,r=write=>r}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_topology_changes_can_restart_input_capture() {
+        let changed = capture_ended(CaptureEnd::TopologyChanged);
+        assert!(changed.is::<super::super::DisplayChanged>());
+        for reason in [
+            CaptureEnd::Emergency,
+            CaptureEnd::Stopped,
+            CaptureEnd::Timeout,
+            CaptureEnd::Backpressure,
+            CaptureEnd::NativeFailure,
+        ] {
+            let error = capture_ended(reason);
+            assert!(error.is::<InputStopped>());
+            assert!(!super::super::retryable(None, error.as_ref()));
+        }
+    }
 }

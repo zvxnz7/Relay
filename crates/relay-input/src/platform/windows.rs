@@ -890,6 +890,11 @@ impl NativeCapture {
             release: self.delivered.take(),
         }
     }
+    /// Report why capture ended, including a reason recorded before stop().
+    pub fn end_reason(&self) -> Option<CaptureEnd> {
+        (self.shared.reason.load(Ordering::Acquire) != 0).then(|| self.shared.end_reason())
+    }
+
     /// Stops suppression and returns the last delivered target that needs a reliable release.
     pub fn stop(&mut self) -> Option<Arc<crate::RemoteTarget>> {
         self.shared.end(1);

@@ -4,7 +4,7 @@ use super::{Display, Result, input::Control, video};
 use relay_input::{
     Assignment, InputEvent, InputKind, MonitorLayout, Point, Rect, RemoteTarget, RouteAction,
     Router, Size, SwitchShortcut, denormalize,
-    platform::{CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
+    platform::{CaptureEnd, CaptureMode, CaptureNotice, CaptureOptions, NativeCapture},
 };
 use relay_render::{ScaleMode, Viewport};
 use std::{
@@ -18,13 +18,19 @@ use std::{
 };
 use tokio::sync::{mpsc, watch};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum LeaseEnd {
+    Stopped(String),
+    LayoutChanged,
+}
+
 #[derive(Clone)]
 struct Entry {
     token: u64,
     local: Display,
     target: RemoteTarget,
     tx: mpsc::Sender<Control>,
-    cancel: watch::Sender<Option<String>>,
+    cancel: watch::Sender<Option<LeaseEnd>>,
     sequence: Arc<AtomicU64>,
 }
 
@@ -115,11 +121,11 @@ pub(super) struct Lease {
     handle: FlowHandle,
     id: String,
     token: u64,
-    cancel: watch::Receiver<Option<String>>,
+    cancel: watch::Receiver<Option<LeaseEnd>>,
 }
 
 impl Lease {
-    pub(super) fn reason(&self) -> Option<String> {
+    pub(super) fn reason(&self) -> Option<LeaseEnd> {
         self.cancel.borrow().clone()
     }
 }
@@ -143,6 +149,10 @@ impl Drop for Lease {
 }
 
 impl FlowHandle {
+    pub(super) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
     pub(super) fn register(
         &self,
         local: Display,
@@ -186,10 +196,45 @@ impl FlowHandle {
         ))
     }
 
+    // Remove stale assignments before rebuilding the shared native hook.
+    // Other sessions can continue once their current geometry is validated.
+    fn invalidate_layout(&self, displays: &[Display]) -> bool {
+        let mut registry = self.registry.lock().unwrap_or_else(|p| p.into_inner());
+        let before = registry.entries.len();
+        registry.entries.retain(|_, entry| {
+            let valid = displays.iter().any(|display| {
+                display.id == entry.local.id
+                    && display.name == entry.local.name
+                    && display.size == entry.local.size
+                    && display.bounds == entry.local.bounds
+            });
+            if !valid {
+                let _ = entry.cancel.send(Some(LeaseEnd::LayoutChanged));
+            }
+            valid
+        });
+        let changed = registry.entries.len() != before;
+        if changed {
+            registry.revision = registry.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    fn invalidate_all_layout(&self) {
+        let mut registry = self.registry.lock().unwrap_or_else(|p| p.into_inner());
+        for entry in registry.entries.values() {
+            let _ = entry.cancel.send(Some(LeaseEnd::LayoutChanged));
+        }
+        registry.entries.clear();
+        registry.revision = registry.revision.wrapping_add(1);
+    }
+
     fn cancel_all(&self, reason: &str) {
         let mut registry = self.registry.lock().unwrap_or_else(|p| p.into_inner());
         for entry in registry.entries.values() {
-            let _ = entry.cancel.send(Some(reason.to_owned()));
+            let _ = entry
+                .cancel
+                .send(Some(LeaseEnd::Stopped(reason.to_owned())));
         }
         registry.entries.clear();
         registry.revision = registry.revision.wrapping_add(1);
@@ -307,7 +352,7 @@ fn drive(handle: &FlowHandle) -> Result<()> {
     let mut capture: Option<NativeCapture> = None;
     let mut entries = HashMap::<String, Entry>::new();
     let mut mappings = HashMap::new();
-    while !handle.stopped.load(Ordering::Acquire) {
+    'worker: while !handle.stopped.load(Ordering::Acquire) {
         let snapshot = {
             let registry = handle
                 .registry
@@ -322,15 +367,49 @@ fn drive(handle: &FlowHandle) -> Result<()> {
             })
         };
         if let Some((new_revision, new_entries, shortcuts)) = snapshot {
-            // Stop suppression before replacing the native hook.
-            drop(capture.take());
+            // Stop suppression before replacing the native hook. Preserve an
+            // emergency that raced the registry change.
+            let previous_reason = capture.take().and_then(|mut old| {
+                old.stop();
+                old.end_reason()
+            });
             for entry in entries.values() {
                 let _ = entry.tx.try_send(Control::Release);
+            }
+            match previous_reason {
+                Some(CaptureEnd::TopologyChanged) => {
+                    handle.invalidate_all_layout();
+                    entries.clear();
+                    mappings.clear();
+                    continue 'worker;
+                }
+                Some(CaptureEnd::Stopped) | None => {}
+                Some(reason) => return Err(format!("Input flow ended: {reason:?}").into()),
             }
             entries = new_entries;
             revision = new_revision;
             if !entries.is_empty() {
-                let displays = relay_input::enumerate_displays()?;
+                let displays = match relay_input::enumerate_displays() {
+                    Ok(displays) => displays,
+                    Err(error) => {
+                        tracing::warn!(%error, "Could not enumerate displays for input routing");
+                        Vec::new()
+                    }
+                };
+                if handle.invalidate_layout(&displays) {
+                    entries.clear();
+                    mappings.clear();
+                    continue;
+                }
+                if handle
+                    .registry
+                    .lock()
+                    .map_err(|_| "Input flow unavailable")?
+                    .revision
+                    != revision
+                {
+                    continue;
+                }
                 let values: Vec<_> = entries.values().cloned().collect();
                 let (mut router, new_mappings) = layout(displays, &values)?;
                 if let Some((next, previous)) = shortcuts {
@@ -347,11 +426,24 @@ fn drive(handle: &FlowHandle) -> Result<()> {
             }
         }
         if let Some(capture) = &mut capture {
-            capture.heartbeat()?;
+            if let Err(error) = capture.heartbeat() {
+                if capture.end_reason() == Some(CaptureEnd::TopologyChanged) {
+                    handle.invalidate_all_layout();
+                    continue 'worker;
+                }
+                return Err(error.into());
+            }
             for _ in 0..128 {
                 match capture.receive(Duration::ZERO) {
                     Some(CaptureNotice::Routing(routing)) => {
                         dispatch(routing, &entries, &mappings)?
+                    }
+                    Some(CaptureNotice::Ended {
+                        reason: CaptureEnd::TopologyChanged,
+                        ..
+                    }) => {
+                        handle.invalidate_all_layout();
+                        continue 'worker;
                     }
                     Some(CaptureNotice::Ended { reason, .. }) => {
                         return Err(format!("Input flow ended: {reason:?}").into());
@@ -432,13 +524,52 @@ mod tests {
     }
 
     #[test]
+    fn changed_displays_release_only_stale_leases_before_rebuild() {
+        let flow = handle();
+        let left = display("left", -200);
+        let right = display("right", 200);
+        let (left_lease, _) = flow.register(left.clone(), target("left")).unwrap();
+        let (right_lease, _) = flow.register(right.clone(), target("right")).unwrap();
+        let mut changed = left;
+        changed.bounds.width = 300;
+        changed.size.width = 300;
+        assert!(flow.invalidate_layout(&[changed, right.clone()]));
+        assert_eq!(left_lease.reason(), Some(LeaseEnd::LayoutChanged));
+        assert_eq!(right_lease.reason(), None);
+        assert!(
+            flow.register(display("left", -200), target("new-left"))
+                .is_ok()
+        );
+        assert!(!flow.invalidate_layout(&[display("left", -200), right]));
+    }
+
+    #[test]
+    fn native_topology_change_invalidates_all_leases_for_rebuild() {
+        let flow = handle();
+        let (left, _) = flow
+            .register(display("left", -200), target("left"))
+            .unwrap();
+        let (right, _) = flow
+            .register(display("right", 200), target("right"))
+            .unwrap();
+        flow.invalidate_all_layout();
+        assert_eq!(left.reason(), Some(LeaseEnd::LayoutChanged));
+        assert_eq!(right.reason(), Some(LeaseEnd::LayoutChanged));
+        assert!(!flow.is_stopped());
+        assert!(
+            flow.register(display("left", -200), target("new-left"))
+                .is_ok()
+        );
+    }
+
+    #[test]
     fn cancellation_reaches_all_leases_and_prevents_reuse_after_stop() {
         let flow = handle();
         let (lease, _) = flow
             .register(display("left", -200), target("left"))
             .unwrap();
         flow.cancel_all("emergency");
-        assert_eq!(lease.reason().as_deref(), Some("emergency"));
+        assert_eq!(lease.reason(), Some(LeaseEnd::Stopped("emergency".into())));
         flow.stopped.store(true, Ordering::Release);
         assert!(
             flow.register(display("right", 200), target("right"))
