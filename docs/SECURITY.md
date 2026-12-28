@@ -221,6 +221,8 @@ identity requires a new selection. An emergency stop prevents automatic
 reconnection even if a layout change occurs at the same time.
 
 Stopping or revoking a remembered share uses the saved monitor identity and
-the active peer. If the identity is unavailable, Relay stops the affected
-peer's host sessions conservatively. Saved listener intent is restored before
-the background maintenance loop starts so an immediate stop cannot re-arm it.
+the active peer. Revocation stops the affected peer's host sessions when a
+monitor identity cannot be matched safely. Stopping a session without a known
+identity clears the affected saved access conservatively. Saved listener intent
+is restored before the background maintenance loop starts so an immediate stop
+cannot re-arm it.

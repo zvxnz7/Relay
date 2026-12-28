@@ -141,7 +141,8 @@ Make Relay suitable for everyday use without manually launching development proc
 - [ ] Clean installation and uninstallation.
 - [ ] Dependency packaging.
 - [x] Version management.
-- [x] Update architecture. Upgrades remain manual until a signed update channel exists.
+- [x] Update architecture. Signed updates require a configured release channel
+      and signing credentials. Production installation remains unverified.
 - [x] Clear installation documentation.
 
 ## User experience
