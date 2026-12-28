@@ -544,6 +544,7 @@ impl Receiver {
             offset,
             hasher,
             file: Some(file),
+            cleanup_on_drop: true,
             dir,
             stage,
             name,
@@ -607,6 +608,7 @@ pub struct IncomingFile {
     offset: u64,
     hasher: blake3::Hasher,
     file: Option<File>,
+    cleanup_on_drop: bool,
     dir: cap_std::fs::Dir,
     stage: String,
     name: String,
@@ -664,13 +666,22 @@ impl IncomingFile {
             prefix_hash: *self.hasher.finalize().as_bytes(),
         })
     }
+    /// Retain the staged file after its checkpoint has been saved durably.
+    /// Call this only after persisting a checkpoint returned by `checkpoint`.
+    pub fn retain_for_resume(&mut self) {
+        self.cleanup_on_drop = false;
+    }
     /// Leave the partial file for a later explicit resume.
     pub fn pause(mut self) -> Result<Checkpoint> {
-        self.checkpoint()
+        let checkpoint = self.checkpoint()?;
+        self.retain_for_resume();
+        Ok(checkpoint)
     }
     pub fn cancel(mut self) -> Result<()> {
+        self.cleanup_on_drop = true;
         self.file.take();
         self.dir.remove_file(&self.stage)?;
+        self.cleanup_on_drop = false;
         Ok(())
     }
     pub fn finish(mut self) -> Result<Finalized> {
@@ -689,8 +700,9 @@ impl IncomingFile {
         {
             self.share.check(Operation::Delete)?;
             self.dir.rename(&self.stage, &self.dir, &self.name)?;
+            self.cleanup_on_drop = false;
             self.completed.lock().unwrap().insert(self.index);
-            return Ok(Finalized::Written(self.dest));
+            return Ok(Finalized::Written(self.dest.clone()));
         }
         for n in 0..10_000 {
             let name = if n == 0 {
@@ -700,9 +712,10 @@ impl IncomingFile {
             };
             match crate::scope::rename_exclusive(&self.dir, &self.stage, &self.dir, &name, true) {
                 Ok(()) => {
+                    self.cleanup_on_drop = false;
                     self.completed.lock().unwrap().insert(self.index);
                     let dest = if n == 0 {
-                        self.dest
+                        self.dest.clone()
                     } else {
                         self.dest.parent().join(&name)?
                     };
@@ -711,6 +724,7 @@ impl IncomingFile {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => match self.policy {
                     CollisionPolicy::Skip => {
                         self.dir.remove_file(&self.stage)?;
+                        self.cleanup_on_drop = false;
                         self.completed.lock().unwrap().insert(self.index);
                         return Ok(Finalized::Skipped);
                     }
@@ -721,6 +735,20 @@ impl IncomingFile {
             }
         }
         Err(Error::Limit("collision attempts"))
+    }
+}
+
+impl Drop for IncomingFile {
+    fn drop(&mut self) {
+        if self.cleanup_on_drop {
+            // Windows denies removal while the exclusive staging handle is open.
+            self.file.take();
+            if let Err(error) = self.dir.remove_file(&self.stage) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("Could not remove incomplete Relay transfer: {error}");
+                }
+            }
+        }
     }
 }
 

@@ -208,6 +208,7 @@ async fn receive_one(
         saved: now()?,
     };
     save(&path, &record)?;
+    file.retain_for_resume();
     send(
         ack,
         &Reply::Start {

@@ -149,6 +149,54 @@ fn bad_chunks_and_revocation_do_not_write() {
     assert!(!temp.path().join("destination/a").exists());
     file.cancel().unwrap();
 }
+
+#[test]
+fn incomplete_staging_is_removed_unless_explicitly_retained() {
+    let (temp, _, src, dst) = setup();
+    fs::write(temp.path().join("source/a"), b"hello").unwrap();
+    let offer = PreparedTransfer::prepare(src, "device".into(), &[path("a")]).unwrap();
+    let receiver = Receiver::new(
+        dst,
+        offer.manifest.clone(),
+        RelPath::root(),
+        CollisionPolicy::Ask,
+        OverwriteConfirmation::Denied,
+    )
+    .unwrap();
+    let destination = temp.path().join("destination");
+    let count = || fs::read_dir(&destination).unwrap().count();
+    let accepted = Accepted::confirm(offer.manifest.id);
+    let chunk = offer.read_chunk(0, 0, 2, &accepted).unwrap();
+
+    let mut file = receiver.start_file(0, None).unwrap();
+    file.write_chunk(&chunk).unwrap();
+    drop(file);
+    assert_eq!(count(), 0);
+
+    let mut incomplete = receiver.start_file(0, None).unwrap();
+    incomplete.write_chunk(&chunk).unwrap();
+    assert!(matches!(incomplete.finish(), Err(Error::Integrity)));
+    assert_eq!(count(), 0);
+
+    let mut file = receiver.start_file(0, None).unwrap();
+    file.write_chunk(&chunk).unwrap();
+    let checkpoint = file.checkpoint().unwrap();
+    file.retain_for_resume();
+    drop(file);
+    assert_eq!(count(), 1);
+
+    let mut resumed = receiver.start_file(0, Some(&checkpoint)).unwrap();
+    resumed
+        .write_chunk(
+            &offer
+                .read_chunk(0, checkpoint.offset, 5, &accepted)
+                .unwrap(),
+        )
+        .unwrap();
+    resumed.finish().unwrap();
+    assert_eq!(count(), 1);
+    assert_eq!(fs::read(destination.join("a")).unwrap(), b"hello");
+}
 #[test]
 fn scoped_operations_and_no_clobber_rename() {
     let (temp, shares, src, dst) = setup();
