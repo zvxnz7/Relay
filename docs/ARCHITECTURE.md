@@ -85,6 +85,21 @@ pins the same peer and negotiates permissions again. User stops, emergency
 release, trust revocation and protocol errors do not initiate recovery.
 Interrupted transfers must be requested again.
 
+Display layout changes also release input and start a fresh authenticated
+session with the current geometry. Recovery resolves the original monitor
+identity against the current inventory. Missing or ambiguous identities never
+select a different display. X11 identities refer to connectors, which cannot
+distinguish a replacement monitor on the same connector.
+
+The common X11 BGRA capture path reuses its reply buffer. Decoded video retains
+only the latest frame for presentation, while compressed packets remain ordered
+and bounded.
+
+Internet hosts persist a private iroh routing key per listening port alongside
+their local identity. A ticket can recover the same host through the configured
+relay after a restart. The inner TLS certificate remains pinned independently.
+Legacy tickets from ephemeral routing keys need to be reissued once.
+
 ## Audio, files and clipboard
 
 Windows system audio uses WASAPI loopback and CPAL output. Linux uses the

@@ -48,11 +48,14 @@ been verified in the development environment.
    internet connectivity and enter the URL, token and desktop ticket.
    Leave the direct address empty if it is unreachable.
 
-Tickets identify a temporary route and contain network addresses. They do
-not grant control. A host restart creates new tickets. Re-add the pairing
-ticket after a host restart if the controller's temporary tunnel has ended.
+Tickets identify a route and contain network addresses. They do not grant
+control. Hosts retain a private routing key for each listening port in the
+local Relay data directory. With the same data directory, port and self-hosted
+relay, a saved ticket can resolve the restarted host through the relay.
+Tickets issued before routing keys were persisted must be shared once again.
 Relay tokens are held in memory and are not saved as application settings.
-Background startup restores only the LAN pairing listener.
+Internet hosting must be enabled again after a restart. Background startup
+restores only the LAN pairing listener.
 
 ## Headless Linux
 

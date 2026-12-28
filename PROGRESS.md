@@ -559,3 +559,62 @@ transport (see docs/ROADMAP.md M1).
 - Synchronized shared-folder configuration readers with atomic updates. This
   addresses a Windows access-denied race observed in a loopback test. Added a
   concurrent read and update regression test.
+
+### Task 014 — Mobile controller integration
+
+- Scoped native input, clipboard, file and media operations to a session ID.
+  Backgrounding cancels pending connections and terminal starts. Fixed secondary
+  pointer release and cleanup of canceled or queued mobile uploads.
+- Android Rust, JNI and Java compilation passed for arm64-v8a and x86_64 on
+  integrated commit `1091e47` using SDK 35, NDK 26.1, JDK 17 and Gradle 8.9.
+  The following Rust change addressed Clippy conditionals only. No APK was
+  packaged or installed. iOS compilation and physical-device behavior remain
+  unverified without macOS, Xcode and devices.
+
+### Task 015 — Streaming and display reliability
+
+- Reused the X11 BGRA capture buffer and retained only the newest decoded
+  presentation frame. Compressed packets stay ordered and bounded.
+- Display changes release input and reconnect only to the same resolved monitor
+  identity through the authenticated handshake. Emergency stop takes precedence.
+  Remembered share revocation uses the stable identity after runtime IDs change.
+- A private 60.43-second Linux Xvfb loopback soak on `6681b53` received 1,303
+  frames and decoded 1,301 without a six-second stall. Five-second samples of
+  the test process and live descendants peaked at 246.2 MiB summed RSS and
+  recorded 78.9 CPU seconds. The private painter, Xvfb and sampler were excluded.
+  Shared pages may be counted twice, and sampling can miss transient peaks.
+- A four-second synthetic software H.264 demo reached 60.12 encoded fps at a
+  60 fps target and 71.89 fps at a 120 fps target. Physical GPU, 4K, monitor,
+  gamepad and long-duration performance remain unverified.
+
+### Task 016 — Integration and polish
+
+- Expanded Polish interface coverage and tests. Preserved local settings,
+  diagnostics, signed-update verification and release documentation.
+- Fixed startup restoration and stop/revocation races, persistent internet
+  routing keys and abandoned transfer cleanup. Saved routing tickets from
+  earlier ephemeral hosts require one replacement.
+- Windows private Tauri launch detected the Relay window without physical
+  input. Android native compilation and isolated Linux headless checks passed.
+  Real WAN, physical audio and power, service installation, signing and release
+  artifacts remain unverified or deferred. No standalone installers were built.
+
+### Integrated verification — 2026-12-28
+
+- Windows workspace formatting, all-targets checking and strict Clippy passed.
+  The workspace test run passed 261 tests with 18 ignored and no failures.
+- Frontend type checking, ESLint, Prettier, 67 Vitest tests and the production
+  build passed. Vite reports a chunk above 500 kB. The jsdom canvas warning
+  remains in the test output.
+- The private Windows Tauri launch detected the Relay window and closed its
+  isolated job. No physical input was sent.
+- Isolated Linux desktop checks and private Xvfb end-to-end testing passed.
+  The separate 60-second soak and its sampling limits are in
+  [Task 015](docs/milestones/015-streaming.md).
+- Android native Rust, JNI and Java compilation passed for arm64-v8a and
+  x86_64 on `1091e47`. The later `1fb0b50` change only adjusts Rust cleanup
+  syntax. iOS builds require macOS and Xcode.
+- The checklist contains 188 checked items out of 228. Open items include
+  physical power and audio transitions, hardware streaming and monitor tests,
+  independent WAN and relay deployment, login and boot testing, and signed
+  release artifacts. Installation and standalone builds were deferred.

@@ -192,3 +192,31 @@ in explicitly authorized desktop sessions.
 - [done] List systemd timers and run their host-resolved service on confirmation.
 - [ ] Validate mutations on dedicated Docker, systemd and Windows test hosts.
       See docs/ADMINISTRATION.md for permissions and limitations.
+
+## Task 014 — Mobile controllers
+
+- [done] Add native Android and iOS controller sources using the shared Rust
+  identity, transport, file and clipboard implementations.
+- [done] Add foreground desktop, input, audio, management and secure-storage
+  integrations with version 8 desktop compatibility.
+- [ ] Validate iOS on its native SDK and both apps on physical devices.
+      Android native compilation passed for both supported ABIs. See
+      docs/milestones/014-mobile.md.
+
+## Task 015 — Advanced remote desktop
+
+- [done] Add negotiated codecs, streaming profiles, bandwidth allocation,
+  persistent display identities and configurable keyboard mappings.
+- [done] Add optional, separately authorized gamepad forwarding and
+  peer-bound file-drop confirmation. See docs/milestones/015-gamepad.md.
+- [ ] Validate GPU codecs, sustained 4K and 120 fps, physical monitor handoff,
+      cursor timing and native gamepads on supported hardware.
+
+## Task 016 — Release polish
+
+- [done] Add localization, accessibility improvements, settings transfer,
+  private diagnostics and release documentation.
+- [done] Review integrated dependencies and run Windows and isolated Linux
+  checks. See docs/milestones/016-dependency-review.md.
+- [ ] Complete native mobile builds, signed release setup, installation and
+      physical cross-platform validation. Standalone installers remain deferred.

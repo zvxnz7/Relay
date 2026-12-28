@@ -194,3 +194,33 @@ Relay uses the host account's existing permissions and never elevates.
 Host-configured shortcuts execute fixed programs and arguments directly.
 Protect the local configuration from untrusted writers.
 See [ADMINISTRATION.md](ADMINISTRATION.md) for limits and local data storage.
+
+## Session consent and temporary files
+
+Changing the selected peer or switching between hosting and viewing clears
+pending permission selections and connection credentials in the desktop interface.
+Gamepad forwarding is separately authorized and limited to one session. A
+gamepad-only session can be ended from Relay without using the keyboard
+capture shortcut.
+
+Incoming file stages are removed when a transfer is abandoned. Desktop
+receivers retain a stage only after saving a verified, peer-bound checkpoint
+for explicit resume. Mobile controllers recheck the pinned certificate and
+local trust during connection setup and active sessions.
+Mobile native commands and media reads are scoped to the session that issued
+them. Canceled mobile uploads remove their private staged copies.
+
+Self-hosted internet routing uses an owner-restricted key per listening port in
+the local Relay data directory. The routing identity only locates a tunnel.
+The inner connection still requires the pinned Relay certificate and host
+authorization. Keep routing keys as private as the device identity.
+
+When a display layout changes, Relay releases local input before resolving the
+saved monitor identity and negotiating a new session. A missing or ambiguous
+identity requires a new selection. An emergency stop prevents automatic
+reconnection even if a layout change occurs at the same time.
+
+Stopping or revoking a remembered share uses the saved monitor identity and
+the active peer. If the identity is unavailable, Relay stops the affected
+peer's host sessions conservatively. Saved listener intent is restored before
+the background maintenance loop starts so an immediate stop cannot re-arm it.

@@ -588,3 +588,75 @@ capture IDs for active sessions only.
 restarts. Windows monitor interface paths can change with ports or drivers,
 and X11 names identify connectors rather than physical monitors. A missing
 identity must never silently select another screen.
+
+## D046 - Negotiate optional gamepad input independently
+
+**Status** - Accepted for Task 015 (2026-12-27)
+
+**Decision** - Keep version 8 desktop offers unchanged. Use version 9 only for
+explicit gamepad requests and require both controller and host consent. Lease
+the virtual device to the authenticated session and neutralize it on expiry.
+
+**Rationale** - Existing mobile controllers can continue using version 8.
+Gamepad access needs its own permission and must end safely when input stops.
+
+## D047 - Reuse the desktop protocol in native mobile controllers
+
+**Status** - Accepted for Task 014 (2026-12-27)
+
+**Decision** - Share Rust identity, pairing and transport code with native
+Android and iOS foreground interfaces. Advertise the version 8 H.264 path and
+use platform credential storage and hardware decoders.
+
+**Rationale** - Reusing the authenticated protocol reduces divergence while
+native adapters provide access to platform media and secure storage APIs.
+Android native compilation has passed. iOS builds and device behavior still
+require validation.
+
+## D048 - Persist private internet routing identities
+
+**Status** - Accepted for Task 011 follow-up (2026-12-28)
+
+**Decision** - Store an owner-restricted iroh routing key per host listening
+port in the existing Relay data directory. Keep the inner TLS identity and
+host grants as the authority for access. Use an ephemeral key for one-use
+hosts without a persistence directory.
+
+**Rationale** - A restarted host can resolve through the same self-hosted relay
+using its saved ticket. Previously issued ephemeral tickets require one
+replacement because their routing keys were never stored.
+
+## D049 - Resolve changed displays before reconnecting
+
+**Status** - Accepted for Task 010 follow-up (2026-12-28)
+
+**Decision** - Release input when the layout changes and reconnect through the
+existing authenticated handshake after resolving the original monitor identity.
+Reject missing or ambiguous identities. Preserve emergency-stop precedence.
+
+**Rationale** - A runtime display ID can change after a mode switch or hotplug.
+Using stale geometry risks routing input to the wrong display. X11 output names
+identify connectors, so a replacement on the same connector cannot be detected.
+
+## D050 - Bound decoded video backlog
+
+**Status** - Accepted for Task 015 follow-up (2026-12-28)
+
+**Decision** - Retain the latest decoded frame for presentation and preserve
+ordering for compressed packets. Reuse the X11 reply allocation for the common
+32-bit BGRA layout.
+
+**Rationale** - Older decoded frames add latency and consume substantial memory
+at high resolutions. Other X11 pixel formats still use the conversion path.
+
+## D051 - Revoke remembered shares by stable identity
+
+**Status** - Accepted for Task 009 follow-up (2026-12-28)
+
+**Decision** - Capture the active peer and saved monitor identity under the
+session lock before stopping or revoking a share. Restore saved host intent
+before starting the background maintenance loop.
+
+**Rationale** - Runtime display IDs can be reused after a layout change.
+Stopping by an obsolete ID could revoke a different grant. Delayed startup
+restoration could also re-arm a listener after the user stopped it.

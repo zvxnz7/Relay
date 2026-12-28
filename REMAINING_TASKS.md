@@ -17,8 +17,8 @@ Work through the following milestones in order. Verify dependencies before begin
 - [x] Complete Task 012 engineering work. Physical audio validation remains.
 - [x] Complete Task 013 engineering work. Live Docker and service mutations
       require authorized host validation.
-- [x] Complete Task 014 engineering work. Native builds and device validation
-      remain open.
+- [x] Complete Task 014 engineering work. Android native compilation passed.
+      iOS builds and physical-device validation remain open.
 - [x] Complete Task 015 engineering work. Physical hardware and performance
       validation remain open.
 - [x] Complete Task 016 engineering work. Signed releases and installers remain
@@ -186,9 +186,10 @@ Prepare Relay v0.1 for practical everyday use.
 - [ ] Monitor disconnect handling. Physical validation remains.
 - [ ] Display resolution changes. Physical validation remains.
 - [x] Interrupted file transfer recovery.
-- [ ] Long-running session stability. Short loopback stress test passed.
+- [ ] Long-running session stability. A 60-second private Xvfb loopback passed.
 - [x] Multiple concurrent sessions.
-- [ ] Memory and resource leak testing. Long-duration profiling remains.
+- [ ] Memory and resource leak testing. A 60-second sample passed without stalls.
+      Long-duration profiling remains.
 
 ## Performance
 
@@ -206,7 +207,8 @@ Prepare Relay v0.1 for practical everyday use.
 
 - [x] Complete onboarding.
 - [x] Remove misleading placeholders.
-- [ ] Improve error messages.
+- [x] Improve error messages. Unknown failures now point to retry and local
+      diagnostics without exposing arbitrary error objects.
 - [x] Verify application settings.
 - [ ] Verify Windows and Linux installation.
 - [x] Create user documentation.
@@ -347,8 +349,9 @@ Choose the mobile architecture based on the existing Rust networking and protoco
 - [x] Battery-conscious resource management with bounded queues and foreground
       sessions. Device power measurements remain pending.
 - [x] Secure credential storage through Android Keystore and iOS Keychain.
-- [x] Mobile application packaging sources and build instructions. Native
-      builds and signing remain unverified. See [mobile validation](docs/milestones/014-mobile.md).
+- [x] Mobile application packaging sources and build instructions. Android
+      native compilation passed. iOS builds and signing remain unverified.
+      See [mobile validation](docs/milestones/014-mobile.md).
 
 Mobile applications are controllers. Do not attempt unsupported mobile screen-control capabilities.
 
@@ -398,8 +401,8 @@ Acceptance criterion: Relay delivers a responsive, flexible remote desktop exper
 
 Prepare Relay for a stable, distributable release.
 
-- [ ] Comprehensive cross-platform testing. Windows and isolated Linux checks
-      run, while native mobile and physical hardware testing remain open.
+- [ ] Comprehensive cross-platform testing. Windows, isolated Linux and
+      Android native compilation passed. iOS and physical hardware testing remain open.
 - [x] Final security review of integrated changes. External deployment and
       hardware validation remain open.
 - [x] Dependency and licensing review. Review actual distribution notices and

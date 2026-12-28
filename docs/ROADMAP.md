@@ -4,8 +4,9 @@ Milestones are sequential; each one leaves the application in a shippable,
 honest state. Estimates are deliberately coarse — they exist for ordering,
 not budgeting.
 
-Tasks 006 and 008 added foreground sessions and persistent pairing.
-See TASKS.md and PROGRESS.md for the implemented scope and verification gaps.
+Tasks 006 and 008 added foreground sessions and persistent pairing. Tasks
+014–016 added mobile controllers, advanced streaming and release polish.
+See TASKS.md, PROGRESS.md and REMAINING_TASKS.md for verification gaps.
 
 ---
 
@@ -35,9 +36,9 @@ validation on the target network.
 
 **Goal:** see and control a paired machine with low latency.
 
-Foreground sessions use H.264, QUIC streams and a native viewer. The host
-probes available encoders. Windows input routing includes an emergency
-release shortcut.
+Foreground sessions use QUIC streams and a native viewer. H.264 is the
+baseline, with optional negotiated HEVC and AV1. The host probes available
+encoders. Windows input routing includes an emergency release shortcut.
 
 **Remaining validation:** measure latency and hardware encoding with physical
 Windows capture, and verify interactive input across displays. Remote audio
@@ -110,7 +111,7 @@ optional automatic startup. Desktop support is limited to Windows and Linux.
 ## Sequencing notes
 
 - M1 is the critical path; everything device-facing depends on it.
-- M2 and M4 can partially overlap once M1 lands (different teams/branches),
-  but this is a single-developer project — execute sequentially.
+- M2 and M4 can partially overlap once M1 lands. Verify the integrated
+  transport and session behavior before release.
 - Validation spikes (capture, encoder, mDNS) are scheduled **before**
   committing to libraries, per the "validate platform compatibility" rule.

@@ -13,7 +13,8 @@ One premium, local-first desktop application that unifies:
 
 The primary controller is a Windows 11 PC with two monitors. Remote devices
 include Windows computers and Ubuntu servers. iOS and Android controller
-sources are implemented and await native builds and device validation.
+sources are implemented. Android native compilation passed, while iOS builds
+and physical-device validation remain open.
 A macOS desktop application is outside scope.
 Relay is for personal use only: no cloud infrastructure, no subscriptions,
 no external accounts. Everything works on the local network and nothing
@@ -27,27 +28,27 @@ PC — without vendor clouds, telemetry or account systems.
 
 ## Feature set
 
-| Feature            | Description                                            | Status                                          |
-| ------------------ | ------------------------------------------------------ | ----------------------------------------------- |
-| Discovery          | Automatic detection of devices on the LAN via mDNS     | Foreground discovery and manual IP entry        |
-| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison           |
-| Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                             |
-| Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host                |
-| Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                       |
-| Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending     |
-| Global shortcuts   | Configurable switching + emergency local-input restore | Windows controller, hardware validation pending |
-| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Host grants and local wake sender               |
-| File explorer      | Browse explicitly shared read-only folders             | Foreground sessions                             |
-| Transfers          | Direct and library downloads to Relay Inbox            | Direct transfers support verified resume        |
-| Shared libraries   | Persistent read-only host folders                      | Implemented                                     |
-| Clipboard          | Shared text, images and opt-in copied files            | Foreground sessions                             |
-| Audio              | Remote audio streamed to the controller                | Opt-in system output streaming                  |
-| Monitoring         | CPU, RAM, disk, temperature, network per device        | Local and authorized remote metrics             |
-| Terminal           | Remote shell access                                    | Authorized line-oriented shell                  |
-| Linux services     | Docker and systemd management                          | Authorized typed actions                        |
-| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                            |
-| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                            |
-| Monitor layout     | Real local monitor information                         | **Implemented (M0)**                            |
+| Feature            | Description                                            | Status                                            |
+| ------------------ | ------------------------------------------------------ | ------------------------------------------------- |
+| Discovery          | Automatic detection of devices on the LAN via mDNS     | Foreground discovery and manual IP entry          |
+| Pairing            | Explicit, authenticated, out-of-band-confirmed pairing | Persistent trust with code comparison             |
+| Remote desktop     | Hardware-accelerated, low-latency streaming            | Foreground sessions                               |
+| Remote input       | Keyboard/mouse control of remote devices               | Windows viewer, X11/Windows host                  |
+| Monitor assignment | Each remote desktop assigned to a physical monitor     | Up to 16 concurrent views                         |
+| Input redirection  | Pointer/keyboard handoff between local and remote      | Windows viewer, physical validation pending       |
+| Global shortcuts   | Configurable switching + emergency local-input restore | Windows controller, hardware validation pending   |
+| Power control      | Remote shutdown, restart, sleep, Wake-on-LAN           | Host grants and local wake sender                 |
+| File explorer      | Browse explicitly shared read-only folders             | Foreground sessions                               |
+| Transfers          | Direct and library downloads to Relay Inbox            | Direct transfers support verified resume          |
+| Shared libraries   | Persistent read-only host folders                      | Implemented                                       |
+| Clipboard          | Shared text, images and opt-in copied files            | Foreground sessions                               |
+| Audio              | Remote audio streamed to the controller                | Opt-in system output streaming                    |
+| Monitoring         | CPU, RAM, disk, temperature, network per device        | Local and authorized remote metrics               |
+| Terminal           | Remote shell access                                    | Authorized native terminal and basic mobile shell |
+| Linux services     | Docker and systemd management                          | Authorized typed actions                          |
+| Shell & navigation | Sidebar app with 9 sections, dark/light themes         | **Implemented (M0)**                              |
+| Host information   | Real hostname/OS/arch/version display                  | **Implemented (M0)**                              |
+| Monitor layout     | Real local monitor information                         | **Implemented (M0)**                              |
 
 ## Navigation model (implemented)
 
@@ -80,8 +81,7 @@ PC — without vendor clouds, telemetry or account systems.
 
 ## Non-goals
 
-- Cloud sync, remote access through NAT traversal services, accounts
+- Vendor cloud sync and accounts. Optional self-hosted internet routing is supported.
 - Multi-user collaboration sessions
-- Mobile clients (desktop-first; Tauri mobile entry point exists but is
-  not a priority)
+- Mobile hosting or inbound control. Android and iOS act as foreground controllers.
 - Gaming-grade frame pacing beyond what the streaming milestone delivers
