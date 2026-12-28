@@ -39,24 +39,16 @@ impl Session {
         self.0.lock().map_err(error)?.start(request)
     }
 
-    pub(crate) fn stop_host_if_present(&self, peer: &str, display: &str) -> Result<()> {
-        let id = format!("host:{display}");
+    pub(crate) fn stop_host_if_present(&self, peer: &str, saved_display: &str) -> Result<()> {
         let mut pool = self.0.lock().map_err(error)?;
         let sessions: Vec<_> = pool
             .list()?
             .into_iter()
-            .filter(|session| session.status.host && session.status.peer == peer)
+            .filter(|session| revoke_host_matches(&session.status, peer, saved_display))
             .map(|session| session.id)
             .collect();
-        // A saved display key may outlive its runtime ID. If it cannot be
-        // resolved, stop this peer's host sessions conservatively on revocation.
-        let matching = sessions.iter().any(|session| session == &id);
-        let unresolved_key =
-            display.starts_with("win-monitor:") || display.starts_with("x11-output:");
         for session in sessions {
-            if (!matching && unresolved_key) || session == id {
-                pool.stop(Some(&session))?;
-            }
+            pool.stop(Some(&session))?;
         }
         Ok(())
     }
@@ -148,6 +140,22 @@ fn error(e: impl ToString) -> AppError {
 
 fn running(status: &Status) -> bool {
     matches!(status.phase.as_str(), "connecting" | "connected")
+}
+
+/// Revoke by the saved monitor identity, even after its runtime ID changes.
+/// If a legacy key or an unidentified monitor cannot be matched safely, stop
+/// the affected peer's sessions conservatively.
+fn revoke_host_matches(status: &Status, peer: &str, saved_display: &str) -> bool {
+    if !status.host || status.peer != peer {
+        return false;
+    }
+    let stable =
+        saved_display.starts_with("win-monitor:") || saved_display.starts_with("x11-output:");
+    !stable
+        || status
+            .display_key
+            .as_deref()
+            .is_none_or(|key| key == saved_display)
 }
 
 /// A session may retain its original UI ID after its monitor gets a new
@@ -651,6 +659,46 @@ mod tests {
         request.peer = "controller".into();
         request.clipboard = true;
         assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+    }
+
+    #[test]
+    fn revocation_uses_saved_identity_after_a_display_id_change() {
+        let mut status = Status {
+            host: true,
+            peer: "controller".into(),
+            display_id: "new-runtime-id".into(),
+            display_key: Some("win-monitor:original".into()),
+            ..Default::default()
+        };
+        assert!(revoke_host_matches(
+            &status,
+            "controller",
+            "win-monitor:original"
+        ));
+        assert!(!revoke_host_matches(
+            &status,
+            "controller",
+            "win-monitor:other"
+        ));
+        assert!(!revoke_host_matches(
+            &status,
+            "another-peer",
+            "win-monitor:original"
+        ));
+        // A legacy runtime ID cannot safely identify a monitor after a change.
+        assert!(revoke_host_matches(&status, "controller", "dxgi:old-id"));
+        status.display_key = None;
+        assert!(revoke_host_matches(
+            &status,
+            "controller",
+            "win-monitor:original"
+        ));
+        status.host = false;
+        assert!(!revoke_host_matches(
+            &status,
+            "controller",
+            "win-monitor:original"
+        ));
     }
 
     #[test]

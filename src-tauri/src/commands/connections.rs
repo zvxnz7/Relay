@@ -383,17 +383,9 @@ pub fn connection_forget(
     host: bool,
 ) -> Result<()> {
     if host {
-        let runtime_display = match relay_media::enumerate_displays()
-            .map_err(error)
-            .and_then(|displays| resolve_display(&displays, &display))
-        {
-            Ok(id) => id,
-            Err(error) => {
-                tracing::warn!(%error, "Could not resolve revoked display");
-                display.clone()
-            }
-        };
-        let stopped = sessions.stop_host_if_present(&peer, &runtime_display);
+        // Keep the saved identity through revocation. A runtime display ID
+        // can change or be reused while a host session is still active.
+        let stopped = sessions.stop_host_if_present(&peer, &display);
         let revoked = connections.forget_host(Some(&peer), Some(&display));
         return stopped.and(revoked);
     }

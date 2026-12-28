@@ -310,14 +310,19 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
     {
         tracing::warn!(%error, "could not start Relay in the tray");
     }
+    // Restore the in-memory intent before the UI or tray can stop it. A
+    // delayed restore inside the worker could re-arm a host the user stopped.
+    if let Some(address) = restore {
+        let devices = app.state::<DevicesState>();
+        tauri::async_runtime::block_on(async {
+            if let Err(error) = devices.host.lock().await.restore(&address) {
+                tracing::error!(%error, "could not restore the saved host address");
+            }
+        });
+    }
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let devices = handle.state::<DevicesState>();
-        if let Some(address) = restore
-            && let Err(error) = devices.host.lock().await.restore(&address)
-        {
-            tracing::error!(%error, "could not restore the saved host address");
-        }
         let mut seen = HashSet::new();
         let mut connected = HashSet::new();
         let mut previous_status = String::new();
@@ -394,6 +399,17 @@ pub fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stopping_a_restored_listener_clears_the_maintenance_intent() {
+        let mut host = super::super::devices::HostState::default();
+        host.restore("127.0.0.1:51820").unwrap();
+        assert_eq!(host.address().as_deref(), Some("127.0.0.1:51820"));
+        host.stop().await;
+        assert!(host.address().is_none());
+        host.maintain().await;
+        assert!(host.running_address().is_none());
+    }
 
     #[test]
     fn preferences_round_trip_and_reject_corrupt_or_oversized_files() {
