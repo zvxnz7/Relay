@@ -234,7 +234,7 @@ impl Connections {
             let stored = self.stored.lock().map_err(error)?;
             let is_saved = stored.requests.iter().any(|r| r.host && r.display == id);
             drop(stored);
-            if is_saved {
+            if is_saved || id.starts_with("win-monitor:") || id.starts_with("x11-output:") {
                 Some(id.to_owned())
             } else {
                 match persistence_key(id) {

@@ -142,6 +142,13 @@ fn running(status: &Status) -> bool {
     matches!(status.phase.as_str(), "connecting" | "connected")
 }
 
+/// Capture the authorized peer and monitor before stopping a host session.
+/// The UI session ID may still contain an obsolete runtime display ID.
+fn host_revocation(status: &Status) -> Option<(String, Option<String>)> {
+    (status.host && !status.peer.is_empty())
+        .then(|| (status.peer.clone(), status.display_key.clone()))
+}
+
 /// Revoke by the saved monitor identity, even after its runtime ID changes.
 /// If a legacy key or an unidentified monitor cannot be matched safely, stop
 /// the affected peer's sessions conservatively.
@@ -437,16 +444,39 @@ pub fn session_stop(
     id: Option<String>,
     forget_access: Option<bool>,
 ) -> Result<()> {
-    let stopped = state.0.lock().map_err(error)?.stop(id.as_deref());
-    if !forget_access.unwrap_or(true) {
+    let forget = forget_access.unwrap_or(true);
+    let (stopped, target) = {
+        let mut pool = state.0.lock().map_err(error)?;
+        let target = if forget {
+            id.as_deref()
+                .filter(|id| id.starts_with("host:"))
+                .and_then(|id| pool.desktops.get_mut(id))
+                .and_then(|desktop| match desktop.status() {
+                    Ok(status) => host_revocation(&status),
+                    Err(error) => {
+                        tracing::warn!(%error, "Could not identify stopped host session");
+                        None
+                    }
+                })
+        } else {
+            None
+        };
+        (pool.stop(id.as_deref()), target)
+    };
+    if !forget {
         return stopped;
     }
-    let revoked = match id.as_deref() {
-        Some(id) => match id.strip_prefix("host:") {
-            Some(display) => connections.forget_host(None, Some(display)),
-            None => Ok(()),
-        },
-        None => connections.forget_host(None, None),
+    let revoked = match (id.as_deref(), target) {
+        (Some(id), Some((peer, display))) if id.starts_with("host:") => {
+            connections.forget_host(Some(&peer), display.as_deref())
+        }
+        // If a running host could not be identified, revoke all saved host
+        // access rather than resolve an obsolete or reused runtime ID.
+        (Some(id), None) if id.starts_with("host:") && stopped.is_ok() => {
+            connections.forget_host(None, None)
+        }
+        (None, _) => connections.forget_host(None, None),
+        _ => Ok(()),
     };
     stopped.and(revoked)
 }
@@ -659,6 +689,30 @@ mod tests {
         request.peer = "controller".into();
         request.clipboard = true;
         assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+    }
+
+    #[test]
+    fn stopping_sharing_revokes_the_original_monitor_not_a_reused_runtime_id() {
+        let mut status = Status {
+            host: true,
+            peer: "controller".into(),
+            display_id: "old-runtime-id".into(),
+            display_key: Some("x11-output:HDMI-1".into()),
+            ..Default::default()
+        };
+        let before = host_revocation(&status);
+        status.display_id = "new-runtime-id".into();
+        assert_eq!(host_revocation(&status), before);
+        assert_eq!(
+            before,
+            Some(("controller".into(), Some("x11-output:HDMI-1".into())))
+        );
+        status.display_key = None;
+        assert_eq!(host_revocation(&status), Some(("controller".into(), None)));
+        status.peer.clear();
+        assert_eq!(host_revocation(&status), None);
+        status.host = false;
+        assert_eq!(host_revocation(&status), None);
     }
 
     #[test]
