@@ -38,6 +38,7 @@ impl Terminal {
             return Err("Invalid terminal size".into());
         }
         let (mut connection, tunnel) = controller.trusted(&id, route).await?;
+        let trusted_cert = connection.peer_cert_der().to_vec();
         connection
             .send(&Message::ManagementRequest {
                 request: Request::InteractiveTerminal { shell, rows, cols },
@@ -53,6 +54,7 @@ impl Terminal {
             | Message::Error { message, .. } => return Err(message.into()),
             _ => return Err("Terminal was not authorized".into()),
         }
+        controller.verify_trust(&id, &trusted_cert)?;
         let (actions, mut action_rx) = mpsc::channel(32);
         let (stop, mut stopped) = watch::channel(false);
         let output = Arc::new(Mutex::new(VecDeque::new()));
@@ -65,8 +67,7 @@ impl Terminal {
                     tokio::select! {
                         _ = stopped.changed() => { let _ = connection.send(&Message::TerminalClose).await; return Ok(()); }
                         _ = tick.tick() => {
-                            controller.trust.refresh()?;
-                            if !controller.trust.contains(&id) { return Err("Device trust was revoked".into()); }
+                            controller.verify_trust(&id, &trusted_cert)?;
                         }
                         action = action_rx.recv() => {
                             let message = match action {

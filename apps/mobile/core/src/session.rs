@@ -76,6 +76,7 @@ impl Session {
         std::fs::create_dir_all(directory.join("inbox"))?;
         std::fs::create_dir_all(directory.join("outbox"))?;
         let (connection, tunnel) = controller.trusted(&peer, route).await?;
+        let trusted_cert = connection.peer_cert_der().to_vec();
         let (connection, mut tx, mut rx, client) = connection.into_streams();
         tx.set_priority(3)?;
         let video = wire::channel(&connection, 1).await?;
@@ -85,6 +86,7 @@ impl Session {
         let library = wire::channel(&connection, 5).await?;
         let receipts = wire::channel(&connection, 6).await?;
         let microphone = wire::channel(&connection, 7).await?;
+        controller.verify_trust(&peer, &trusted_cert)?;
         let offer = Offer {
             version: wire::VERSION,
             host: false,
@@ -115,6 +117,7 @@ impl Session {
             connection.close(1u32.into(), b"Incompatible desktop");
             return Err("Incompatible desktop session".into());
         }
+        controller.verify_trust(&peer, &trusted_cert)?;
         let negotiated = Options {
             control: options.control && remote.control,
             clipboard: options.clipboard && remote.clipboard,
@@ -272,15 +275,14 @@ impl Session {
                 let mut tick = tokio::time::interval(Duration::from_secs(2));
                 loop {
                     tick.tick().await;
-                    controller.trust.refresh()?;
-                    if !controller.trust.contains(&trusted_peer) {
-                        return Err("Device trust was revoked".into());
-                    }
+                    controller.verify_trust(&trusted_peer, &trusted_cert)?;
                 }
                 #[allow(unreachable_code)]
                 Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
             };
             let result: Result<()> = tokio::select! {
+                _ = stopped.changed() => Ok(()),
+                result = trust_work => result,
                 result = video_work => result,
                 result = control_work => result,
                 result = clip_work => result,
@@ -288,8 +290,6 @@ impl Session {
                 result = outbound => result,
                 result = lib => result,
                 result = audio_work => result,
-                result = trust_work => result,
-                _ = stopped.changed() => Ok(()),
             };
             conn.close(0u32.into(), b"Mobile session ended");
             let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -360,6 +360,7 @@ impl Session {
             .map_err(|_| "Clipboard queue unavailable".into())
     }
     pub fn upload(&self, name: String) -> Result<()> {
+        files::staged_name(&name)?;
         if !self.permits(|options| options.files) {
             return Err("Files are not authorized".into());
         }
