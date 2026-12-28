@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { lazy, Suspense, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ function AdministrationSession({
   endpoint: string;
   os?: string;
 }) {
+  const { t } = useLocale();
   const [mode, setMode] = useState<AdminMode>("containers");
   const [result, setResult] = useState<AdminResult>();
   const [log, setLog] = useState("");
@@ -135,7 +137,7 @@ function AdministrationSession({
     action: AdminAction,
   ) {
     setPending({
-      label: `${title(action)} ${label}`,
+      label: `${t(title(action))} ${label}`,
       request: { control: { engine, name, action, confirmed: true } },
     });
   }
@@ -156,7 +158,7 @@ function AdministrationSession({
       </div>
       <div className="flex flex-wrap gap-2">
         <select
-          aria-label="Administration resource"
+          aria-label={t("Administration resource")}
           value={mode}
           disabled={busy}
           className="rounded-md border bg-background p-2 text-sm"
@@ -177,7 +179,7 @@ function AdministrationSession({
             )
             .map(([id, label]) => (
               <option key={id} value={id}>
-                {label}
+                {t(label)}
               </option>
             ))}
         </select>
@@ -187,7 +189,7 @@ function AdministrationSession({
       </div>
       {message && (
         <p role="status" className="text-sm">
-          {message}
+          {t(message)}
         </p>
       )}
       {pending && (
@@ -250,7 +252,7 @@ function AdministrationSession({
                       control("docker", item.id, item.name, action)
                     }
                   >
-                    {title(action)}
+                    {t(title(action))}
                   </Button>
                 ))}
                 <Button
@@ -284,7 +286,8 @@ function AdministrationSession({
           )}
           {result.containers.usageError && (
             <p role="status" className="text-xs text-destructive">
-              Container usage unavailable · {result.containers.usageError}
+              {t("Container usage unavailable")} ·{" "}
+              {result.containers.usageError}
             </p>
           )}
         </div>
@@ -322,7 +325,7 @@ function AdministrationSession({
                         })
                       }
                     >
-                      {title(action)}
+                      {t(title(action))}
                     </Button>
                   ),
                 )}
@@ -335,7 +338,7 @@ function AdministrationSession({
         <div className="grid gap-3 sm:grid-cols-2">
           {result.assets.truncated && (
             <p className="text-xs text-muted-foreground">
-              Showing up to 128 items per category.
+              {t("Showing up to 128 items per category.")}
             </p>
           )}
           {(["images", "volumes"] as const).map((kind) => (
@@ -369,7 +372,7 @@ function AdministrationSession({
                 {service.label || service.name} · {service.state}
               </summary>
               <p className="my-2 break-all text-xs text-muted-foreground">
-                {service.name} · {service.startup ?? "Startup unknown"}
+                {service.name} · {service.startup ?? t("Startup unknown")}
               </p>
               <div className="flex flex-wrap gap-2">
                 {[...basic, "enable", "disable"].map((action) => (
@@ -387,7 +390,7 @@ function AdministrationSession({
                       )
                     }
                   >
-                    {title(action)}
+                    {t(title(action))}
                   </Button>
                 ))}
                 {mode === "systemd" && (
@@ -487,7 +490,9 @@ function AdministrationSession({
       {container && (
         <div className="space-y-2 rounded-md border p-3">
           <div className="flex justify-between">
-            <p className="text-sm font-medium">Container · {container.name}</p>
+            <p className="text-sm font-medium">
+              {t("Container")} · {container.name}
+            </p>
             <Button
               size="sm"
               variant="ghost"

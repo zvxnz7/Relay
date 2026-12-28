@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useHost } from "@/hooks/use-host";
+import { useLocale } from "@/hooks/use-locale";
 import { PowerPanel } from "@/components/power-panel";
 import { errorMessage } from "@/lib/tauri";
 import { ServerAdministration } from "@/components/server-administration";
@@ -55,6 +56,7 @@ const grantLabels = [
 ] as const;
 
 export function HostPermissions() {
+  const { t } = useLocale();
   const host = useHost();
   const [peer, setPeer] = useState("");
   const [grants, setGrants] = useState<Record<string, Grants>>({});
@@ -93,7 +95,7 @@ export function HostPermissions() {
         {controllers.length ? (
           <>
             <select
-              aria-label="Paired controller"
+              aria-label={t("Paired controller")}
               className="w-full rounded-md border bg-background p-2 text-sm"
               value={peer}
               onChange={(e) => {
@@ -102,7 +104,7 @@ export function HostPermissions() {
                 setMessage("");
               }}
             >
-              <option value="">Select a controller</option>
+              <option value="">{t("Select a controller")}</option>
               {controllers.map((c) => (
                 <option key={c.deviceId} value={c.deviceId}>
                   {c.name}
@@ -116,9 +118,9 @@ export function HostPermissions() {
                     key={key}
                     className="flex items-center justify-between gap-3 text-sm"
                   >
-                    {title}
+                    {t(title)}
                     <Switch
-                      aria-label={title}
+                      aria-label={t(title)}
                       checked={draft[key]}
                       onCheckedChange={(v) => setDraft({ ...draft, [key]: v })}
                     />
@@ -147,15 +149,15 @@ export function HostPermissions() {
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Pair an incoming controller in{" "}
+            <Localized text="Pair an incoming controller in" />{" "}
             <Link className="underline" to="/devices">
               <Localized text={"Devices"} />
             </Link>{" "}
-            to configure permissions.
+            <Localized text="to configure permissions." />
           </p>
         )}
         <p role="status" className="text-sm text-muted-foreground">
-          {message}
+          {t(message)}
         </p>
       </CardContent>
     </Card>
@@ -171,6 +173,7 @@ export function ManagementPanel({
   endpoint: string;
   os?: string;
 }) {
+  const { t } = useLocale();
   const [message, setMessage] = useState("");
   const [mac, setMac] = useState("");
   const [wakeAddress, setWakeAddress] = useState("");
@@ -220,7 +223,7 @@ export function ManagementPanel({
             </Suspense>
           )}
           <p role="status" className="text-sm text-muted-foreground">
-            {message}
+            {t(message)}
           </p>
         </CardContent>
       </Card>
@@ -231,18 +234,18 @@ export function ManagementPanel({
             <Localized text={"Wake-on-LAN"} />
           </CardTitle>
           <CardDescription>
-            Send a local magic packet to a device's network address.
+            <Localized text="Send a local magic packet to a device's network address." />
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <Input
-            aria-label="MAC address"
+            aria-label={t("MAC address")}
             placeholder="00:11:22:33:44:55"
             value={mac}
             onChange={(e) => setMac(e.target.value)}
           />
           <Input
-            aria-label="Wake destination"
+            aria-label={t("Wake destination")}
             placeholder="192.168.1.255:9"
             value={wakeAddress}
             onChange={(e) => setWakeAddress(e.target.value)}

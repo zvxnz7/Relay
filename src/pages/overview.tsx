@@ -20,11 +20,15 @@ import { useAppInfo } from "@/hooks/use-app-info";
 import { osDisplayName } from "@/lib/format";
 
 function MachineInfo() {
+  const { t } = useLocale();
   const state = useAppInfo();
 
   if (state.status === "loading") {
     return (
-      <div className="space-y-2.5" aria-label="Loading machine information">
+      <div
+        className="space-y-2.5"
+        aria-label={t("Loading machine information")}
+      >
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-4/5" />
         <Skeleton className="h-4 w-3/5" />
@@ -40,8 +44,9 @@ function MachineInfo() {
         </p>
         <p className="text-xs text-muted-foreground/80">{state.message}</p>
         <p className="text-xs text-muted-foreground/80">
-          Start Relay with <code className="font-mono">npm run tauri dev</code>{" "}
-          to load real host data.
+          {t("Start Relay with")}{" "}
+          <code className="font-mono">npm run tauri dev</code>{" "}
+          {t("to load real host data.")}
         </p>
       </div>
     );

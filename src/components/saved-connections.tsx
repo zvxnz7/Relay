@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { errorMessage } from "@/lib/tauri";
+import { useLocale } from "@/hooks/use-locale";
 
 interface SavedConnection {
   peer: string;
@@ -28,6 +29,7 @@ interface ConnectionList {
 }
 
 export function SavedConnections() {
+  const { t } = useLocale();
   const [list, setList] = useState<ConnectionList>();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,7 +68,7 @@ export function SavedConnections() {
       });
       if (forget) {
         await refresh();
-        toast.success("Saved access removed");
+        toast.success(t("Saved access removed"));
       } else {
         navigate(`/remote-desktop?device=${connection.peer}`);
       }

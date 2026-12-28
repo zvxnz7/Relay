@@ -60,7 +60,7 @@ function sizeLabel(size: number) {
 
 export function FilesPage() {
   const { live, run, error: sessionError } = useSession();
-  const { locale } = useLocale();
+  const { locale, t } = useLocale();
   const copy = fileDropCopy(locale);
   const controllers = useMemo(
     () =>
@@ -477,14 +477,14 @@ export function FilesPage() {
               </p>
             )}
             <Input
-              aria-label="Library name"
-              placeholder="Library name"
+              aria-label={t("Library name")}
+              placeholder={t("Library name")}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <Input
-              aria-label="Absolute folder path"
-              placeholder="Absolute folder path"
+              aria-label={t("Absolute folder path")}
+              placeholder={t("Absolute folder path")}
               value={folder}
               onChange={(e) => setFolder(e.target.value)}
             />

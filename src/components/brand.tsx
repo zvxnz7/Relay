@@ -5,13 +5,14 @@ import { cn } from "cn";
  * Used in the sidebar and as the favicon (public/relay.svg).
  */
 export function Brand({ className }: { className?: string }) {
+  const { t } = useLocale();
   return (
     <svg
       viewBox="0 0 32 32"
       fill="none"
       className={cn("size-6 shrink-0", className)}
       role="img"
-      aria-label="Relay logo"
+      aria-label={t("Relay logo")}
     >
       <rect width="32" height="32" rx="8" className="fill-primary" />
       <path
@@ -36,3 +37,4 @@ export function Brand({ className }: { className?: string }) {
     </svg>
   );
 }
+import { useLocale } from "@/hooks/use-locale";

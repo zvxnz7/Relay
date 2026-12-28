@@ -169,10 +169,9 @@ export function ShortcutsPage() {
         <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
           <Keyboard className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            Switching moves the pointer to the next or previous assigned
-            display. During input control, press{" "}
-            <Kbd>Ctrl + Alt + Shift + F12</Kbd> to release input and end the
-            session.
+            <Localized text="Switching moves the pointer to the next or previous assigned display. During input control, press" />{" "}
+            <Kbd>Ctrl + Alt + Shift + F12</Kbd>{" "}
+            <Localized text="to release input and end the session." />
           </span>
         </p>
       </div>

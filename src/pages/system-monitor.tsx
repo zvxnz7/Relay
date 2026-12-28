@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSearchParams } from "react-router-dom";
@@ -83,6 +84,7 @@ function Meter({ value }: { value: number }) {
   );
 }
 function Chart({ values, label }: { values: number[]; label: string }) {
+  const { t } = useLocale();
   const points = values
     .map(
       (value, i) =>
@@ -92,7 +94,7 @@ function Chart({ values, label }: { values: number[]; label: string }) {
   return (
     <svg
       role="img"
-      aria-label={label}
+      aria-label={t(label)}
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       className="h-16 w-full text-primary"
@@ -121,6 +123,7 @@ function MetricsPanel({
   peer?: string;
   endpoint?: string;
 }) {
+  const { t } = useLocale();
   const [snapshot, setSnapshot] = useState<MonitorSnapshot>();
   const [history, setHistory] = useState<{ cpu: number; memory: number }[]>([]);
   const [interval, setIntervalSeconds] = useState(3);
@@ -188,11 +191,11 @@ function MetricsPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{peer ? "Remote metrics" : "This computer"}</CardTitle>
+        <CardTitle>{t(peer ? "Remote metrics" : "This computer")}</CardTitle>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Localized text={"Sample interval"} />
           <select
-            aria-label="Sample interval"
+            aria-label={t("Sample interval")}
             className="rounded-md border bg-background p-1"
             value={interval}
             onChange={(e) => setIntervalSeconds(Number(e.target.value))}
@@ -237,13 +240,13 @@ function MetricsPanel({
               />
               {snapshot?.cpuFrequencyMhz && (
                 <p className="text-xs text-muted-foreground">
-                  {snapshot.cpuFrequencyMhz} MHz average
+                  {snapshot.cpuFrequencyMhz} {t("MHz average")}
                 </p>
               )}
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">
-                Memory · {bytes(sample.memoryUsed)} /{" "}
+                {t("Memory")} · {bytes(sample.memoryUsed)} /{" "}
                 {bytes(sample.memoryTotal)}
               </p>
               <Meter value={percent(sample.memoryUsed, sample.memoryTotal)} />
@@ -254,17 +257,18 @@ function MetricsPanel({
             </div>
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">
-                Swap · {bytes(sample.swapUsed)} / {bytes(sample.swapTotal)}
+                {t("Swap")} · {bytes(sample.swapUsed)} /{" "}
+                {bytes(sample.swapTotal)}
               </p>
               <Meter value={percent(sample.swapUsed, sample.swapTotal)} />
             </div>
             {sample.disks.map((d) => (
               <div key={d.mount} className="space-y-2 rounded-lg border p-3">
                 <p className="break-all text-sm font-medium">
-                  Disk · {d.mount}
+                  {t("Disk")} · {d.mount}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {bytes(d.available)} free of {bytes(d.total)}
+                  {bytes(d.available)} {t("free of")} {bytes(d.total)}
                 </p>
                 <Meter value={percent(d.total - d.available, d.total)} />
                 {snapshot?.disks.find((a) => a.mount === d.mount) &&
@@ -276,11 +280,11 @@ function MetricsPanel({
                       <p className="text-xs text-muted-foreground">
                         <Localized text={"Read"} />{" "}
                         {activity.readPerSecond === null
-                          ? "unavailable"
+                          ? t("unavailable")
                           : bytes(activity.readPerSecond) + "/s"}{" "}
-                        · Write{" "}
+                        · {t("Write")}{" "}
                         {activity.writePerSecond === null
-                          ? "unavailable"
+                          ? t("unavailable")
                           : bytes(activity.writePerSecond) + "/s"}
                       </p>
                     );
@@ -289,10 +293,12 @@ function MetricsPanel({
             ))}
             {sample.networks.map((n) => (
               <div key={n.name} className="rounded-lg border p-3">
-                <p className="text-sm font-medium">Network · {n.name}</p>
+                <p className="text-sm font-medium">
+                  {t("Network")} · {n.name}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   <Localized text={"Receive"} /> {bytes(n.receivedPerSecond)}/s
-                  · Send {bytes(n.sentPerSecond)}/s
+                  · {t("Send")} {bytes(n.sentPerSecond)}/s
                 </p>
               </div>
             ))}
@@ -315,7 +321,7 @@ function MetricsPanel({
                 <p className="text-sm font-medium">{gpu.name}</p>
                 <p className="text-xs text-muted-foreground">
                   {gpu.utilizationPercent === null
-                    ? "Utilization unavailable"
+                    ? t("Utilization unavailable")
                     : `${gpu.utilizationPercent}%`}
                   {gpu.temperatureCelsius !== null &&
                     ` · ${gpu.temperatureCelsius} °C`}
@@ -343,22 +349,23 @@ function MetricsPanel({
               >
                 <p className="text-sm font-medium">
                   {battery.name} · {battery.percent.toFixed(0)}%
-                  {battery.charging ? " · Charging" : ""}
+                  {battery.charging ? ` · ${t("Charging")}` : ""}
                 </p>
                 <Meter value={battery.percent} />
               </div>
             ))}
             <p className="text-xs text-muted-foreground">
-              {snapshot?.cpuModel} · {snapshot?.logicalCores} logical cores
+              {snapshot?.cpuModel} · {snapshot?.logicalCores}{" "}
+              {t("logical cores")}
               {snapshot?.physicalCores
-                ? ` · ${snapshot.physicalCores} physical cores`
+                ? ` · ${snapshot.physicalCores} ${t("physical cores")}`
                 : ""}
               {snapshot?.operatingSystem
                 ? ` · ${snapshot.operatingSystem}`
                 : ""}
             </p>
             <p className="text-xs text-muted-foreground">
-              Uptime · {Math.floor(sample.uptimeSeconds / 3600)} h
+              {t("Uptime")} · {Math.floor(sample.uptimeSeconds / 3600)} h
             </p>
           </div>
         )}
@@ -368,6 +375,7 @@ function MetricsPanel({
 }
 
 export function SystemMonitorPage() {
+  const { t } = useLocale();
   const devices = useDevices();
   const [params] = useSearchParams();
   const paired =
@@ -399,7 +407,7 @@ export function SystemMonitorPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <select
-              aria-label="Monitor device"
+              aria-label={t("Monitor device")}
               className="w-full rounded-md border bg-background p-2 text-sm"
               value={selected}
               onChange={(e) => {
@@ -408,7 +416,7 @@ export function SystemMonitorPage() {
                 setEndpoint(null);
               }}
             >
-              <option value="">Select a host</option>
+              <option value="">{t("Select a host")}</option>
               {paired.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
                   {d.name}
@@ -417,7 +425,7 @@ export function SystemMonitorPage() {
             </select>
             {selected && (
               <input
-                aria-label="Host pairing address"
+                aria-label={t("Host pairing address")}
                 className="w-full rounded-md border bg-background p-2 text-sm"
                 value={endpoint}
                 onChange={(e) => setEndpoint(e.target.value)}

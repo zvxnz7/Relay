@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Switch } from "@/components/ui/switch";
@@ -16,6 +17,7 @@ export function AudioOptionsPanel({
   value: AudioOptions;
   onChange: (value: AudioOptions) => void;
 }) {
+  const { t } = useLocale();
   const [devices, setDevices] = useState<string[]>([]);
   const [failure, setFailure] = useState("");
 
@@ -40,11 +42,13 @@ export function AudioOptionsPanel({
     <div className="space-y-3 rounded-lg border p-3 text-sm">
       <label className="block space-y-1">
         <span>
-          {microphone && !host
-            ? "Microphone input"
-            : host && !microphone
-              ? "Capture output device"
-              : "Playback device"}
+          {t(
+            microphone && !host
+              ? "Microphone input"
+              : host && !microphone
+                ? "Capture output device"
+                : "Playback device",
+          )}
         </span>
         <select
           className="h-9 w-full rounded-md border bg-background px-3"
@@ -59,7 +63,7 @@ export function AudioOptionsPanel({
             })
           }
         >
-          <option value="">System default</option>
+          <option value="">{t("System default")}</option>
           {devices.map((device, index) => (
             <option key={`${device}-${index}`} value={device}>
               {device}
@@ -86,15 +90,17 @@ export function AudioOptionsPanel({
             })
           }
         >
-          <option value="low">Low bandwidth</option>
-          <option value="standard">Standard</option>
-          <option value="high">High quality</option>
+          <option value="low">{t("Low bandwidth")}</option>
+          <option value="standard">{t("Standard")}</option>
+          <option value="high">{t("High quality")}</option>
         </select>
       </label>
       {(!host || microphone) && (
         <>
           <label className="block space-y-1">
-            <span>Playback volume · {value.volume}%</span>
+            <span>
+              {t("Playback volume")} · {value.volume}%
+            </span>
             <input
               className="w-full accent-primary"
               type="range"

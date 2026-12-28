@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,13 @@ type Response =
   | { powerScheduled: { operation: Operation } }
   | { error: { message: string } };
 const actions: Action[] = ["shutdown", "restart", "sleep", "hibernate", "lock"];
+const actionLabels: Record<Action, string> = {
+  shutdown: "Shutdown",
+  restart: "Restart",
+  sleep: "Sleep",
+  hibernate: "Hibernate",
+  lock: "Lock",
+};
 
 export function PowerPanel({
   peer,
@@ -36,6 +44,7 @@ export function PowerPanel({
   peer: string;
   endpoint: string;
 }) {
+  const { t } = useLocale();
   const [capabilities, setCapabilities] = useState<Capability[]>();
   const [operations, setOperations] = useState<Operation[]>([]);
   const [pending, setPending] = useState<Action>();
@@ -140,19 +149,19 @@ export function PowerPanel({
         {capabilities && (
           <>
             <label className="flex items-center gap-2 text-sm">
-              Timing
+              {t("Timing")}
               <select
                 className="rounded-md border bg-background p-2"
                 value={scheduled ? "scheduled" : "immediate"}
                 onChange={(e) => setScheduled(e.target.value === "scheduled")}
               >
-                <option value="immediate">Immediately</option>
-                <option value="scheduled">After a delay</option>
+                <option value="immediate">{t("Immediately")}</option>
+                <option value="scheduled">{t("After a delay")}</option>
               </select>
             </label>
             {scheduled && (
               <Input
-                aria-label="Delay in seconds"
+                aria-label={t("Delay in seconds")}
                 type="number"
                 min={10}
                 max={86400}
@@ -171,7 +180,7 @@ export function PowerPanel({
                     disabled={busy || support?.available === false}
                     onClick={() => setPending(action)}
                   >
-                    {action[0]!.toUpperCase() + action.slice(1)}
+                    {t(actionLabels[action])}
                   </Button>
                 );
               })}
@@ -179,11 +188,11 @@ export function PowerPanel({
             <div className="space-y-1 text-xs text-muted-foreground">
               {capabilities.map((c) => (
                 <p key={c.action}>
-                  {c.action} ·{" "}
+                  {t(c.action)} ·{" "}
                   {c.available === null ? (
-                    "Checked on use"
+                    t("Checked on use")
                   ) : c.available ? (
-                    "Supported"
+                    t("Supported")
                   ) : (
                     <Localized text={"Unavailable"} />
                   )}{" "}
@@ -195,8 +204,9 @@ export function PowerPanel({
         )}
         {pending && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
-            <Localized text={"Confirm"} /> {pending}
-            {scheduled ? ` in ${delay} seconds` : ""} on this host?
+            <Localized text={"Confirm"} /> {t(actionLabels[pending])}
+            {scheduled ? ` ${t("in")} ${delay} ${t("seconds")}` : ""}{" "}
+            {t("on this host?")}
             <Button
               variant="destructive"
               disabled={busy}
@@ -231,7 +241,7 @@ export function PowerPanel({
         ))}
         {message && (
           <p role="status" className="text-sm text-muted-foreground">
-            {message}
+            {t(message)}
           </p>
         )}
       </CardContent>

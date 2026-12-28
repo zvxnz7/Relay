@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -146,6 +147,7 @@ function TerminalWorkspaceSession({
   os,
   container,
 }: TerminalWorkspaceProps) {
+  const { t } = useLocale();
   const shortcuts = useAdminStore((state) => state.workspace.shortcuts);
   const [shortcut, setShortcut] = useState("");
   const [confirmShortcut, setConfirmShortcut] = useState(false);
@@ -300,16 +302,16 @@ function TerminalWorkspaceSession({
       <div className="flex flex-wrap items-center gap-2">
         {!container && (
           <select
-            aria-label="Terminal shell"
+            aria-label={t("Terminal shell")}
             value={shell}
             onChange={(e) => setShell(e.target.value as Shell)}
             className="rounded-md border bg-background p-2 text-sm"
           >
-            <option value="default">Default shell</option>
+            <option value="default">{t("Default shell")}</option>
             {os === "windows" && (
               <>
                 <option value="powerShell">PowerShell</option>
-                <option value="commandPrompt">Command Prompt</option>
+                <option value="commandPrompt">{t("Command Prompt")}</option>
               </>
             )}
             {os === "linux" && <option value="bash">Bash</option>}
@@ -323,7 +325,7 @@ function TerminalWorkspaceSession({
         </Button>
       </div>
       {tabs.length > 0 && (
-        <div className="flex flex-wrap gap-2" aria-label="Terminal tabs">
+        <div className="flex flex-wrap gap-2" aria-label={t("Terminal tabs")}>
           {tabs.map((tab) => (
             <div key={tab.id} className="flex items-center gap-1">
               <Button
@@ -359,7 +361,7 @@ function TerminalWorkspaceSession({
                   setConfirmShortcut(false);
                 }}
               >
-                <option value="">Select a command</option>
+                <option value="">{t("Select a command")}</option>
                 {shortcuts.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label}
@@ -416,7 +418,7 @@ function TerminalWorkspaceSession({
       ))}
       {message && (
         <p role="status" className="text-sm text-destructive">
-          {message}
+          {t(message)}
         </p>
       )}
     </div>

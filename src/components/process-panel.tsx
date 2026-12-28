@@ -1,4 +1,5 @@
 import { Localized } from "@/components/localized";
+import { useLocale } from "@/hooks/use-locale";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export function ProcessPanel({
   peer: string;
   endpoint: string;
 }) {
+  const { t } = useLocale();
   const [processes, setProcesses] = useState<Process[]>();
   const [truncated, setTruncated] = useState(false);
   const [search, setSearch] = useState("");
@@ -119,20 +121,20 @@ export function ProcessPanel({
           </Button>
           <Input
             className="max-w-56"
-            aria-label="Filter processes"
-            placeholder="Name or PID"
+            aria-label={t("Filter processes")}
+            placeholder={t("Name or PID")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <select
-            aria-label="Sort processes"
+            aria-label={t("Sort processes")}
             className="rounded-md border bg-background p-2 text-sm"
             value={sort}
             onChange={(e) => setSort(e.target.value as typeof sort)}
           >
-            <option value="cpu">CPU usage</option>
-            <option value="memory">Memory usage</option>
-            <option value="name">Name</option>
+            <option value="cpu">{t("CPU usage")}</option>
+            <option value="memory">{t("Memory usage")}</option>
+            <option value="name">{t("Name")}</option>
             <option value="pid">PID</option>
           </select>
         </div>
@@ -201,7 +203,7 @@ export function ProcessPanel({
         )}
         {message && (
           <p role="status" className="text-sm text-destructive">
-            {message}
+            {t(message)}
           </p>
         )}
       </CardContent>

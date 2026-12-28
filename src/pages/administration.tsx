@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useDevices } from "@/hooks/use-devices";
+import { useLocale } from "@/hooks/use-locale";
 import { useAdminStore } from "@/hooks/use-admin-workspace";
 import {
   limit,
@@ -23,6 +24,7 @@ import {
 import type { DeviceView } from "@/lib/tauri";
 
 function History({ samples }: { samples: AdminSample[] }) {
+  const { t } = useLocale();
   const last = samples.at(-1);
   if (!last)
     return (
@@ -40,12 +42,13 @@ function History({ samples }: { samples: AdminSample[] }) {
   return (
     <div className="space-y-2">
       <p className="text-sm">
-        CPU {last.cpu.toFixed(0)}% · Memory {last.memory.toFixed(0)}%
-        {last.disk !== null && ` · Fullest disk ${last.disk.toFixed(0)}%`}
+        CPU {last.cpu.toFixed(0)}% · {t("Memory")} {last.memory.toFixed(0)}%
+        {last.disk !== null &&
+          ` · ${t("Fullest disk")} ${last.disk.toFixed(0)}%`}
       </p>
       <svg
         role="img"
-        aria-label="Recent CPU and memory usage"
+        aria-label={t("Recent CPU and memory usage")}
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         className="h-20 w-full rounded-md bg-muted/40"
@@ -68,7 +71,7 @@ function History({ samples }: { samples: AdminSample[] }) {
         />
       </svg>
       <p className="text-xs text-muted-foreground">
-        Blue CPU · Gray memory · Last sample{" "}
+        {t("Blue CPU · Gray memory · Last sample")}{" "}
         {new Date(last.time).toLocaleString()}
       </p>
     </div>
@@ -113,6 +116,7 @@ function DeviceDashboard({
   device: DeviceView;
   settings: AdminDevice | undefined;
 }) {
+  const { t } = useLocale();
   const workspace = useAdminStore((s) => s.workspace);
   const change = useAdminStore((s) => s.change);
   const status = useAdminStore((s) => s.status[device.deviceId]);
@@ -139,13 +143,13 @@ function DeviceDashboard({
       <CardHeader>
         <CardTitle>{device.name}</CardTitle>
         <CardDescription>
-          {device.os} · {device.endpoint ?? "Address unavailable"}
+          {device.os} · {device.endpoint ?? t("Address unavailable")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!settings && workspace.devices.length >= 32 && (
           <p role="status" className="text-sm text-muted-foreground">
-            Workspace device limit reached.
+            {t("Workspace device limit reached.")}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -155,12 +159,12 @@ function DeviceDashboard({
             </Link>
           </Button>
           <select
-            aria-label={`Group for ${device.name}`}
+            aria-label={`${t("Group for")} ${device.name}`}
             className="rounded-md border bg-background px-2 text-sm"
             value={config.group}
             onChange={(e) => update({ group: e.target.value })}
           >
-            <option value="">Ungrouped</option>
+            <option value="">{t("Ungrouped")}</option>
             {workspace.groups.map((group) => (
               <option key={group} value={group}>
                 {group}
@@ -214,6 +218,7 @@ function DeviceDashboard({
 }
 
 function WorkspaceSettings() {
+  const { t } = useLocale();
   const workspace = useAdminStore((s) => s.workspace);
   const change = useAdminStore((s) => s.change);
   const [group, setGroup] = useState("");
@@ -248,7 +253,7 @@ function WorkspaceSettings() {
             }}
           >
             <Input
-              aria-label="Group name"
+              aria-label={t("Group name")}
               maxLength={64}
               value={group}
               onChange={(e) => setGroup(e.target.value)}
@@ -327,14 +332,14 @@ function WorkspaceSettings() {
             }}
           >
             <Input
-              aria-label="Shortcut name"
+              aria-label={t("Shortcut name")}
               maxLength={64}
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Service status"
+              placeholder={t("Service status")}
             />
             <Input
-              aria-label="Terminal command"
+              aria-label={t("Terminal command")}
               maxLength={1024}
               value={command}
               onChange={(e) => setCommand(e.target.value)}
@@ -381,6 +386,7 @@ function WorkspaceSettings() {
 }
 
 export function AdministrationPage() {
+  const { t } = useLocale();
   const devices = useDevices();
   const workspace = useAdminStore((s) => s.workspace);
   const storageError = useAdminStore((s) => s.storageError);
@@ -408,7 +414,9 @@ export function AdministrationPage() {
       <div className="space-y-4 p-6">
         {storageError && (
           <div role="alert" className="space-y-2 text-sm text-destructive">
-            <p>Workspace storage unavailable · {storageError}</p>
+            <p>
+              {t("Workspace storage unavailable")} · {storageError}
+            </p>
             {confirmReset ? (
               <>
                 <Button
@@ -440,15 +448,15 @@ export function AdministrationPage() {
             <Localized text={"Device dashboards"} />
           </h2>
           <select
-            aria-label="Filter device group"
+            aria-label={t("Filter device group")}
             value={selectedGroup === null ? "" : "g:" + selectedGroup}
             onChange={(e) =>
               setGroup(e.target.value === "" ? null : e.target.value.slice(2))
             }
             className="rounded-md border bg-background p-2 text-sm"
           >
-            <option value="">All devices</option>
-            <option value="g:">Ungrouped</option>
+            <option value="">{t("All devices")}</option>
+            <option value="g:">{t("Ungrouped")}</option>
             {workspace.groups.map((g) => (
               <option key={g} value={"g:" + g}>
                 {g}

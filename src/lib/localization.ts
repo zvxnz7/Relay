@@ -1,4 +1,5 @@
 import { remoteDesktopPolish } from "@/lib/remote-desktop-pl";
+import { interfacePolish } from "@/lib/interface-pl";
 
 /** Relay's supported interface languages. Untranslated text falls back to English. */
 export type Locale = "en" | "pl";
@@ -6,6 +7,7 @@ export const LOCALE_KEY = "relay.locale.v1";
 
 const polish: Record<string, string> = {
   ...remoteDesktopPolish,
+  ...interfacePolish,
   "An unexpected error occurred. Try again or open Settings to create a diagnostic report.":
     "Wystąpił nieoczekiwany błąd. Spróbuj ponownie lub utwórz raport diagnostyczny w Ustawieniach.",
   "Primary navigation": "Nawigacja główna",
