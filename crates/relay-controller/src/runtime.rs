@@ -23,6 +23,16 @@ pub const DEFAULT_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(45);
 /// How often the discovery watcher diffs the registry against live tasks.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
+fn normalize_device_id(value: &str) -> Result<String, std::io::Error> {
+    let value = value.trim();
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(std::io::Error::other(
+            "Enter the full 64-character device ID",
+        ));
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
 /// Errors that can occur while starting the controller runtime.
 #[derive(Debug, thiserror::Error)]
 pub enum ControllerError {
@@ -168,7 +178,7 @@ impl ControllerRuntime {
         &self,
         address: std::net::SocketAddr,
     ) -> Result<String, ControllerError> {
-        self.add_endpoint_inner(address, true).await
+        self.add_endpoint_inner(address, true, None).await
     }
 
     /// Resolve a loopback proxy without persisting its ephemeral address.
@@ -179,7 +189,56 @@ impl ControllerRuntime {
         if !address.ip().is_loopback() {
             return Err(std::io::Error::other("A transient endpoint must be loopback").into());
         }
-        self.add_endpoint_inner(address, false).await
+        self.add_endpoint_inner(address, false, None).await
+    }
+
+    /// Begin the existing authenticated comparison flow for a known device ID.
+    /// The ID identifies the host; both users still approve the pairing code.
+    pub async fn pair_by_id(
+        &self,
+        value: &str,
+        address: Option<std::net::SocketAddr>,
+    ) -> Result<String, ControllerError> {
+        let id = normalize_device_id(value)?;
+        if id == self.device_id() || self.trust.contains(&id) {
+            return Err(std::io::Error::other(
+                "This computer is already trusted or is the local computer",
+            )
+            .into());
+        }
+        if let Some(address) = address {
+            if address.port() == 0 || address.ip().is_unspecified() {
+                return Err(
+                    std::io::Error::other("Enter a reachable host address and port").into(),
+                );
+            }
+            self.add_endpoint_inner(address, true, Some(&id)).await?;
+        } else {
+            let discovered = self
+                .registry
+                .list()
+                .iter()
+                .any(|device| device.device_id == id);
+            let manual = self
+                .manual
+                .lock()
+                .map_err(|_| std::io::Error::other("Device list unavailable"))?
+                .contains_key(&id);
+            if !discovered && !manual {
+                return Err(std::io::Error::other(
+                    "Host not found. Start its pairing service or enter its IP and port.",
+                )
+                .into());
+            }
+        }
+        // The discovery watcher creates the device task on its next tick.
+        for _ in 0..40 {
+            if self.send(&id, DeviceCommand::Pair) {
+                return Ok(id);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Err(std::io::Error::other("The host is no longer available. Try again.").into())
     }
 
     /// Redeem a host invitation without requiring a simultaneous host approval.
@@ -321,6 +380,7 @@ impl ControllerRuntime {
         &self,
         address: std::net::SocketAddr,
         persist: bool,
+        expected_id: Option<&str>,
     ) -> Result<String, ControllerError> {
         use relay_transport::{ClientTransport, ConnectMode};
         let bind = if address.is_ipv4() {
@@ -339,6 +399,12 @@ impl ControllerRuntime {
         .map_err(std::io::Error::other)?
         .map_err(std::io::Error::other)?;
         let id = connection.peer_device_id().to_owned();
+        if expected_id.is_some_and(|expected| expected != id) {
+            connection.close("Device ID mismatch");
+            return Err(
+                std::io::Error::other("The host does not match the entered device ID").into(),
+            );
+        }
         if id == self.device_id() {
             return Err(std::io::Error::other("This address belongs to this computer").into());
         }

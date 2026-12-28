@@ -25,6 +25,7 @@ import {
   addInternetDevice,
   createPairingInvitation,
   errorMessage,
+  pairByDeviceId,
   pairWithInvitation,
   respondToPairing,
   revokePairingInvitation,
@@ -47,6 +48,8 @@ export function DevicesPage() {
   const [hostToken, setHostToken] = useState("");
   const [invitation, setInvitation] = useState("");
   const [invitationAddress, setInvitationAddress] = useState("");
+  const [deviceId, setDeviceId] = useState("");
+  const [deviceAddress, setDeviceAddress] = useState("");
   const [issued, setIssued] = useState<[string, number] | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -100,6 +103,24 @@ export function DevicesPage() {
       setInvitationAddress("");
       devices.refresh();
       toast.success(t("Computer paired"));
+    } catch (error) {
+      toast.error(t("Could not pair"), { description: errorMessage(error) });
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function pairById() {
+    if (adding || !/^[0-9a-f]{64}$/i.test(deviceId.trim())) return;
+    setAdding(true);
+    try {
+      await pairByDeviceId(deviceId.trim(), deviceAddress.trim() || undefined);
+      setDeviceId("");
+      setDeviceAddress("");
+      devices.refresh();
+      toast.success(
+        t("Pairing started. Confirm matching codes on both computers."),
+      );
     } catch (error) {
       toast.error(t("Could not pair"), { description: errorMessage(error) });
     } finally {
@@ -184,7 +205,7 @@ export function DevicesPage() {
               <p className="text-xs text-muted-foreground">
                 <Localized
                   text={
-                    "Paste an invitation created on the host. The host can create it ahead of time. Nearby computers are found automatically."
+                    "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device."
                   }
                 />
               </p>
@@ -210,6 +231,46 @@ export function DevicesPage() {
                 <ShieldCheck /> <Localized text={"Pair computer"} />
               </Button>
             </form>
+            <details className="space-y-2 text-sm">
+              <summary className="cursor-pointer">
+                <Localized text={"Pair using a device ID"} />
+              </summary>
+              <form
+                aria-label={t("Pair using a device ID")}
+                className="space-y-2 rounded-lg border p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void pairById();
+                }}
+              >
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Start the pairing service on the host. Compare and approve the matching code once on both computers.",
+                  )}
+                </p>
+                <label className="block space-y-1">
+                  <span>{t("Host device ID")}</span>
+                  <Input
+                    value={deviceId}
+                    onChange={(event) => setDeviceId(event.target.value)}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span>{t("Optional host IP and port")}</span>
+                  <Input
+                    placeholder="192.168.1.20:51820"
+                    value={deviceAddress}
+                    onChange={(event) => setDeviceAddress(event.target.value)}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  disabled={adding || !/^[0-9a-f]{64}$/i.test(deviceId.trim())}
+                >
+                  <ShieldCheck /> {t("Pair by device ID")}
+                </Button>
+              </form>
+            </details>
             {host.status === "ready" && host.data.controllerDiscoveryError && (
               <p role="status" className="text-sm text-muted-foreground">
                 <Localized
@@ -517,9 +578,15 @@ export function DevicesPage() {
                     </span>
                   )}
                 </div>
-                <p className="break-all font-mono text-xs text-muted-foreground">
-                  {host.data.fingerprint}
-                </p>
+                <label className="block space-y-1 text-sm">
+                  <span>{t("Host device ID")}</span>
+                  <Input
+                    readOnly
+                    className="font-mono text-xs"
+                    value={host.data.fingerprint}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
                 {host.data.discoveryError && (
                   <p className="text-xs text-muted-foreground">
                     <Localized text={"Discovery unavailable. Connect by IP."} />{" "}

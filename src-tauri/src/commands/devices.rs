@@ -364,6 +364,25 @@ pub async fn devices_add(state: tauri::State<'_, DevicesState>, address: String)
         .map_err(controller_error)
 }
 
+/// Pair a known host ID using the normal authenticated comparison flow.
+#[tauri::command]
+pub async fn devices_pair_id(
+    state: tauri::State<'_, DevicesState>,
+    device_id: String,
+    address: Option<String>,
+) -> Result<String> {
+    let address = address
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| value.trim().parse::<std::net::SocketAddr>())
+        .transpose()
+        .map_err(controller_error)?;
+    state
+        .runtime()?
+        .pair_by_id(&device_id, address)
+        .await
+        .map_err(controller_error)
+}
+
 /// Pair using a host-issued invitation. Discovery supplies the address when possible.
 #[tauri::command]
 pub async fn devices_pair_invitation(

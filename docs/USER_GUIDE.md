@@ -21,6 +21,17 @@
    Pausing sharing retains remembered access for the next Relay launch.
 
 The original six-digit comparison flow remains available through **Pair**.
+You can also open **Devices → Pair using a device ID** and enter the host's
+ID shown under **Host this computer**. Start the pairing service on the host
+first. If discovery cannot find it, enter its reachable IP and pairing port.
+Compare and approve the code on both computers once. The ID identifies the
+host and does not grant access by itself.
+
+Pairing and remembered access have no 24-hour expiry. The 24-hour limit applies
+only to an unused invitation. Remembered access is stored locally, and the
+host can revoke it in **Devices** or with **Stop sharing and revoke access**.
+Use **Pause sharing** to retain it. Relay does not require an online account.
+
 For headless hosts, `relay-agent pair invite` creates an invitation using the
 agent's data directory. Use `relay-agent pair revoke-invite` to invalidate it.
 Keep the invitation private. Anyone holding it can pair one controller before

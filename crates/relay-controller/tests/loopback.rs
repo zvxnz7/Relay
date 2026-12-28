@@ -527,6 +527,94 @@ async fn manual_address_pairing_survives_controller_restart_and_forget() {
 }
 
 #[tokio::test]
+async fn device_id_pairing_checks_the_host_and_persists_trust() {
+    let agent_dir = tempfile::tempdir().unwrap();
+    let controller_dir = tempfile::tempdir().unwrap();
+    let agent = relay_agent::AgentRuntime::start(relay_agent::AgentConfig {
+        data_dir: agent_dir.path().to_owned(),
+        bind_addr: agent_bind(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let runtime = ControllerRuntime::start(controller_config(controller_dir.path().to_owned()))
+        .await
+        .unwrap();
+    let id = agent.device_id().to_owned();
+    let mut wrong_id = id.clone();
+    wrong_id.replace_range(..1, if id.starts_with('0') { "1" } else { "0" });
+    assert!(
+        runtime
+            .pair_by_id("invalid", Some(agent.local_addr()))
+            .await
+            .is_err()
+    );
+    assert!(
+        runtime
+            .pair_by_id(&wrong_id, Some(agent.local_addr()))
+            .await
+            .is_err()
+    );
+    assert!(!runtime.trust_store().contains(&wrong_id));
+    assert_eq!(
+        runtime
+            .pair_by_id(&id.to_uppercase(), Some(agent.local_addr()))
+            .await
+            .unwrap(),
+        id
+    );
+    let pairing = wait_for(Duration::from_secs(20), "pairing code", || {
+        find_device(&runtime, &id).filter(|view| view.pairing_code.is_some())
+    })
+    .await;
+    let requests = agent.pairing_registry().list();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        Some(&requests[0].short_auth_string),
+        pairing.pairing_code.as_ref()
+    );
+    agent
+        .pairing_registry()
+        .set_status(&requests[0].request_id, PairingStatus::Approved)
+        .unwrap();
+    assert!(runtime.send(&id, DeviceCommand::ConfirmPairing));
+    wait_for(Duration::from_secs(30), "trusted connection", || {
+        find_device(&runtime, &id)
+            .filter(|view| view.trusted && view.state == ConnectionState::Connected)
+    })
+    .await;
+    assert!(agent.trust_store().contains(runtime.device_id()));
+    assert!(runtime.pair_by_id(&id, None).await.is_err());
+    let controller_id = runtime.device_id().to_owned();
+    runtime.shutdown().await;
+    let restarted = ControllerRuntime::start(controller_config(controller_dir.path().to_owned()))
+        .await
+        .unwrap();
+    assert_eq!(restarted.device_id(), controller_id);
+    wait_for(
+        Duration::from_secs(20),
+        "reconnection without pairing",
+        || {
+            find_device(&restarted, &id)
+                .filter(|view| view.trusted && view.state == ConnectionState::Connected)
+        },
+    )
+    .await;
+    restarted.shutdown().await;
+    agent.shutdown().await;
+    assert!(
+        TrustStore::open(TrustStore::in_directory(controller_dir.path()))
+            .unwrap()
+            .contains(&id)
+    );
+    assert!(
+        TrustStore::open(TrustStore::in_directory(agent_dir.path()))
+            .unwrap()
+            .contains(&controller_id)
+    );
+}
+
+#[tokio::test]
 async fn advertised_identity_must_match_tls_before_pairing() {
     let controller_dir = temp_directory("spoof-controller");
     let agent_dir = temp_directory("spoof-agent");

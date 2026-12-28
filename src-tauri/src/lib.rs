@@ -93,6 +93,7 @@ pub fn run() {
             commands::devices::device_disconnect,
             commands::devices::device_forget,
             commands::devices::devices_add,
+            commands::devices::devices_pair_id,
             commands::devices::devices_pair_invitation,
             commands::devices::devices_add_internet,
             commands::devices::host_invitation_create,

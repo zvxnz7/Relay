@@ -672,3 +672,18 @@ transport (see docs/ROADMAP.md M1).
 - Linux media tests and strict Clippy passed. The software decoder regression
   now permits intentional eviction of stale frames while checking order,
   timestamp mapping and delivery of the final frame.
+
+### Device ID pairing and remembered access
+
+- Added pairing by the host's persistent device ID, using discovery or an
+  explicit reachable address. The host identity is checked before pairing.
+- The existing comparison flow still requires approval on both computers.
+  Invitations remain available for pairing without simultaneous approval.
+- Clarified that invitations expire after 24 hours while saved trust and
+  explicitly remembered access remain until revoked. Access is stored locally.
+- Added a loopback test covering mismatched IDs, pairing, restart and
+  reconnection without another approval, plus a frontend form test.
+- Windows controller integration tests passed (7), along with strict controller
+  Clippy, desktop Rust checks and tests (30 passed, 1 interactive test ignored).
+  Frontend checks passed (68 tests), the production build succeeded and the
+  development window launched with isolated test data.

@@ -91,7 +91,16 @@ const polish: Record<string, string> = {
   "Pair with an invitation": "Sparuj za pomocą zaproszenia",
   "Paste an invitation created on the host. The host can create it ahead of time. Nearby computers are found automatically.":
     "Wklej zaproszenie utworzone na hoście. Można je utworzyć wcześniej. Komputery w pobliżu są wykrywane automatycznie.",
+  "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device.":
+    "Wklej zaproszenie utworzone na hoście. Zaproszenia wygasają po 24 godzinach. Parowanie pozostaje zapisane do czasu usunięcia urządzenia lub cofnięcia dostępu.",
   "Pairing invitation": "Zaproszenie do parowania",
+  "Pair using a device ID": "Sparuj za pomocą identyfikatora urządzenia",
+  "Host device ID": "Identyfikator urządzenia hosta",
+  "Pair by device ID": "Sparuj przez identyfikator",
+  "Start the pairing service on the host. Compare and approve the matching code once on both computers.":
+    "Uruchom usługę parowania na hoście. Porównaj i zatwierdź zgodny kod raz na obu komputerach.",
+  "Pairing started. Confirm matching codes on both computers.":
+    "Rozpoczęto parowanie. Potwierdź zgodność kodów na obu komputerach.",
   "Optional host IP and port": "Opcjonalny adres IP i port hosta",
   "Host IP:port if not discovered": "IP i port hosta, jeśli nie został wykryty",
   "Pair computer": "Sparuj komputer",

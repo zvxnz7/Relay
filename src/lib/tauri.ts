@@ -102,6 +102,13 @@ export function addDevice(address: string): Promise<string> {
   return invoke("devices_add", { address });
 }
 
+export function pairByDeviceId(
+  deviceId: string,
+  address?: string,
+): Promise<string> {
+  return invoke("devices_pair_id", { deviceId, address: address || null });
+}
+
 export function pairWithInvitation(
   invitation: string,
   address?: string,

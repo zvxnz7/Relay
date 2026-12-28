@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -676,6 +676,29 @@ describe("Relay application shell", () => {
     expect(invoke).toHaveBeenCalledWith("devices_pair_invitation", {
       invitation: "relay-invite1.test.secret",
       address: null,
+    });
+  });
+
+  it("pairs a known device ID with an optional reachable address", async () => {
+    window.history.replaceState(null, "", "#/devices");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByText("Pair using a device ID"));
+    const form = screen.getByRole("form", { name: "Pair using a device ID" });
+    const submit = within(form).getByRole("button", {
+      name: "Pair by device ID",
+    });
+    expect(submit).toBeDisabled();
+    const id = "a".repeat(64);
+    await user.type(within(form).getByLabelText("Host device ID"), id);
+    await user.type(
+      within(form).getByLabelText("Optional host IP and port"),
+      "192.168.1.20:51820",
+    );
+    await user.click(submit);
+    expect(invoke).toHaveBeenCalledWith("devices_pair_id", {
+      deviceId: id,
+      address: "192.168.1.20:51820",
     });
   });
 });
