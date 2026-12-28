@@ -21,7 +21,11 @@ Automated tests cover offer framing, malformed extensions, authorization, reserv
 
 On Windows, the agent and input test suites passed with 56, 13 and 4 contract tests respectively. Seven agent tests and one input contract test were ignored because they require external or interactive resources. Tauri backend tests passed with 23 tests and one interactive test ignored. Strict Clippy passed for the agent and input crates.
 
-On Linux, the input crate passed an all-targets check and both gamepad unit tests. The full desktop agent check could not complete because the WSL environment lacks CMake and a C++ compiler needed by the Opus dependency. The input check used a temporary compiler without installing system packages.
+On Linux, the input crate passed an all-targets check and both gamepad unit
+tests. The integrated desktop agent also passed its all-targets check and
+strict Clippy on the isolated Linux test server. The server used a temporary
+private CMake installation for the bundled Opus build. No system packages were
+installed for the check.
 
 Physical controller capture and virtual-device behavior require a suitable controller and an already configured host, and have not been verified on hardware here. Linux device access and virtual output likewise require a configured host for live validation.
 

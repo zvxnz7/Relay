@@ -11,12 +11,39 @@
 - Existing multi-display sessions, saved assignments, cursor compositing, physical input routing and file exchange remain in place.
 - Saved assignments resolve Windows monitor interface identities or Linux X11 output names against the current display inventory. Missing, ambiguous and legacy runtime identities require a new selection. X11 names identify connectors, and Windows identities may change when a monitor is moved or its driver changes.
 - The headless Linux display supports a bounded custom size and an explicitly selected application. An isolated 1600 × 900 Xvfb session passed pairing, video, pointer input, clipboard and file transfer checks.
+- The host retains version 8 compatibility and negotiates optional gamepads
+  using version 9. Saved display assignments use platform identities, and
+  desktop and cursor changes are retained through the capture pacing interval.
+  The Windows capture paths hold at most one DXGI acquisition while waiting
+  for a slot. Cached CPU pixels are reused only when the protected-content
+  state matches the current frame.
+- The common X11 BGRA layout reuses the capture reply allocation. Decoded
+  frames retain only the latest presentation candidate, while compressed
+  packets remain ordered and bounded.
+- Layout changes release input and reconnect with fresh geometry after resolving
+  the original display identity. An emergency stop prevents reconnection.
 
 ## Validation
 
 Windows validation used an installed FFmpeg executable with libx265 and libaom-av1. Synthetic HEVC and AV1 encode/decode round trips passed with both software and automatic decoder selection. Encrypted QUIC loopback tests passed for H.264, HEVC and AV1. A separate wire test rejects unknown codecs, inconsistent configuration and size limits. Unit tests cover negotiation rejection, AV1 and HEVC framing, profile limits and bandwidth redistribution.
 
-The Windows media and agent test suites, strict Clippy and the Tauri all-targets compilation check passed, as did frontend type checking, linting, 36 tests and the production frontend build. The repository-wide Prettier check reported an existing formatting issue in TASKS.md. See the integration report for final combined checks.
+Windows workspace tests, strict Clippy, compilation, frontend type checking,
+linting, formatting and the production build passed on the integrated branch.
+Linux desktop compilation and strict input and agent Clippy passed on the
+private test server. See PROGRESS.md for the final combined checks.
+
+A temporary opt-in Linux soak test on commit `6681b53` ran an authenticated
+QUIC session for 60.43 seconds on a private 1280 × 720 Xvfb display. A 30 Hz
+test painter produced 1,303 received frames and 1,301 decoded frames, with no
+six-second stalls. Input, clipboard, files, audio and gamepad were disabled.
+The test and its live descendants peaked at 246.2 MiB summed sampled RSS and
+used 78.9 CPU seconds. Five-second `/proc` samples can miss peaks and count
+shared pages more than once. Xvfb, the painter and sampler were excluded.
+
+A separate four-second software H.264 demo with full-screen 1080p updates
+encoded 60.12 fps at a 60 fps target and 71.89 fps at a 120 fps target. The
+latter run reported 41 queue drops and 62 skipped ticks. This synthetic result
+does not establish sustained high-refresh performance on physical hardware.
 
 ## Limits and follow-up
 
@@ -25,4 +52,6 @@ The Windows media and agent test suites, strict Clippy and the Tauri all-targets
 - The automatic decoder is delegated to FFmpeg. Software fallback and GPU decoding need validation on each supported device.
 - Keyboard routing uses physical HID usages by default. A viewer can map letter positions between QWERTY, QWERTZ and AZERTY arrangements. Symbols and number keys follow the host layout. Cursor compositing remains part of the video stream, and the input router governs monitor transitions. Physical cursor timing and keyboard layouts still require platform testing.
 - Virtual displays and headless capture require an available display backend. Physical display creation and Linux input suppression remain platform limitations. Monitor identity behavior on physical Windows displays has not been validated.
+- X11 output names identify connectors. Replacing a monitor on the same connector
+  cannot be distinguished by this identity alone.
 - The budget limits encoder targets rather than measuring or policing all network traffic. Streams converge after the next two-second sample, and video bitrate changes restart the encoder at a keyframe.
