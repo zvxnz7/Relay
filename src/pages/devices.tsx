@@ -65,16 +65,25 @@ export function DevicesPage() {
   const [issued, setIssued] = useState<[string, number] | null>(null);
   const [adding, setAdding] = useState(false);
 
+  const [setup, setSetup] = useState<boolean>();
+  const showSetup =
+    setup ??
+    (devices.status !== "ready" || !devices.data.some((d) => d.trusted));
+  const [connecting, setConnecting] = useState("");
+  const [failure, setFailure] = useState<{ peer: string; message: string }>();
   async function connect(peer: string, address: string) {
     if (adding) return;
     setAdding(true);
     try {
+      setConnecting(peer);
+      setFailure(undefined);
       const control = await quickConnect(peer, address);
       if (!control) toast.info(t("This controller supports viewing only."));
       navigate(`/remote-desktop?device=${peer}`);
     } catch (error) {
-      toast.error(t("Could not connect"), { description: errorMessage(error) });
+      setFailure({ peer, message: errorMessage(error) });
     } finally {
+      setConnecting("");
       setAdding(false);
     }
   }
@@ -198,7 +207,6 @@ export function DevicesPage() {
         description="Discover computers and manage trusted connections."
       />
       <div className="grid items-start gap-4 p-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,1fr)]">
-        <SavedConnections />
         <Card>
           <CardHeader>
             <CardTitle
@@ -217,174 +225,6 @@ export function DevicesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <form
-              aria-label={t("Pair with an invitation")}
-              className="space-y-2 rounded-lg border p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void redeem();
-              }}
-            >
-              <p className="font-medium">
-                <Localized text={"Pair with an invitation"} />
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <Localized
-                  text={
-                    "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device."
-                  }
-                />
-              </p>
-              <label className="block space-y-1 text-sm">
-                <span>{t("Pairing invitation")}</span>
-                <Input
-                  placeholder="relay-invite1.…"
-                  type="password"
-                  autoComplete="off"
-                  value={invitation}
-                  onChange={(event) => setInvitation(event.target.value)}
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>{t("Optional host IP and port")}</span>
-                <Input
-                  placeholder={t("Host IP:port if not discovered")}
-                  value={invitationAddress}
-                  onChange={(event) => setInvitationAddress(event.target.value)}
-                />
-              </label>
-              <Button type="submit" disabled={adding || !invitation.trim()}>
-                <ShieldCheck /> <Localized text={"Pair computer"} />
-              </Button>
-            </form>
-            <details className="space-y-2 text-sm" open>
-              <summary className="cursor-pointer">
-                <Localized text={"Pair using a device ID"} />
-              </summary>
-              <form
-                aria-label={t("Pair using a device ID")}
-                className="space-y-2 rounded-lg border p-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void pairById();
-                }}
-              >
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "Enter the host's short Relay ID. Compare the security code once when pairing. Nearby hosts are found automatically.",
-                  )}
-                </p>
-                <label className="block space-y-1">
-                  <span>{t("Host device ID")}</span>
-                  <Input
-                    placeholder="ABCD-1234-EF56"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    value={deviceId}
-                    onChange={(event) => setDeviceId(event.target.value)}
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span>{t("Optional host IP and port")}</span>
-                  <Input
-                    placeholder="192.168.1.20:51820"
-                    value={deviceAddress}
-                    onChange={(event) => setDeviceAddress(event.target.value)}
-                  />
-                </label>
-                <Button
-                  type="submit"
-                  disabled={adding || !validRelayId(deviceId)}
-                >
-                  <ShieldCheck /> {t("Pair by device ID")}
-                </Button>
-              </form>
-            </details>
-            {host.status === "ready" && host.data.controllerDiscoveryError && (
-              <p role="status" className="text-sm text-muted-foreground">
-                <Localized
-                  text={
-                    "Automatic discovery is unavailable. Add the device by IP."
-                  }
-                />
-              </p>
-            )}
-            <form
-              aria-label={t("Add by IP address")}
-              className="flex items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void add();
-              }}
-            >
-              <label className="min-w-0 flex-1 space-y-1 text-sm">
-                <span>{t("Device IP and port")}</span>
-                <Input
-                  placeholder="192.168.1.20:51820"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={adding || !address.trim()}
-              >
-                <Link2 />
-                {adding ? (
-                  <Localized text={"Adding…"} />
-                ) : (
-                  <Localized text={"Add"} />
-                )}
-              </Button>
-            </form>
-            <details className="space-y-2 text-sm">
-              <summary className="cursor-pointer">
-                <Localized text={"Add an internet device"} />
-              </summary>
-              <label className="block space-y-1">
-                <span>
-                  <Localized text={"Self-hosted relay URL"} />
-                </span>
-                <Input
-                  value={relayUrl}
-                  onChange={(e) => setRelayUrl(e.target.value)}
-                  placeholder="https://relay.example.com"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span>
-                  <Localized text={"Relay access token (if required)"} />
-                </span>
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  value={relayToken}
-                  onChange={(e) => setRelayToken(e.target.value)}
-                />
-              </label>
-              <label className="block space-y-1">
-                <span>
-                  <Localized text={"Host pairing ticket"} />
-                </span>
-                <Input
-                  value={ticket}
-                  onChange={(e) => setTicket(e.target.value)}
-                  placeholder="relay1.…"
-                />
-              </label>
-              <Button
-                variant="outline"
-                disabled={
-                  adding ||
-                  !relayUrl.trim().startsWith("https://") ||
-                  !ticket.trim().startsWith("relay1.")
-                }
-                onClick={() => void addInternet()}
-              >
-                <Localized text={"Add internet device"} />
-              </Button>
-            </details>
             {devices.status === "loading" && (
               <p role="status" className="text-sm text-muted-foreground">
                 <Localized text={"Looking for devices…"} />
@@ -392,7 +232,10 @@ export function DevicesPage() {
             )}
             {devices.status === "error" && (
               <p role="alert" className="text-sm text-destructive">
-                {devices.message}
+                {devices.message}{" "}
+                <Button size="sm" variant="outline" onClick={devices.refresh}>
+                  {t("Retry")}
+                </Button>
               </p>
             )}
             {devices.status === "ready" && devices.data.length === 0 && (
@@ -403,138 +246,355 @@ export function DevicesPage() {
                 </p>
                 <p className="mt-1">
                   {t(
-                    "Start the host on another computer, or enter its IP and pairing port above.",
+                    "Start the host on another computer, or enter its IP and pairing port below.",
                   )}
                 </p>
               </div>
             )}
             {devices.status === "ready" &&
-              devices.data.map((device) => (
-                <div
-                  key={device.deviceId}
-                  role="group"
-                  aria-label={device.name}
-                  className="space-y-3 rounded-lg border p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-medium">{device.name}</p>
-                      <p className="break-all text-xs text-muted-foreground">
-                        {device.os} ·{" "}
-                        {device.internet
-                          ? t("Self-hosted tunnel")
-                          : device.endpoint}
-                      </p>
+              [...devices.data]
+                .sort((a, b) => Number(b.trusted) - Number(a.trusted))
+                .map((device) => (
+                  <div
+                    key={device.deviceId}
+                    role="group"
+                    aria-label={device.name}
+                    className="space-y-3 rounded-lg border p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{device.name}</p>
+                        <p className="break-all text-xs text-muted-foreground">
+                          {device.os} ·{" "}
+                          {device.internet
+                            ? t("Self-hosted tunnel")
+                            : device.endpoint}
+                        </p>
+                      </div>
+                      <Badge variant={device.trusted ? "secondary" : "outline"}>
+                        {t(device.trusted ? "Trusted" : "Unpaired")}
+                      </Badge>
                     </div>
-                    <Badge variant={device.trusted ? "secondary" : "outline"}>
-                      {t(device.trusted ? "Trusted" : "Unpaired")}
-                    </Badge>
-                  </div>
-                  {device.trusted && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("Control channel")} · {t(device.state)}
-                    </p>
-                  )}
-                  <p className="break-all font-mono text-xs text-muted-foreground">
-                    {relayId(device.deviceId)}
-                  </p>
-                  {device.detail && (
-                    <p className="text-xs text-muted-foreground">
-                      {device.detail}
-                    </p>
-                  )}
-                  {device.pairingCode && (
-                    <div className="space-y-2 rounded-md bg-muted p-3">
-                      <p className="text-sm">
-                        <Localized
-                          text={
-                            "Compare this code with the host before confirming."
-                          }
-                        />
+                    {device.trusted && (
+                      <p className="text-xs text-muted-foreground">
+                        {t("Control channel")} · {t(device.state)}
                       </p>
-                      <p className="font-mono text-xl font-semibold">
-                        {device.pairingCode}
+                    )}
+                    <p className="break-all font-mono text-xs text-muted-foreground">
+                      {relayId(device.deviceId)}
+                    </p>
+                    {device.detail && (
+                      <p className="text-xs text-muted-foreground">
+                        {device.detail}
                       </p>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    {device.pairingCode ? (
-                      <>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            void devices.actions.confirmPairing(device.deviceId)
-                          }
-                        >
-                          <Localized text={"Codes match"} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            void devices.actions.cancelPairing(device.deviceId)
-                          }
-                        >
-                          <Localized text={"Cancel"} />
-                        </Button>
-                      </>
-                    ) : device.state === "pairing" ||
-                      device.state === "connecting" ? (
-                      <span className="text-sm text-muted-foreground">
-                        <Localized text={"Connecting…"} />
-                      </span>
-                    ) : device.trusted ? (
-                      <>
-                        {device.endpoint && !device.internet && (
+                    )}
+                    {device.pairingCode && (
+                      <div className="space-y-2 rounded-md bg-muted p-3">
+                        <p className="text-sm">
+                          <Localized
+                            text={
+                              "Compare this code with the host before confirming."
+                            }
+                          />
+                        </p>
+                        <p className="font-mono text-xl font-semibold">
+                          {device.pairingCode}
+                        </p>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {device.pairingCode ? (
+                        <>
                           <Button
                             size="sm"
-                            disabled={adding}
                             onClick={() =>
-                              void connect(device.deviceId, device.endpoint!)
+                              void devices.actions.confirmPairing(
+                                device.deviceId,
+                              )
                             }
                           >
-                            {t("Connect")}
+                            <Localized text={"Codes match"} />
                           </Button>
-                        )}
-                        <Button size="sm" variant="outline" asChild>
-                          <Link
-                            to={`/remote-desktop?device=${device.deviceId}`}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void devices.actions.cancelPairing(
+                                device.deviceId,
+                              )
+                            }
                           >
-                            <Localized text={"Advanced desktop options"} />
-                          </Link>
-                        </Button>
-                        <ConfirmAction
-                          trigger="Forget"
-                          title="Forget this computer?"
-                          description="This removes the saved pairing for this computer."
-                          confirm="Confirm forget"
-                          subject={device.name}
-                          onConfirm={() =>
-                            void devices.actions.forget(device.deviceId)
+                            <Localized text={"Cancel"} />
+                          </Button>
+                        </>
+                      ) : device.state === "pairing" ||
+                        device.state === "connecting" ? (
+                        <span className="text-sm text-muted-foreground">
+                          <Localized text={"Connecting…"} />
+                        </span>
+                      ) : device.trusted ? (
+                        <>
+                          {failure?.peer === device.deviceId && (
+                            <p
+                              role="alert"
+                              className="w-full break-words text-sm text-destructive"
+                            >
+                              {failure.message}
+                            </p>
+                          )}
+                          {device.endpoint && !device.internet && (
+                            <Button
+                              size="sm"
+                              disabled={adding}
+                              onClick={() =>
+                                void connect(device.deviceId, device.endpoint!)
+                              }
+                            >
+                              {t(
+                                connecting === device.deviceId
+                                  ? "Connecting…"
+                                  : failure?.peer === device.deviceId
+                                    ? "Retry"
+                                    : "Connect",
+                              )}
+                            </Button>
+                          )}
+                          <Button size="sm" variant="outline" asChild>
+                            <Link
+                              to={`/remote-desktop?device=${device.deviceId}`}
+                            >
+                              <Localized text={"Advanced desktop options"} />
+                            </Link>
+                          </Button>
+                          <ConfirmAction
+                            trigger="Forget"
+                            title="Forget this computer?"
+                            description="This removes the saved pairing for this computer."
+                            confirm="Confirm forget"
+                            subject={device.name}
+                            onConfirm={() =>
+                              void devices.actions.forget(device.deviceId)
+                            }
+                          />
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            void devices.actions.pair(device.deviceId)
                           }
-                        />
-                      </>
-                    ) : (
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          void devices.actions.pair(device.deviceId)
-                        }
-                      >
-                        <ShieldCheck />
-                        <Localized text={"Pair"} />
-                      </Button>
+                        >
+                          <ShieldCheck />
+                          <Localized text={"Pair"} />
+                        </Button>
+                      )}
+                    </div>
+                    {device.trusted && (
+                      <DeviceActions
+                        id={device.deviceId}
+                        name={device.name}
+                        endpoint={device.endpoint}
+                      />
                     )}
                   </div>
-                  {device.trusted && (
-                    <DeviceActions
-                      id={device.deviceId}
-                      name={device.name}
-                      endpoint={device.endpoint}
-                    />
-                  )}
+                ))}
+            {devices.status !== "loading" && (
+              <>
+                <Button
+                  variant="outline"
+                  aria-expanded={showSetup}
+                  aria-controls="device-setup"
+                  onClick={() => setSetup(!showSetup)}
+                >
+                  {t(showSetup ? "Hide setup" : "Add a computer")}
+                </Button>
+                <div
+                  hidden={!showSetup}
+                  id="device-setup"
+                  className="space-y-4"
+                >
+                  <form
+                    aria-label={t("Pair with an invitation")}
+                    className="space-y-2 rounded-lg border p-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void redeem();
+                    }}
+                  >
+                    <p className="font-medium">
+                      <Localized text={"Pair with an invitation"} />
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      <Localized
+                        text={
+                          "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device."
+                        }
+                      />
+                    </p>
+                    <label className="block space-y-1 text-sm">
+                      <span>{t("Pairing invitation")}</span>
+                      <Input
+                        placeholder="relay-invite1.…"
+                        type="password"
+                        autoComplete="off"
+                        value={invitation}
+                        onChange={(event) => setInvitation(event.target.value)}
+                      />
+                    </label>
+                    <label className="block space-y-1 text-sm">
+                      <span>{t("Optional host IP and port")}</span>
+                      <Input
+                        placeholder={t("Host IP:port if not discovered")}
+                        value={invitationAddress}
+                        onChange={(event) =>
+                          setInvitationAddress(event.target.value)
+                        }
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      disabled={adding || !invitation.trim()}
+                    >
+                      <ShieldCheck /> <Localized text={"Pair computer"} />
+                    </Button>
+                  </form>
+                  <details className="space-y-2 text-sm" open>
+                    <summary className="cursor-pointer">
+                      <Localized text={"Pair using a device ID"} />
+                    </summary>
+                    <form
+                      aria-label={t("Pair using a device ID")}
+                      className="space-y-2 rounded-lg border p-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void pairById();
+                      }}
+                    >
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          "Enter the host's short Relay ID. Compare the security code once when pairing. Nearby hosts are found automatically.",
+                        )}
+                      </p>
+                      <label className="block space-y-1">
+                        <span>{t("Host device ID")}</span>
+                        <Input
+                          placeholder="ABCD-1234-EF56"
+                          autoCapitalize="characters"
+                          autoComplete="off"
+                          value={deviceId}
+                          onChange={(event) => setDeviceId(event.target.value)}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span>{t("Optional host IP and port")}</span>
+                        <Input
+                          placeholder="192.168.1.20:51820"
+                          value={deviceAddress}
+                          onChange={(event) =>
+                            setDeviceAddress(event.target.value)
+                          }
+                        />
+                      </label>
+                      <Button
+                        type="submit"
+                        disabled={adding || !validRelayId(deviceId)}
+                      >
+                        <ShieldCheck /> {t("Pair by device ID")}
+                      </Button>
+                    </form>
+                  </details>
+                  {host.status === "ready" &&
+                    host.data.controllerDiscoveryError && (
+                      <p
+                        role="status"
+                        className="text-sm text-muted-foreground"
+                      >
+                        <Localized
+                          text={
+                            "Automatic discovery is unavailable. Add the device by IP."
+                          }
+                        />
+                      </p>
+                    )}
+                  <form
+                    aria-label={t("Add by IP address")}
+                    className="flex items-end gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void add();
+                    }}
+                  >
+                    <label className="min-w-0 flex-1 space-y-1 text-sm">
+                      <span>{t("Device IP and port")}</span>
+                      <Input
+                        placeholder="192.168.1.20:51820"
+                        value={address}
+                        onChange={(event) => setAddress(event.target.value)}
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={adding || !address.trim()}
+                    >
+                      <Link2 />
+                      {adding ? (
+                        <Localized text={"Adding…"} />
+                      ) : (
+                        <Localized text={"Add"} />
+                      )}
+                    </Button>
+                  </form>
+                  <details className="space-y-2 text-sm">
+                    <summary className="cursor-pointer">
+                      <Localized text={"Add an internet device"} />
+                    </summary>
+                    <label className="block space-y-1">
+                      <span>
+                        <Localized text={"Self-hosted relay URL"} />
+                      </span>
+                      <Input
+                        value={relayUrl}
+                        onChange={(e) => setRelayUrl(e.target.value)}
+                        placeholder="https://relay.example.com"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span>
+                        <Localized text={"Relay access token (if required)"} />
+                      </span>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        value={relayToken}
+                        onChange={(e) => setRelayToken(e.target.value)}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span>
+                        <Localized text={"Host pairing ticket"} />
+                      </span>
+                      <Input
+                        value={ticket}
+                        onChange={(e) => setTicket(e.target.value)}
+                        placeholder="relay1.…"
+                      />
+                    </label>
+                    <Button
+                      variant="outline"
+                      disabled={
+                        adding ||
+                        !relayUrl.trim().startsWith("https://") ||
+                        !ticket.trim().startsWith("relay1.")
+                      }
+                      onClick={() => void addInternet()}
+                    >
+                      <Localized text={"Add internet device"} />
+                    </Button>
+                  </details>
                 </div>
-              ))}
+              </>
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -860,6 +920,7 @@ export function DevicesPage() {
             )}
           </CardContent>
         </Card>
+        <SavedConnections />
       </div>
     </div>
   );

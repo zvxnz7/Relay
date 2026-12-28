@@ -720,3 +720,11 @@ transport (see docs/ROADMAP.md M1).
   keyboard capture and monitor handoff still require a two-PC test.
 - The Windows workspace suite passed with loopback networking enabled and a
   workspace-local temporary directory. Strict Clippy and frontend checks passed.
+
+### Returning to a trusted computer
+
+- Moved the computer list above pairing forms and saved sessions. Setup
+  collapses for returning users and remains available through Add a computer.
+- Added inline connection failures and retry actions. Verified retry targets
+  the same computer in the Polish accessibility suite. All 71 frontend tests,
+  both updater tests and the production frontend build passed.

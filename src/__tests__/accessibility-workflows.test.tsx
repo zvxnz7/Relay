@@ -141,6 +141,8 @@ describe("accessible shell and device workflows", () => {
   it("labels pairing fields in Polish and restores focus after cancelling a destructive dialog", async () => {
     const user = userEvent.setup();
     render(localized(<DevicesPage />));
+    expect(screen.getByLabelText("Zaproszenie do parowania")).not.toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Dodaj komputer" }));
     expect(screen.getByLabelText("Zaproszenie do parowania")).toBeVisible();
     expect(screen.getByLabelText("Adres IP i port urządzenia")).toBeVisible();
     const workstation = screen.getByRole("group", { name: "Workstation" });
@@ -174,6 +176,22 @@ describe("accessible shell and device workflows", () => {
       endpoint: "127.0.0.1:51820",
       request: { power: { action: "sleep" } },
     });
+  });
+
+  it("keeps a failed connection beside the computer and retries the same endpoint", async () => {
+    const user = userEvent.setup();
+    render(localized(<DevicesPage />));
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("Host offline"));
+    await user.click(screen.getByRole("button", { name: "Połącz" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Host offline");
+    await user.click(screen.getByRole("button", { name: "Ponów" }));
+    expect(invoke).toHaveBeenLastCalledWith("connection_quick_connect", {
+      peer: "a".repeat(64),
+      address: "127.0.0.1:51820",
+      port: null,
+      replace: null,
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("returns focus to wake settings after saving", async () => {

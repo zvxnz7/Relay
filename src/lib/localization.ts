@@ -152,6 +152,8 @@ const polish: Record<string, string> = {
   Refresh: "Odśwież",
   Retry: "Ponów",
   Connect: "Połącz",
+  "Add a computer": "Dodaj komputer",
+  "Hide setup": "Ukryj konfigurację",
   Disconnect: "Rozłącz",
   Start: "Uruchom",
   Stop: "Zatrzymaj",
@@ -450,8 +452,8 @@ const polish: Record<string, string> = {
   "Could not create invitation": "Nie udało się utworzyć zaproszenia",
   "Invitation revoked": "Unieważniono zaproszenie",
   "Could not revoke invitation": "Nie udało się unieważnić zaproszenia",
-  "Start the host on another computer, or enter its IP and pairing port above.":
-    "Uruchom hosta na drugim komputerze lub wpisz powyżej jego adres IP i port parowania.",
+  "Start the host on another computer, or enter its IP and pairing port below.":
+    "Uruchom hosta na drugim komputerze lub wpisz poniżej jego adres IP i port parowania.",
   "Self-hosted tunnel": "Tunel na własnym serwerze",
   "Control channel": "Kanał sterowania",
   "Forget this computer?": "Zapomnieć ten komputer?",

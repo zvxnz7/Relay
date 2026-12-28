@@ -2,6 +2,11 @@
 
 ## Set up one-click access
 
+Trusted computers appear first in **Devices**. When you already have a
+trusted computer, select **Add a computer** to open the pairing forms.
+If a connection fails, the error stays beside the computer. Choose **Retry**
+to reconnect to its current address.
+
 1. On the host, open **Devices → Pairing invitation → Create invitation**.
    Send the single-use invitation privately to the controller. It expires after
    24 hours if unused. The action starts the pairing service when needed.
