@@ -5,8 +5,8 @@
 Windows is the primary controller platform. The desktop uses native monitor
 enumeration, a single input hook, an emergency release chord and registered
 switching shortcuts. Host capture and injection use Windows platform adapters.
-FFmpeg must be installed and accessible to the application. Installer sources
-are present, and no signed production installer was validated here.
+The desktop installer bundles FFmpeg and the offline WebView2 installer.
+Updater signatures use the release key. Windows code signing is separate.
 Optional gamepad output requires an existing accessible ViGEmBus driver.
 
 The Windows build and application launch have been tested. Physical

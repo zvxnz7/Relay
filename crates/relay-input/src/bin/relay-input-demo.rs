@@ -73,6 +73,7 @@ fn state(router: &Router, actions: &relay_input::Routing) {
             relay_input::RouteAction::Entered(t) => Some(format!("entered {}", t.device_id)),
             relay_input::RouteAction::ReleaseAll(t) => Some(format!("released {}", t.device_id)),
             relay_input::RouteAction::Emergency => Some("emergency release".into()),
+            relay_input::RouteAction::CycleScreen { .. } => Some("cycle screen".into()),
             relay_input::RouteAction::Send { .. } => None,
         })
         .collect::<Vec<_>>()

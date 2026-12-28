@@ -58,18 +58,22 @@ Desktop support is limited to Windows and Linux. See
 - [Node.js](https://nodejs.org) 22.12+ and npm
 - [Rust](https://rustup.rs) (stable, `x86_64-pc-windows-msvc`)
 - Microsoft C++ Build Tools (Visual Studio Build Tools workload)
-- FFmpeg with an H.264 encoder and decoder on `PATH`, or set
-  `RELAY_FFMPEG` to the executable path before starting Relay
+
+The desktop installer includes its FFmpeg runtime. For development, run
+`node scripts/prepare-media.mjs` once from the repository root before
+`npm run tauri dev`. Desktop builds prepare it automatically.
 
 The Linux desktop requires the Tauri 2 WebKitGTK and GTK development
 dependencies. On Ubuntu, install the Tauri prerequisites for your release,
 including `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,
-`librsvg2-dev` and `patchelf`. The Linux desktop package depends on FFmpeg.
+`librsvg2-dev` and `patchelf`. Linux desktop packages use the system
+WebKitGTK runtime.
 
 ## Install a package
 
 Build the Windows installer with `npm run tauri build -- --bundles nsis`.
-The installer is written under `target/release/bundle/nsis/`. It is unsigned.
+The installer is written under `target/release/bundle/nsis/`. Update signatures
+require the configured release signing key. Windows code signing is separate.
 The provided Linux packages target Ubuntu 24.04 amd64. On Ubuntu, build the desktop package with
 `npm run tauri build -- --bundles deb` and install the generated package
 from `target/release/bundle/deb/` with `sudo apt install ./PACKAGE.deb`.
@@ -79,6 +83,8 @@ Optional login startup, tray operation, and separately installed headless
 services are described in [Installation and background operation](docs/INSTALLATION.md).
 Background operation is disabled by default.
 Signed GitHub update setup is described in [Desktop updates](docs/UPDATES.md).
+Media runtime licensing and source information are in
+[Third-party media](docs/THIRD_PARTY_MEDIA.md).
 The update channel is disabled until a release repository and signing key are
 configured.
 

@@ -1,31 +1,48 @@
 # Relay user guide
 
-## Pair two computers
+## Set up one-click access
 
 1. On the host, open **Devices → Pairing invitation → Create invitation**.
-   This starts the pairing service if needed. Send the invitation privately to
-   the controller. It expires after 24 hours and can be used once.
+   Send the single-use invitation privately to the controller. It expires after
+   24 hours if unused. The action starts the pairing service when needed.
 2. On the controller, paste it into **Pair with an invitation** and select
    **Pair computer**. Discovery supplies the address when available. Otherwise
-   enter the host's reachable IP and port, usually 51820. For an internet
-   connection, add the host's internet ticket first.
-3. On the host, open **Remote Desktop**, choose the paired controller and
-   display, and enable **Remember access on this computer** if desired. Set
-   the permissions and start sharing. Relay restores remembered access on
-   launch. Stop sharing or revoke access in **Devices** to remove it.
-4. On the controller, select the paired host in **Remote Desktop** and connect
-   to the displayed port, usually 51821. A host with repeat connections enabled
-   automatically waits for the next connection from that same controller.
-   Keep **Remember this connection** enabled on the controller. After setup,
-   use **Devices → Saved connections → Reconnect** to connect in one click.
-   Pausing sharing retains remembered access for the next Relay launch.
+   enter the host's reachable IP and pairing port, usually 51820.
+3. On the host, under **Devices → Trusted controllers**, select
+   **Enable unattended access** for this controller and confirm. This grants
+   viewing, input, clipboard and file access to the current screens. Relay
+   remembers the grant and restores it when Relay launches.
+4. On the controller, use **Devices → Connect** for the paired host. Future
+   connections need no host clicks while Relay is running. **Saved connections →
+   Reconnect** also works. To remove access, select **Disable unattended access**
+   or **Revoke** on the host.
+
+On Windows, move the pointer into the assigned physical monitor to control the
+remote screen. Use **Ctrl+Alt+Page Down** or **Ctrl+Alt+Page Up** to cycle
+through the host's shared screens while controlling. The remote desktop page
+also offers a screen selector. **Ctrl+Alt+Shift+F12** releases local input and
+ends routing. If monitor hardware changes, enable access again for the new
+screen arrangement after revoking the old grant.
+
+For access after a reboot, enable **Settings → Startup and background → Launch
+at login** and **Keep running in the tray** on the host. You can also enable
+**Start in the tray**. Relay must be running in the logged-in interactive
+session for desktop access.
+
+The short Relay ID is displayed in **Devices → Host this computer**. It can
+identify a discovered host or be entered with its reachable IP and pairing port.
+The full certificate fingerprint is still verified. Pairing by ID requires
+comparing the code on both computers once. Invitations avoid simultaneous
+approval. The short ID cannot locate a host across the internet on its own.
+
+For direct access over a VPN or another routed network, add the host's reachable
+IP and pairing port. The pairing port and the subsequent UDP desktop ports must
+be reachable under the network's existing policy. Relay does not change firewall
+rules. The separate self-hosted internet tunnel uses the advanced connection flow.
 
 The original six-digit comparison flow remains available through **Pair**.
-You can also open **Devices → Pair using a device ID** and enter the host's
-ID shown under **Host this computer**. Start the pairing service on the host
-first. If discovery cannot find it, enter its reachable IP and pairing port.
-Compare and approve the code on both computers once. The ID identifies the
-host and does not grant access by itself.
+The advanced Remote Desktop page can also configure individual displays and
+permissions manually.
 
 Pairing and remembered access have no 24-hour expiry. The 24-hour limit applies
 only to an unused invitation. Remembered access is stored locally, and the

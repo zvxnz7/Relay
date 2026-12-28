@@ -138,7 +138,32 @@ export interface TrustedView {
   deviceId: string;
   name: string;
   os: string;
+  unattended?: boolean;
 }
+
+export interface DesktopScreen {
+  label: string;
+  port: number;
+}
+
+export const enableUnattended = (peer: string) =>
+  invoke<void>("unattended_enable", { peer });
+export const disableUnattended = (peer: string) =>
+  invoke<void>("unattended_disable", { peer });
+export const sharedScreens = (peer: string, address: string) =>
+  invoke<DesktopScreen[]>("connection_screens", { peer, address });
+export const quickConnect = (
+  peer: string,
+  address: string,
+  port?: number,
+  replace?: string,
+) =>
+  invoke<boolean>("connection_quick_connect", {
+    peer,
+    address,
+    port: port ?? null,
+    replace: replace ?? null,
+  });
 
 export interface HostStatus {
   active: boolean;

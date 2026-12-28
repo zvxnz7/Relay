@@ -183,6 +183,17 @@ pub enum Message {
     TerminalOutputBytes { data: Vec<u8> },
     /// Redeem a host-issued, single-use invitation over the authenticated TLS connection.
     PairingInvitation { request_id: String, token: [u8; 32] },
+    /// Ask a paired desktop host for screens explicitly shared with this controller.
+    DesktopCatalogRequest,
+    /// Optional desktop capability. Older peers may close the connection on this request.
+    DesktopCatalog { screens: Vec<DesktopScreen> },
+}
+
+/// A publicly displayable screen endpoint, returned only to an authorized controller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopScreen {
+    pub label: String,
+    pub port: u16,
 }
 
 impl Message {
@@ -211,6 +222,8 @@ impl Message {
             Self::TerminalResize { .. } => "terminal_resize",
             Self::TerminalOutputBytes { .. } => "terminal_output_bytes",
             Self::PairingInvitation { .. } => "pairing_invitation",
+            Self::DesktopCatalogRequest => "desktop_catalog_request",
+            Self::DesktopCatalog { .. } => "desktop_catalog",
         }
     }
 

@@ -687,3 +687,36 @@ transport (see docs/ROADMAP.md M1).
   Clippy, desktop Rust checks and tests (30 passed, 1 interactive test ignored).
   Frontend checks passed (68 tests), the production build succeeded and the
   development window launched with isolated test data.
+
+### One-click desktop access and bundled runtime
+
+- Added short Relay IDs for lookup, explicit persistent unattended grants, an
+  authenticated per-controller screen catalog, one-click connections and screen
+  selection. Windows can cycle shared screens with Ctrl+Alt+Page Up/Down.
+- Corrected Windows pointer anchoring during remote routing. The emergency
+  release remains Ctrl+Alt+Shift+F12. Physical keyboard, mouse and monitor
+  handoff still need validation on two computers.
+- Desktop builds prepare checksum-pinned FFmpeg with an OpenH264 fallback and
+  include license information. Windows installers use the offline WebView2
+  installer. The release draft also receives pinned media source archives and
+  build recipes. Review all linked dependency notices before publication.
+- Windows workspace checks, strict Clippy and tests passed. A synthetic
+  OpenH264 encode/decode and reconfiguration round trip passed. Authenticated
+  catalog loopback tests covered paired, unpaired and restricted peers.
+- A separate development window launched with isolated data. A local NSIS
+  debug build was inspected for bundled FFmpeg and signed using a disposable
+  test key. The production signing key remains in GitHub Actions.
+- Linux packaging and physical two-machine input are unverified for this
+  change. Linux controllers remain view-only. Direct connections require
+  reachable UDP ports. Short IDs require discovery or an address.
+- Linux headless testing exposed an FFmpeg abort on missing GPU libraries.
+  Automatic decoding now selects software without an accessible render node
+  and can replay a bounded GOP after a hardware failure. A synthetic forced
+  failure test verified ordered output without duplicate presentation.
+- The Linux agent check and authenticated catalog tests passed on zvserver.
+  The private Xvfb end-to-end test verified pairing, video presentation,
+  pointer movement, clipboard round trip and a file transfer. The Windows
+  NSIS debug bundle included FFmpeg and offline WebView2. Physical Windows
+  keyboard capture and monitor handoff still require a two-PC test.
+- The Windows workspace suite passed with loopback networking enabled and a
+  workspace-local temporary directory. Strict Clippy and frontend checks passed.

@@ -231,3 +231,11 @@ Management requests, active terminals and scheduled power operations recheck
 the certificate originally authenticated for the session. A changed pin,
 revoked grant or revoked trust prevents a delayed power operation from running.
 Power lifecycle tests use an injected fake executor.
+
+The short Relay ID is a 12-digit hexadecimal lookup hint. Pairing and every
+subsequent connection still verify the complete pinned certificate. A host must
+explicitly grant unattended access to a paired controller. The authenticated
+screen catalog returns only that controller's saved shares and is unavailable
+to restricted services. Revoking the grant stops and removes those shares.
+Only one host screen session can hold the system clipboard synchronization
+lease at a time.

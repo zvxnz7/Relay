@@ -8,7 +8,7 @@ use relay_input::{
 };
 use relay_render::{ScaleMode, Viewport};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -40,6 +40,8 @@ struct Registry {
     next_token: u64,
     entries: HashMap<String, Entry>,
     shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
+    screen_targets: HashSet<String>,
+    screen_requests: VecDeque<(String, bool)>,
 }
 
 #[derive(Clone)]
@@ -104,6 +106,34 @@ impl Flow {
             registry.revision = registry.revision.wrapping_add(1);
         }
         Ok(())
+    }
+
+    /// Reserve screen cycling for a local display with multiple shared screens.
+    pub fn set_screen_switching(&self, display: &str, enabled: bool) -> Result<()> {
+        let mut registry = self
+            .handle
+            .registry
+            .lock()
+            .map_err(|_| "Input flow unavailable")?;
+        let changed = if enabled {
+            registry.screen_targets.insert(display.into())
+        } else {
+            registry.screen_targets.remove(display)
+        };
+        if changed {
+            registry.revision = registry.revision.wrapping_add(1);
+        }
+        Ok(())
+    }
+
+    pub fn take_screen_request(&self) -> Result<Option<(String, bool)>> {
+        Ok(self
+            .handle
+            .registry
+            .lock()
+            .map_err(|_| "Input flow unavailable")?
+            .screen_requests
+            .pop_front())
     }
 }
 
@@ -302,11 +332,26 @@ fn dispatch(
     routing: relay_input::Routing,
     entries: &HashMap<String, Entry>,
     mappings: &HashMap<String, Mapping>,
+    handle: &FlowHandle,
 ) -> Result<()> {
     for action in routing.actions {
         let (id, message) = match action {
             RouteAction::Entered(_) => continue,
             RouteAction::Emergency => return Err("Emergency input release".into()),
+            RouteAction::CycleScreen { target, forward } => {
+                let mut registry = handle
+                    .registry
+                    .lock()
+                    .map_err(|_| "Input flow unavailable")?;
+                if registry.screen_targets.contains(&target.device_id)
+                    && registry.screen_requests.len() < 16
+                {
+                    registry
+                        .screen_requests
+                        .push_back((target.device_id.clone(), forward));
+                }
+                continue;
+            }
             RouteAction::ReleaseAll(target) => (target.device_id.clone(), Control::Release),
             RouteAction::Send { target, kind } => {
                 let id = target.device_id.clone();
@@ -363,10 +408,11 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                     registry.revision,
                     registry.entries.clone(),
                     registry.shortcuts,
+                    registry.screen_targets.clone(),
                 )
             })
         };
-        if let Some((new_revision, new_entries, shortcuts)) = snapshot {
+        if let Some((new_revision, new_entries, shortcuts, screen_targets)) = snapshot {
             // Stop suppression before replacing the native hook. Preserve an
             // emergency that raced the registry change.
             let previous_reason = capture.take().and_then(|mut old| {
@@ -412,6 +458,7 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                 }
                 let values: Vec<_> = entries.values().cloned().collect();
                 let (mut router, new_mappings) = layout(displays, &values)?;
+                router.set_screen_switch_targets(screen_targets);
                 if let Some((next, previous)) = shortcuts {
                     router.set_switch_shortcuts(next, previous);
                 }
@@ -436,7 +483,7 @@ fn drive(handle: &FlowHandle) -> Result<()> {
             for _ in 0..128 {
                 match capture.receive(Duration::ZERO) {
                     Some(CaptureNotice::Routing(routing)) => {
-                        dispatch(routing, &entries, &mappings)?
+                        dispatch(routing, &entries, &mappings, handle)?
                     }
                     Some(CaptureNotice::Ended {
                         reason: CaptureEnd::TopologyChanged,
@@ -513,10 +560,10 @@ mod tests {
             layout(displays, &entries.values().cloned().collect::<Vec<_>>()).unwrap();
         router.handle(CaptureEvent::Move(Point { x: 20, y: 50 }));
         let enter = router.handle(CaptureEvent::Move(Point { x: -100, y: 50 }));
-        dispatch(enter, &entries, &mappings).unwrap();
+        dispatch(enter, &entries, &mappings, &flow).unwrap();
         assert!(matches!(left_rx.try_recv(), Ok(Control::Event(_))));
         let cross = router.handle(CaptureEvent::Move(Point { x: 300, y: 50 }));
-        dispatch(cross, &entries, &mappings).unwrap();
+        dispatch(cross, &entries, &mappings, &flow).unwrap();
         assert!(matches!(left_rx.try_recv(), Ok(Control::Release)));
         assert!(matches!(right_rx.try_recv(), Ok(Control::Event(_))));
         drop(left);

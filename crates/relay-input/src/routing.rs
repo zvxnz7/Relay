@@ -28,6 +28,10 @@ pub enum RouteAction {
         kind: InputKind,
     },
     ReleaseAll(Arc<RemoteTarget>),
+    CycleScreen {
+        target: Arc<RemoteTarget>,
+        forward: bool,
+    },
     Emergency,
 }
 
@@ -143,6 +147,7 @@ pub struct Router {
     swallowed_buttons: [bool; 5],
     remote_buttons: [bool; 5],
     switch_shortcuts: Option<(SwitchShortcut, SwitchShortcut)>,
+    screen_switch_targets: HashSet<String>,
     armed: bool,
 }
 
@@ -178,6 +183,7 @@ impl Router {
             swallowed_buttons: [false; 5],
             remote_buttons: [false; 5],
             switch_shortcuts: None,
+            screen_switch_targets: HashSet::new(),
             armed: true,
         })
     }
@@ -205,6 +211,11 @@ impl Router {
     /// Configure switching between assigned displays. The emergency chord remains fixed.
     pub fn set_switch_shortcuts(&mut self, next: SwitchShortcut, previous: SwitchShortcut) {
         self.switch_shortcuts = Some((next, previous));
+    }
+
+    /// Enable screen cycling only for local displays with an authorized screen list.
+    pub fn set_screen_switch_targets(&mut self, targets: HashSet<String>) {
+        self.screen_switch_targets = targets;
     }
 
     fn switch_target(&mut self, forward: bool, out: &mut Routing) {
@@ -476,6 +487,31 @@ impl Router {
                         return out;
                     }
                 }
+                if state == State::Down && matches!(key, KeyCode::PageUp | KeyCode::PageDown) {
+                    let mods = Modifiers::from_keys(|k| self.physical_keys[k as usize]);
+                    if mods.control
+                        && mods.alt
+                        && !mods.shift
+                        && !mods.meta
+                        && !mods.alt_gr
+                        && let Some(target) = self.active_target()
+                        && self.screen_switch_targets.contains(&target.device_id)
+                    {
+                        let target = self.targets[self.active.expect("active target")]
+                            .as_ref()
+                            .unwrap()
+                            .clone();
+                        out.suppress_local = true;
+                        if !self.swallowed_keys[n] {
+                            self.swallowed_keys[n] = true;
+                            out.actions.push(RouteAction::CycleScreen {
+                                target,
+                                forward: key == KeyCode::PageDown,
+                            });
+                        }
+                        return out;
+                    }
+                }
                 if state == State::Down
                     && let Some((next, previous)) = self.switch_shortcuts
                 {
@@ -601,6 +637,43 @@ mod tests {
     }
     fn key(key: KeyCode, state: State) -> CaptureEvent {
         CaptureEvent::Key { key, state }
+    }
+    #[test]
+    fn screen_cycle_is_reserved_only_for_enabled_remote_targets() {
+        let mut router = router();
+        router.handle(CaptureEvent::Move(Point { x: -20, y: 20 }));
+        router.handle(key(KeyCode::ControlLeft, State::Down));
+        router.handle(key(KeyCode::AltLeft, State::Down));
+        let ordinary = router.handle(key(KeyCode::PageDown, State::Down));
+        assert!(
+            ordinary
+                .actions
+                .iter()
+                .any(|a| matches!(a, RouteAction::Send { .. }))
+        );
+        router.handle(key(KeyCode::PageDown, State::Up));
+        router.set_screen_switch_targets(["pc".to_owned()].into_iter().collect());
+        let cycle = router.handle(key(KeyCode::PageDown, State::Down));
+        assert!(cycle.suppress_local);
+        assert!(
+            matches!(&cycle.actions[..], [RouteAction::CycleScreen { target, forward: true }] if target.device_id == "pc")
+        );
+        assert!(
+            router
+                .handle(key(KeyCode::PageDown, State::Down))
+                .actions
+                .is_empty()
+        );
+        assert!(
+            router
+                .handle(key(KeyCode::PageDown, State::Up))
+                .suppress_local
+        );
+        let back = router.handle(key(KeyCode::PageUp, State::Down));
+        assert!(matches!(
+            &back.actions[..],
+            [RouteAction::CycleScreen { forward: false, .. }]
+        ));
     }
     #[test]
     fn hysteresis_mapping_and_return_release() {

@@ -37,3 +37,7 @@ Thumbs.db
 *.sln
 *.sw?
 *.tsbuildinfo
+
+# Downloaded and verified release media runtime
+src-tauri/relay-runtime/ffmpeg*
+src-tauri/relay-runtime/FFMPEG-*.txt

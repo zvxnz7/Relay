@@ -476,11 +476,15 @@ pub struct TrustedView {
     device_id: String,
     name: String,
     os: String,
+    unattended: bool,
 }
 
 /// Report actual host state and the local approval queue.
 #[tauri::command]
-pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostStatus> {
+pub async fn host_status(
+    state: tauri::State<'_, DevicesState>,
+    connections: tauri::State<'_, super::connections::Connections>,
+) -> Result<HostStatus> {
     let host = state.host.lock().await;
     let directory = default_data_dir(DataRole::Agent);
     let identity = DeviceIdentity::load_or_create(&directory).map_err(controller_error)?;
@@ -537,13 +541,118 @@ pub async fn host_status(state: tauri::State<'_, DevicesState>) -> Result<HostSt
         trusted: store
             .list()
             .into_iter()
-            .map(|device| TrustedView {
-                device_id: device.device_id,
-                name: device.name,
-                os: device.os,
+            .map(|device| {
+                let unattended = connections.has_host(&device.device_id)?;
+                Ok(TrustedView {
+                    device_id: device.device_id,
+                    name: device.name,
+                    os: device.os,
+                    unattended,
+                })
             })
-            .collect(),
+            .collect::<Result<Vec<_>>>()?,
     })
+}
+
+/// A local user explicitly authorizes this paired controller for every current
+/// screen. No new controller receives access through this command.
+#[tauri::command]
+pub async fn unattended_enable(
+    state: tauri::State<'_, DevicesState>,
+    connections: tauri::State<'_, super::connections::Connections>,
+    sessions: tauri::State<'_, super::session::Session>,
+    peer: String,
+) -> Result<()> {
+    let address: std::net::SocketAddr = state
+        .host
+        .lock()
+        .await
+        .running_address()
+        .ok_or_else(|| controller_error("Start the pairing service first"))?
+        .parse()
+        .map_err(controller_error)?;
+    let trust = TrustStore::open(TrustStore::in_directory(&default_data_dir(DataRole::Agent)))
+        .map_err(controller_error)?;
+    if !trust.contains(&peer) {
+        return Err(controller_error(
+            "Pair this controller before granting unattended access",
+        ));
+    }
+    if connections.has_any_host()? {
+        return Err(controller_error(
+            "Revoke existing shared access before enabling unattended access",
+        ));
+    }
+    if !relay_input::platform::capabilities()
+        .iter()
+        .any(|c| c.injection)
+    {
+        return Err(controller_error(
+            "This host cannot inject keyboard and mouse input on its current desktop",
+        ));
+    }
+    let mut displays = relay_media::enumerate_displays().map_err(controller_error)?;
+    displays.sort_by_key(|d| {
+        (
+            d.bounds.x != 0 || d.bounds.y != 0,
+            d.bounds.x,
+            d.bounds.y,
+            d.id.0.clone(),
+        )
+    });
+    if displays.is_empty() || displays.len() > 16 {
+        return Err(controller_error(
+            "Unattended access requires between 1 and 16 displays",
+        ));
+    }
+    let mut sockets = Vec::new();
+    let mut requests = Vec::new();
+    for (index, display) in displays.into_iter().enumerate() {
+        let mut listen = address;
+        let port = address
+            .port()
+            .checked_add(index as u16 + 1)
+            .ok_or_else(|| controller_error("Not enough ports for all displays"))?;
+        listen.set_port(port);
+        sockets.push(std::net::UdpSocket::bind(listen).map_err(controller_error)?);
+        requests.push(relay_agent::desktop::Request {
+            host: true,
+            keep_available: true,
+            address: listen,
+            peer: peer.clone(),
+            display: display.id.0,
+            control: true,
+            gamepad: false,
+            clipboard: true,
+            files: true,
+            clipboard_files: false,
+            audio: false,
+            microphone: false,
+            audio_options: Default::default(),
+            video_profile: Default::default(),
+            keyboard_mapping: Default::default(),
+            internet: None,
+        });
+    }
+    drop(sockets);
+    let started = sessions.start_host_screens(&requests)?;
+    if let Err(failure) = connections.remember_host_screens(requests, address.to_string()) {
+        sessions.stop_ids(&started)?;
+        return Err(failure);
+    }
+    Ok(())
+}
+
+/// Revoke all saved screen access for this controller while keeping its pairing.
+#[tauri::command]
+pub fn unattended_disable(
+    connections: tauri::State<'_, super::connections::Connections>,
+    sessions: tauri::State<'_, super::session::Session>,
+    peer: String,
+) -> Result<()> {
+    let stopped = sessions.stop_host_if_present(&peer, "");
+    let revoked = connections.forget_host(Some(&peer), None);
+    stopped.and(revoked)
 }
 
 /// Hosting is explicitly started by the local user and lasts until stopped.

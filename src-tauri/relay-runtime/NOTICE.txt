@@ -1,0 +1,19 @@
+Relay uses the FFmpeg command-line executable, licensed under LGPL version 3
+or later for the bundled build. FFmpeg is an independent project.
+https://ffmpeg.org/
+
+The matching FFmpeg source revision is
+b19b76de5528db185d0887a931957afbb16d3194.
+https://github.com/FFmpeg/FFmpeg/tree/b19b76de5528db185d0887a931957afbb16d3194
+
+The executable was built by FFmpeg Static Auto-Builds using recipes at
+c749f2e6531ef8ff4b83c5babe7af739d5243aa6.
+https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/c749f2e6531ef8ff4b83c5babe7af739d5243aa6
+
+The build includes OpenH264 from Cisco at
+1bca62311e447fd9c39fc93de2c4b96cd5ce971c.
+https://github.com/cisco/openh264/tree/1bca62311e447fd9c39fc93de2c4b96cd5ce971c
+
+See COPYING.LGPLv3, COPYING.GPLv3, FFMPEG-LICENSE.txt and
+FFMPEG-BUILD.txt for license and build information. Additional libraries
+and their source revisions are described by the upstream build recipes.

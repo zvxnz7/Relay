@@ -13,10 +13,12 @@ use crate::{MediaError, MediaTime, RawFrame, Result, Size};
 use bytes::Bytes;
 use pipe::{OutputFormat, Pipe};
 use std::{
+    collections::VecDeque,
     fmt,
+    path::PathBuf,
     process::{Command, Stdio},
     str::FromStr,
-    sync::Arc,
+    sync::{Arc, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -66,6 +68,7 @@ pub enum EncoderKind {
     MediaFoundation,
     Vaapi,
     X264,
+    OpenH264,
 }
 
 impl EncoderKind {
@@ -77,11 +80,12 @@ impl EncoderKind {
             Self::MediaFoundation => "h264_mf",
             Self::Vaapi => "h264_vaapi",
             Self::X264 => "libx264",
+            Self::OpenH264 => "libopenh264",
         }
     }
 
     pub fn is_hardware(self) -> bool {
-        self != Self::X264
+        !matches!(self, Self::X264 | Self::OpenH264)
     }
 }
 
@@ -101,7 +105,7 @@ impl FromStr for EncoderKind {
     }
 }
 
-fn all_encoders() -> [EncoderKind; 6] {
+fn all_encoders() -> [EncoderKind; 7] {
     [
         EncoderKind::Nvenc,
         EncoderKind::Qsv,
@@ -109,6 +113,7 @@ fn all_encoders() -> [EncoderKind; 6] {
         EncoderKind::MediaFoundation,
         EncoderKind::Vaapi,
         EncoderKind::X264,
+        EncoderKind::OpenH264,
     ]
 }
 
@@ -119,6 +124,7 @@ fn preference() -> Vec<EncoderKind> {
             EncoderKind::Nvenc,
             EncoderKind::Qsv,
             EncoderKind::X264,
+            EncoderKind::OpenH264,
         ]
     } else {
         vec![
@@ -127,6 +133,7 @@ fn preference() -> Vec<EncoderKind> {
             EncoderKind::Amf,
             EncoderKind::MediaFoundation,
             EncoderKind::X264,
+            EncoderKind::OpenH264,
         ]
     }
 }
@@ -172,8 +179,45 @@ pub struct EncoderInfo {
     pub compiled: bool,
 }
 
+static BUNDLED_FFMPEG: OnceLock<PathBuf> = OnceLock::new();
+
+/// Configure the application-owned media executable before starting sessions.
+pub fn configure_bundled_ffmpeg(path: PathBuf) -> Result<()> {
+    if !path.is_file() {
+        return Err(MediaError::InvalidConfig(
+            "bundled FFmpeg is missing".into(),
+        ));
+    }
+    if let Some(existing) = BUNDLED_FFMPEG.get() {
+        if existing != &path {
+            return Err(MediaError::InvalidConfig(
+                "bundled FFmpeg is already configured".into(),
+            ));
+        }
+        return Ok(());
+    }
+    BUNDLED_FFMPEG
+        .set(path)
+        .map_err(|_| MediaError::InvalidConfig("bundled FFmpeg was configured concurrently".into()))
+}
+
 fn ffmpeg() -> Command {
-    Command::new(std::env::var_os("RELAY_FFMPEG").unwrap_or_else(|| "ffmpeg".into()))
+    let executable = std::env::var_os("RELAY_FFMPEG")
+        .or_else(|| BUNDLED_FFMPEG.get().map(|path| path.as_os_str().to_owned()))
+        .unwrap_or_else(|| "ffmpeg".into());
+    let command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+    #[cfg(not(windows))]
+    {
+        command
+    }
 }
 
 pub fn list_encoders() -> Result<Vec<EncoderInfo>> {
@@ -313,7 +357,7 @@ fn add_device(command: &mut Command, kind: EncoderKind) {
 
 fn add_encoder(command: &mut Command, kind: EncoderKind, config: &EncoderConfig, input: Size) {
     let out = config.output_size;
-    let format = if kind == EncoderKind::X264 {
+    let format = if matches!(kind, EncoderKind::X264 | EncoderKind::OpenH264) {
         "yuv420p"
     } else {
         "nv12"
@@ -398,6 +442,9 @@ fn add_encoder(command: &mut Command, kind: EncoderKind, config: &EncoderConfig,
                 "-threads",
                 "2",
             ]);
+        }
+        EncoderKind::OpenH264 => {
+            command.args(["-profile:v", "constrained_baseline", "-rc_mode", "bitrate"]);
         }
     }
 }
@@ -631,6 +678,63 @@ pub struct DecodedFrame {
     pub decode_latency: Duration,
 }
 
+/// Limit the compressed history retained for a hardware-to-software restart.
+/// A new keyframe starts a fresh history after either limit is reached.
+const MAX_REPLAY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_REPLAY_FRAMES: usize = 512;
+
+#[derive(Default)]
+struct DecodeHistory {
+    frames: VecDeque<EncodedFrame>,
+    bytes: usize,
+}
+
+impl DecodeHistory {
+    fn remember(history: &mut Option<Self>, frame: &EncodedFrame) {
+        if frame.keyframe {
+            *history = Some(Self::default());
+        }
+        let Some(current) = history.as_mut() else {
+            return;
+        };
+        let size = frame
+            .data
+            .len()
+            .saturating_add(frame.config.as_ref().map_or(0, |c| c.parameter_sets.len()));
+        if current.frames.len() >= MAX_REPLAY_FRAMES
+            || size > MAX_REPLAY_BYTES.saturating_sub(current.bytes)
+        {
+            *history = None;
+            return;
+        }
+        current.bytes += size;
+        current.frames.push_back(frame.clone());
+    }
+}
+
+fn automatic_decoder_backend() -> DecoderBackend {
+    #[cfg(target_os = "linux")]
+    {
+        // FFmpeg's generic `auto` can load unavailable CUDA/VA libraries even
+        // on a headless machine. Try VA-API only with an accessible render node.
+        let device =
+            std::env::var_os("RELAY_VAAPI_DEVICE").unwrap_or_else(|| "/dev/dri/renderD128".into());
+        if std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(device)
+            .is_ok()
+        {
+            return DecoderBackend::Vaapi;
+        }
+        DecoderBackend::Software
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        DecoderBackend::Auto
+    }
+}
+
 fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend, codec: VideoCodec) -> Result<Pipe> {
     config.size.bgra_len()?;
     if config.parameter_sets.is_empty() {
@@ -716,9 +820,41 @@ pub struct Decoder {
     codec: VideoCodec,
     config: CodecConfig,
     backend: DecoderBackend,
+    auto_fallback: bool,
     pipe: Pipe,
     needs_idr: bool,
     last_timestamp: Option<MediaTime>,
+    last_output: Option<MediaTime>,
+    history: Option<DecodeHistory>,
+    replay: VecDeque<EncodedFrame>,
+    finishing: bool,
+}
+
+fn decoder_packet(
+    codec: VideoCodec,
+    config: &CodecConfig,
+    frame: &EncodedFrame,
+    prefix: bool,
+) -> Bytes {
+    if !prefix {
+        return frame.data.clone();
+    }
+    let mut bytes = Vec::with_capacity(config.parameter_sets.len() + frame.data.len() + 2);
+    if codec == VideoCodec::Av1 {
+        // Place the sequence header within the first temporal unit.
+        bytes.extend_from_slice(&[0x12, 0x00]);
+        bytes.extend_from_slice(&config.parameter_sets);
+        bytes.extend_from_slice(
+            frame
+                .data
+                .strip_prefix(&[0x12, 0x00])
+                .unwrap_or(&frame.data),
+        );
+    } else {
+        bytes.extend_from_slice(&config.parameter_sets);
+        bytes.extend_from_slice(&frame.data);
+    }
+    Bytes::from(bytes)
 }
 
 impl Decoder {
@@ -731,18 +867,71 @@ impl Decoder {
         backend: DecoderBackend,
         codec: VideoCodec,
     ) -> Result<Self> {
+        let requested_auto = backend == DecoderBackend::Auto;
+        let backend = if requested_auto {
+            automatic_decoder_backend()
+        } else {
+            backend
+        };
         let pipe = decoder_pipe(&config, backend, codec)?;
         Ok(Self {
             codec,
             config,
             backend,
+            auto_fallback: requested_auto && backend != DecoderBackend::Software,
             pipe,
             needs_idr: true,
             last_timestamp: None,
+            last_output: None,
+            history: None,
+            replay: VecDeque::new(),
+            finishing: false,
         })
     }
 
+    /// Restart with software decoding from the most recent complete GOP.
+    fn fallback(&mut self, failure: MediaError) -> Result<()> {
+        if !self.auto_fallback || (!self.needs_idr && self.history.is_none()) {
+            return Err(failure);
+        }
+        let pipe = decoder_pipe(&self.config, DecoderBackend::Software, self.codec)?;
+        tracing::warn!(%failure, "Hardware decoding failed; restarting with software decoding");
+        self.pipe = pipe;
+        self.backend = DecoderBackend::Software;
+        self.auto_fallback = false;
+        self.needs_idr = true;
+        self.replay = self.history.take().map_or_else(VecDeque::new, |h| h.frames);
+        Ok(())
+    }
+
+    /// Replay without evicting dependent compressed frames. Callers retry on
+    /// backpressure while the decoder consumes its bounded input queue.
+    fn pump_replay(&mut self) -> Result<()> {
+        while let Some(frame) = self.replay.front() {
+            let data = decoder_packet(self.codec, &self.config, frame, self.needs_idr);
+            match self.pipe.submit(data, frame.sequence, frame.timestamp) {
+                Ok(_) => {
+                    self.replay.pop_front();
+                    self.needs_idr = false;
+                }
+                Err(MediaError::Backpressure) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        if self.finishing && self.replay.is_empty() {
+            self.pipe.finish();
+        }
+        Ok(())
+    }
+
     pub fn submit(&mut self, frame: &EncodedFrame) -> Result<()> {
+        if self.finishing {
+            return Err(MediaError::Closed);
+        }
+        self.pump_replay()?;
+        if !self.replay.is_empty() {
+            return Err(MediaError::Backpressure);
+        }
         if frame.decode_timestamp != frame.timestamp {
             return Err(MediaError::Unsupported(
                 "reordered H.264 frames require a timestamp-aware decoder".into(),
@@ -765,44 +954,61 @@ impl Decoder {
             self.pipe = pipe;
             self.config = config.clone();
             self.needs_idr = true;
+            self.history = None;
         }
         if self.needs_idr && !frame.keyframe {
             return Err(MediaError::InvalidConfig(
                 "decoder must start with an IDR".into(),
             ));
         }
-        let data = if self.needs_idr {
-            let mut bytes =
-                Vec::with_capacity(self.config.parameter_sets.len() + frame.data.len() + 2);
-            if self.codec == VideoCodec::Av1 {
-                // Place the sequence header within the first temporal unit.
-                bytes.extend_from_slice(&[0x12, 0x00]);
-                bytes.extend_from_slice(&self.config.parameter_sets);
-                bytes.extend_from_slice(
-                    frame
-                        .data
-                        .strip_prefix(&[0x12, 0x00])
-                        .unwrap_or(&frame.data),
-                );
-            } else {
-                bytes.extend_from_slice(&self.config.parameter_sets);
-                bytes.extend_from_slice(&frame.data);
+        loop {
+            let data = decoder_packet(self.codec, &self.config, frame, self.needs_idr);
+            match self.pipe.submit(data, frame.sequence, frame.timestamp) {
+                Ok(_) => break,
+                Err(MediaError::Backpressure) => return Err(MediaError::Backpressure),
+                Err(error) => {
+                    self.fallback(error)?;
+                    self.pump_replay()?;
+                    if !self.replay.is_empty() {
+                        return Err(MediaError::Backpressure);
+                    }
+                    if self.needs_idr && !frame.keyframe {
+                        return Err(MediaError::InvalidConfig(
+                            "decoder must start with an IDR".into(),
+                        ));
+                    }
+                }
             }
-            Bytes::from(bytes)
-        } else {
-            frame.data.clone()
-        };
-        // A full decoder queue rejects input so the caller can retry without losing references.
-        self.pipe.submit(data, frame.sequence, frame.timestamp)?;
+        }
         self.needs_idr = false;
         self.last_timestamp = Some(frame.timestamp);
+        if self.auto_fallback {
+            DecodeHistory::remember(&mut self.history, frame);
+        }
         Ok(())
     }
 
     pub fn receive(&mut self, timeout: Duration) -> Result<Option<DecodedFrame>> {
-        let Some(output) = self.pipe.receive(timeout)? else {
+        self.pump_replay()?;
+        let output = match self.pipe.receive(timeout) {
+            Ok(output) => output,
+            Err(error) => {
+                self.fallback(error)?;
+                self.pump_replay()?;
+                return Ok(None);
+            }
+        };
+        let Some(output) = output else {
             return Ok(None);
         };
+        // Replaying the GOP may decode frames that were already presented.
+        if self
+            .last_output
+            .is_some_and(|last| output.timestamp <= last)
+        {
+            return Ok(None);
+        }
+        self.last_output = Some(output.timestamp);
         Ok(Some(DecodedFrame {
             frame: RawFrame::new(
                 self.config.size,
@@ -821,19 +1027,141 @@ impl Decoder {
         self.config = config;
         self.needs_idr = true;
         self.last_timestamp = None;
+        self.last_output = None;
+        self.history = None;
+        self.replay.clear();
+        self.finishing = false;
         Ok(())
     }
-    pub fn finish(&self) {
-        self.pipe.finish();
+    pub fn finish(&mut self) {
+        self.finishing = true;
+        if self.replay.is_empty() {
+            self.pipe.finish();
+        }
     }
     pub fn is_finished(&self) -> bool {
-        self.pipe.finished()
+        self.replay.is_empty() && self.pipe.finished()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn packet(sequence: u64, keyframe: bool) -> EncodedFrame {
+        EncodedFrame {
+            sequence,
+            timestamp: MediaTime(sequence * 33_333),
+            decode_timestamp: MediaTime(sequence * 33_333),
+            keyframe,
+            data: Bytes::from_static(b"frame"),
+            config: None,
+            encode_latency: Duration::ZERO,
+        }
+    }
+
+    #[test]
+    fn decode_history_is_bounded_and_resumes_at_keyframes() {
+        let mut history = None;
+        DecodeHistory::remember(&mut history, &packet(0, false));
+        assert!(history.is_none());
+        for sequence in 0..MAX_REPLAY_FRAMES {
+            DecodeHistory::remember(&mut history, &packet(sequence as u64, sequence == 0));
+        }
+        assert_eq!(history.as_ref().unwrap().frames.len(), MAX_REPLAY_FRAMES);
+        DecodeHistory::remember(&mut history, &packet(MAX_REPLAY_FRAMES as u64, false));
+        assert!(history.is_none());
+        DecodeHistory::remember(&mut history, &packet(900, true));
+        assert_eq!(history.as_ref().unwrap().frames.len(), 1);
+        history.as_mut().unwrap().bytes = MAX_REPLAY_BYTES;
+        DecodeHistory::remember(&mut history, &packet(901, false));
+        assert!(history.is_none());
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with libopenh264"]
+    fn automatic_decoder_replays_after_device_failure() {
+        let size = Size {
+            width: 128,
+            height: 96,
+        };
+        let mut config = config();
+        config.input_size = size;
+        config.output_size = size;
+        config.choice = EncoderChoice::Explicit(EncoderKind::OpenH264);
+        let mut encoder = Encoder::new(config).unwrap();
+        let mut packets = Vec::new();
+        for sequence in 0..6 {
+            let frame = RawFrame::new(
+                size,
+                sequence,
+                MediaTime(sequence * 33_333),
+                vec![120; size.bgra_len().unwrap()],
+            )
+            .unwrap();
+            encoder.submit(frame).unwrap();
+            thread::sleep(Duration::from_millis(35));
+            while let Some(packet) = encoder.receive(Duration::ZERO).unwrap() {
+                packets.push(packet);
+            }
+        }
+        encoder.finish();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(packet) = encoder.receive(Duration::from_millis(50)).unwrap() {
+                packets.push(packet);
+            } else if encoder.is_finished() {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
+        assert!(packets.len() >= 3 && packets[0].keyframe);
+        let mut decoder =
+            Decoder::new(packets[0].config.clone().unwrap(), DecoderBackend::Software).unwrap();
+        // Simulate an automatically selected device that fails after presenting a frame.
+        decoder.auto_fallback = true;
+        let mut presented = Vec::new();
+        for packet in &packets {
+            loop {
+                match decoder.submit(packet) {
+                    Ok(()) => break,
+                    Err(MediaError::Backpressure) => {
+                        if let Some(frame) = decoder.receive(Duration::from_millis(20)).unwrap() {
+                            presented.push(frame.frame.timestamp);
+                        }
+                    }
+                    Err(error) => panic!("decoder submit failed: {error}"),
+                }
+                assert!(Instant::now() < deadline);
+            }
+            if let Some(frame) = decoder.receive(Duration::from_millis(30)).unwrap() {
+                presented.push(frame.frame.timestamp);
+            }
+        }
+        while presented.is_empty() {
+            if let Some(frame) = decoder.receive(Duration::from_millis(50)).unwrap() {
+                presented.push(frame.frame.timestamp);
+            }
+            assert!(Instant::now() < deadline);
+        }
+        decoder
+            .fallback(MediaError::Codec("simulated device loss".into()))
+            .unwrap();
+        decoder.finish();
+        loop {
+            if let Some(frame) = decoder.receive(Duration::from_millis(50)).unwrap() {
+                presented.push(frame.frame.timestamp);
+            } else if decoder.is_finished() {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
+        assert!(presented.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(
+            presented.last(),
+            packets.last().map(|packet| &packet.timestamp)
+        );
+    }
     fn config() -> EncoderConfig {
         EncoderConfig {
             input_size: Size {

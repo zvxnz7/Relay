@@ -133,6 +133,7 @@ function AboutSection() {
       <DetailRow label="Platform">
         {osDisplayName(data.os)} · {data.arch}
       </DetailRow>
+      <DetailRow label="Media runtime">FFmpeg · LGPLv3+</DetailRow>
     </div>
   );
 }

@@ -2,8 +2,15 @@ import { Localized } from "@/components/localized";
 import { ConfirmAction } from "@/components/confirm-action";
 import { useLocale } from "@/hooks/use-locale";
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Computer, Link2, Radio, ShieldCheck, Unplug } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  Computer,
+  Copy,
+  Link2,
+  Radio,
+  ShieldCheck,
+  Unplug,
+} from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { SavedConnections } from "@/components/saved-connections";
@@ -20,6 +27,7 @@ import {
 import { useDevices } from "@/hooks/use-devices";
 import { useHost } from "@/hooks/use-host";
 import { DeviceActions } from "@/components/device-actions";
+import { relayId, validRelayId } from "@/lib/device-id";
 import {
   addDevice,
   addInternetDevice,
@@ -30,6 +38,9 @@ import {
   respondToPairing,
   revokePairingInvitation,
   revokeController,
+  enableUnattended,
+  disableUnattended,
+  quickConnect,
   startHost,
   stopHost,
 } from "@/lib/tauri";
@@ -38,6 +49,7 @@ import {
 export function DevicesPage() {
   const { t, locale } = useLocale();
   const devices = useDevices();
+  const navigate = useNavigate();
   const host = useHost();
   const [address, setAddress] = useState("");
   const [bind, setBind] = useState("");
@@ -52,6 +64,20 @@ export function DevicesPage() {
   const [deviceAddress, setDeviceAddress] = useState("");
   const [issued, setIssued] = useState<[string, number] | null>(null);
   const [adding, setAdding] = useState(false);
+
+  async function connect(peer: string, address: string) {
+    if (adding) return;
+    setAdding(true);
+    try {
+      const control = await quickConnect(peer, address);
+      if (!control) toast.info(t("This controller supports viewing only."));
+      navigate(`/remote-desktop?device=${peer}`);
+    } catch (error) {
+      toast.error(t("Could not connect"), { description: errorMessage(error) });
+    } finally {
+      setAdding(false);
+    }
+  }
 
   async function add() {
     if (!address.trim() || adding) return;
@@ -111,7 +137,7 @@ export function DevicesPage() {
   }
 
   async function pairById() {
-    if (adding || !/^[0-9a-f]{64}$/i.test(deviceId.trim())) return;
+    if (adding || !validRelayId(deviceId)) return;
     setAdding(true);
     try {
       await pairByDeviceId(deviceId.trim(), deviceAddress.trim() || undefined);
@@ -231,7 +257,7 @@ export function DevicesPage() {
                 <ShieldCheck /> <Localized text={"Pair computer"} />
               </Button>
             </form>
-            <details className="space-y-2 text-sm">
+            <details className="space-y-2 text-sm" open>
               <summary className="cursor-pointer">
                 <Localized text={"Pair using a device ID"} />
               </summary>
@@ -245,12 +271,15 @@ export function DevicesPage() {
               >
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    "Start the pairing service on the host. Compare and approve the matching code once on both computers.",
+                    "Enter the host's short Relay ID. Compare the security code once when pairing. Nearby hosts are found automatically.",
                   )}
                 </p>
                 <label className="block space-y-1">
                   <span>{t("Host device ID")}</span>
                   <Input
+                    placeholder="ABCD-1234-EF56"
+                    autoCapitalize="characters"
+                    autoComplete="off"
                     value={deviceId}
                     onChange={(event) => setDeviceId(event.target.value)}
                   />
@@ -265,7 +294,7 @@ export function DevicesPage() {
                 </label>
                 <Button
                   type="submit"
-                  disabled={adding || !/^[0-9a-f]{64}$/i.test(deviceId.trim())}
+                  disabled={adding || !validRelayId(deviceId)}
                 >
                   <ShieldCheck /> {t("Pair by device ID")}
                 </Button>
@@ -407,7 +436,7 @@ export function DevicesPage() {
                     </p>
                   )}
                   <p className="break-all font-mono text-xs text-muted-foreground">
-                    {device.deviceId}
+                    {relayId(device.deviceId)}
                   </p>
                   {device.detail && (
                     <p className="text-xs text-muted-foreground">
@@ -456,11 +485,22 @@ export function DevicesPage() {
                       </span>
                     ) : device.trusted ? (
                       <>
-                        <Button size="sm" asChild>
+                        {device.endpoint && !device.internet && (
+                          <Button
+                            size="sm"
+                            disabled={adding}
+                            onClick={() =>
+                              void connect(device.deviceId, device.endpoint!)
+                            }
+                          >
+                            {t("Connect")}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" asChild>
                           <Link
                             to={`/remote-desktop?device=${device.deviceId}`}
                           >
-                            <Localized text={"Open desktop"} />
+                            <Localized text={"Advanced desktop options"} />
                           </Link>
                         </Button>
                         <ConfirmAction
@@ -510,7 +550,7 @@ export function DevicesPage() {
             <CardDescription>
               <Localized
                 text={
-                  "Create an invitation to pair later. Start screen sharing in Remote Desktop."
+                  "Pair a controller once, then enable unattended access for it."
                 }
               />
             </CardDescription>
@@ -578,15 +618,51 @@ export function DevicesPage() {
                     </span>
                   )}
                 </div>
-                <label className="block space-y-1 text-sm">
-                  <span>{t("Host device ID")}</span>
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="host-relay-id">{t("Relay ID")}</label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="host-relay-id"
+                      readOnly
+                      className="font-mono"
+                      value={relayId(host.data.fingerprint)}
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        void (async () => {
+                          try {
+                            await navigator.clipboard.writeText(
+                              relayId(host.data.fingerprint),
+                            );
+                            toast.success(t("Relay ID copied"));
+                          } catch {
+                            toast.error(
+                              t(
+                                "Clipboard unavailable. Select and copy the ID.",
+                              ),
+                            );
+                          }
+                        })()
+                      }
+                    >
+                      <Copy /> {t("Copy")}
+                    </Button>
+                  </div>
+                </div>
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    {t("Full security fingerprint")}
+                  </summary>
                   <Input
                     readOnly
-                    className="font-mono text-xs"
                     value={host.data.fingerprint}
+                    className="mt-2 font-mono"
                     onFocus={(event) => event.target.select()}
                   />
-                </label>
+                </details>
                 {host.data.discoveryError && (
                   <p className="text-xs text-muted-foreground">
                     <Localized text={"Discovery unavailable. Connect by IP."} />{" "}
@@ -740,8 +816,34 @@ export function DevicesPage() {
                       {device.name} · {device.os}
                     </p>
                     <p className="break-all font-mono text-xs text-muted-foreground">
-                      {device.deviceId}
+                      {relayId(device.deviceId)}
                     </p>
+                    {device.unattended ? (
+                      <ConfirmAction
+                        trigger="Disable unattended access"
+                        title="Disable unattended access?"
+                        description="Stop sharing all screens with this controller. Pairing will remain saved."
+                        confirm="Disable access"
+                        subject={device.name}
+                        onConfirm={() =>
+                          void host.run(() =>
+                            disableUnattended(device.deviceId),
+                          )
+                        }
+                      />
+                    ) : (
+                      <ConfirmAction
+                        trigger="Enable unattended access"
+                        title="Allow unattended access?"
+                        description="This controller can view and control all current screens, sync the clipboard and transfer files whenever Relay runs. You can revoke access here."
+                        confirm="Allow access"
+                        subject={device.name}
+                        disabled={!host.data.active}
+                        onConfirm={() =>
+                          void host.run(() => enableUnattended(device.deviceId))
+                        }
+                      />
+                    )}
                     <ConfirmAction
                       trigger="Revoke"
                       title="Revoke this controller?"

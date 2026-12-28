@@ -317,6 +317,27 @@ struct Context {
     sender: Sender<Routing>,
     shared: Arc<Shared>,
 }
+
+// Keep the Windows cursor anchored while routing. Suppressing a low-level mouse
+// message alone does not provide an unbounded relative pointer at a screen edge.
+fn warp_destination(
+    mode: CaptureMode,
+    event: crate::CaptureEvent,
+    before: bool,
+    after: bool,
+    anchor: Point,
+    position: Point,
+) -> Option<Point> {
+    if mode != CaptureMode::RouteAndSuppress {
+        return None;
+    }
+    match event {
+        crate::CaptureEvent::Move(_) if !before && after => Some(anchor),
+        crate::CaptureEvent::Relative { .. } if before && after => Some(anchor),
+        crate::CaptureEvent::Relative { .. } if before && !after => Some(position),
+        _ => None,
+    }
+}
 thread_local! { static CONTEXT: RefCell<Option<Context>> = const { RefCell::new(None) }; }
 
 fn publish(ctx: &mut Context, mut routing: Routing) -> bool {
@@ -418,11 +439,15 @@ fn process(event: crate::CaptureEvent) -> bool {
             {
                 ctx.anchor = p;
             }
-            if remote_before
-                && !remote_after
-                && matches!(event, crate::CaptureEvent::Relative { .. })
-            {
-                ctx.pending_warp = Some(ctx.router.position());
+            if let Some(point) = warp_destination(
+                ctx.mode,
+                event,
+                remote_before,
+                remote_after,
+                ctx.anchor,
+                ctx.router.position(),
+            ) {
+                ctx.pending_warp = Some(point);
                 warp = true;
                 if unsafe { PostThreadMessageW(GetCurrentThreadId(), WARP_MESSAGE, 0, 0) } == 0 {
                     ctx.shared.end(5);
@@ -830,6 +855,7 @@ impl NativeCapture {
                     self.delivered = Some(t.clone())
                 }
                 crate::RouteAction::ReleaseAll(_) => self.delivered = None,
+                crate::RouteAction::CycleScreen { .. } => {}
                 crate::RouteAction::Emergency => {}
             }
         }
@@ -913,5 +939,66 @@ impl Drop for NativeCapture {
         if self.worker.is_some() {
             let _ = self.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pointer_warps_only_while_suppressing_remote_motion() {
+        let anchor = Point { x: 10, y: 20 };
+        let position = Point { x: -40, y: 20 };
+        let move_event = crate::CaptureEvent::Move(position);
+        let relative = crate::CaptureEvent::Relative { dx: -4, dy: 2 };
+        assert_eq!(
+            warp_destination(CaptureMode::Observe, relative, true, true, anchor, position),
+            None
+        );
+        assert_eq!(
+            warp_destination(
+                CaptureMode::RouteAndSuppress,
+                move_event,
+                false,
+                true,
+                anchor,
+                position
+            ),
+            Some(anchor)
+        );
+        assert_eq!(
+            warp_destination(
+                CaptureMode::RouteAndSuppress,
+                relative,
+                true,
+                true,
+                anchor,
+                position
+            ),
+            Some(anchor)
+        );
+        assert_eq!(
+            warp_destination(
+                CaptureMode::RouteAndSuppress,
+                relative,
+                true,
+                false,
+                anchor,
+                position
+            ),
+            Some(position)
+        );
+        assert_eq!(
+            warp_destination(
+                CaptureMode::RouteAndSuppress,
+                move_event,
+                false,
+                false,
+                anchor,
+                position
+            ),
+            None
+        );
     }
 }

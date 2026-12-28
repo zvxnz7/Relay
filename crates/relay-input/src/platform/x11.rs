@@ -614,6 +614,7 @@ impl X11Capture {
                                 self.delivered = Some(t.clone())
                             }
                             crate::RouteAction::ReleaseAll(_) => self.delivered = None,
+                            crate::RouteAction::CycleScreen { .. } => {}
                             crate::RouteAction::Emergency => {}
                         }
                     }

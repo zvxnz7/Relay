@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { LocaleProvider } from "@/components/locale-provider";
 import { Toaster } from "@/components/ui/sonner";
+import { ScreenSwitchNotifications } from "@/components/screen-switch-notifications";
 import { AppShell } from "@/components/layout/app-shell";
 import { OverviewPage } from "@/pages/overview";
 import { NotFoundPage } from "@/pages/not-found";
@@ -68,6 +69,7 @@ export default function App() {
           </Routes>
         </HashRouter>
         <Toaster position="bottom-right" />
+        <ScreenSwitchNotifications />
       </ThemeProvider>
     </LocaleProvider>
   );

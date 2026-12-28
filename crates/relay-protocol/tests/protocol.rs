@@ -56,6 +56,13 @@ fn all_messages() -> Vec<Message> {
             peer: peer_info("def456"),
             hostname: "host".to_owned(),
         },
+        Message::DesktopCatalogRequest,
+        Message::DesktopCatalog {
+            screens: vec![relay_protocol::message::DesktopScreen {
+                label: "Display 1".into(),
+                port: 51821,
+            }],
+        },
         Message::Goodbye {
             reason: "shutdown".to_owned(),
         },

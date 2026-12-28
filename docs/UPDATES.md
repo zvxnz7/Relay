@@ -20,8 +20,9 @@ headless agent.
    Keep the private key and password secret and back them up securely. Never
    commit them. Losing the key prevents existing installations from accepting
    new updates signed with another key.
-3. Set the GitHub Actions repository variable `RELAY_UPDATE_PUBLIC_KEY` to
-   the complete public key printed by the CLI. Set the Actions secret
+3. Set `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` to the complete
+   contents of the generated `.pub` file. The public key can be committed.
+   Set the GitHub Actions secret
    `TAURI_SIGNING_PRIVATE_KEY` to the private key file contents and, if used,
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password.
 4. Ensure the project version in `package.json`, `Cargo.toml` and
@@ -29,20 +30,27 @@ headless agent.
    The workflow is manually dispatched. Choose **Prepare signed desktop
    release** and enter that existing tag.
 5. Review the Windows NSIS and Linux AppImage assets, signatures and
-   `latest.json` in the draft. Publish the release when ready. The first
+   `latest.json` in the draft. Review the media source attachments and the
+   [third-party media checklist](THIRD_PARTY_MEDIA.md) before publishing.
+   Publish the release when ready. The first
    installation must be performed once on each machine. Later versions can
    be downloaded and installed from Settings.
 
-The workflow builds only when manually requested. This repository does not
-include a production signing key, a configured remote or a published release.
-No release or installer has been produced by the development workflow.
+The workflow builds only when manually requested. Keep the private signing
+key out of the repository.
+
+The workflow reads the public key from `tauri.conf.json` and uses it for both
+the app and the bundler. A GitHub repository variable is unnecessary.
 
 For a locally built release, set `RELAY_UPDATE_REPOSITORY` to `owner/repo`
-and `RELAY_UPDATE_PUBLIC_KEY` to the public key before building. The key is
-embedded in the application. The matching private key is supplied only to
-the bundler through Tauri's signing environment variables. Enable signed
-artifacts with `--config src-tauri/tauri.updater.conf.json` when building
-an authorized release.
+and `RELAY_UPDATE_PUBLIC_KEY` to the complete `.pub` file contents. Run
+`node scripts/prepare-updater.mjs` before building. The script validates the
+public key and writes `target/relay-updater.generated.conf.json`, which Tauri
+uses to sign updater artifacts. Supply the matching private key through
+`TAURI_SIGNING_PRIVATE_KEY` and the password through
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if needed. Build with
+`--config target/relay-updater.generated.conf.json`. Keep the private key out
+of Git and generated configuration files.
 
 ## If the workflow is missing
 

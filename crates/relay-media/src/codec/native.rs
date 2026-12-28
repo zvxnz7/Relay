@@ -251,8 +251,9 @@ impl NativeEncoder {
                 EncoderKind::MediaFoundation,
                 EncoderKind::Qsv,
                 EncoderKind::X264,
+                EncoderKind::OpenH264,
             ],
-            EncoderChoice::Auto => vec![EncoderKind::X264],
+            EncoderChoice::Auto => vec![EncoderKind::X264, EncoderKind::OpenH264],
         };
         let mut errors = Vec::new();
         for kind in candidates {
@@ -276,7 +277,7 @@ impl NativeEncoder {
         let name = CString::new(kind.name()).expect("static encoder name");
         let codec = unsafe { av::avcodec_find_encoder_by_name(name.as_ptr()) };
         let context = Context::new(codec)?;
-        let format = if kind == EncoderKind::X264 {
+        let format = if matches!(kind, EncoderKind::X264 | EncoderKind::OpenH264) {
             av::AVPixelFormat::AV_PIX_FMT_YUV420P
         } else {
             av::AVPixelFormat::AV_PIX_FMT_NV12
@@ -317,6 +318,7 @@ impl NativeEncoder {
                 ("forced-idr", "1"),
                 ("x264-params", "repeat-headers=1:annexb=1"),
             ],
+            EncoderKind::OpenH264 => &[("profile", "578"), ("rc_mode", "bitrate")],
             EncoderKind::Amf => &[
                 ("usage", "ultralowlatency"),
                 ("quality", "speed"),

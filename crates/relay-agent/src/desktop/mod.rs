@@ -3,6 +3,7 @@ mod adaptive;
 mod audio;
 mod audio_codec;
 mod bandwidth;
+pub mod catalog;
 pub use audio::inputs as audio_inputs;
 pub use audio::outputs as audio_outputs;
 pub use audio::{Options as AudioOptions, Quality as AudioQuality};
@@ -813,11 +814,28 @@ async fn run_once(
         display: display.id.0.clone(),
         decode_codecs,
     };
+    // The operating-system clipboard is shared by all screens. Only one
+    // connection may synchronize it at a time, including during a screen switch.
+    let mut _clipboard_lease = None;
     let (peer, peer_gamepad) = if host {
         // The controller chooses the version. Legacy controllers already send
         // their version-8 offer before waiting for a response.
         let (peer, gamepad) = receive_offer(&mut channels.control.1).await?;
         validate_peer_offer(&peer, host)?;
+        if req.clipboard && peer.clipboard {
+            static CLIPBOARD: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+                std::sync::OnceLock::new();
+            let semaphore = CLIPBOARD
+                .get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(1)))
+                .clone();
+            _clipboard_lease =
+                tokio::time::timeout(std::time::Duration::from_secs(2), semaphore.acquire_owned())
+                    .await
+                    .ok()
+                    .and_then(|lease| lease.ok());
+            hello.clipboard = _clipboard_lease.is_some();
+            hello.clipboard_files = hello.clipboard && req.files && req.clipboard_files;
+        }
         hello.version = peer.version;
         preflight_gamepad(hello.version, req.gamepad, gamepad, || {
             Ok(relay_input::GamepadOutput::check_available()?)
@@ -838,7 +856,7 @@ async fn run_once(
     };
     let gamepad = hello.version == GAMEPAD_PROTOCOL_VERSION && req.gamepad && peer_gamepad;
     let control = req.control && peer.control;
-    let clip = req.clipboard && peer.clipboard;
+    let clip = hello.clipboard && peer.clipboard;
     let exchange = req.files && peer.files;
     let clipboard_files = clip && exchange && req.clipboard_files && peer.clipboard_files;
     let audio = req.audio && peer.audio;

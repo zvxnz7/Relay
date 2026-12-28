@@ -4,6 +4,7 @@ use relay_agent::desktop::{BandwidthBudget, Desktop, Flow, Request, Status, libr
 use relay_files::libraries::{Library, LibraryStore};
 use relay_identity::{DataRole, default_data_dir};
 use relay_input::SwitchShortcut;
+use relay_protocol::message::DesktopScreen;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,6 +20,8 @@ pub struct Session(Mutex<Pool>);
 struct Pool {
     desktops: BTreeMap<String, Desktop>,
     host_bindings: BTreeMap<String, HostBinding>,
+    view_ports: BTreeMap<String, u16>,
+    quick_views: BTreeMap<String, QuickView>,
     gamepad_sessions: BTreeSet<String>,
     downloads: BTreeSet<PathBuf>,
     flow: Option<Flow>,
@@ -26,17 +29,172 @@ struct Pool {
     bandwidth: BandwidthBudget,
 }
 
+struct QuickView {
+    peer: String,
+    address: String,
+    screens: Vec<DesktopScreen>,
+    port: u16,
+}
+
 #[derive(Clone, Copy)]
 struct HostBinding {
     port: u16,
-    clipboard: bool,
     audio: bool,
     microphone: bool,
 }
 
 impl Session {
+    pub(crate) fn mark_quick_view(
+        &self,
+        display: &str,
+        peer: String,
+        address: String,
+        screens: Vec<DesktopScreen>,
+        port: u16,
+    ) -> Result<()> {
+        let mut pool = self.0.lock().map_err(error)?;
+        if let Some(flow) = &pool.flow {
+            flow.set_screen_switching(display, screens.len() > 1)
+                .map_err(error)?;
+        }
+        pool.quick_views.insert(
+            format!("view:{display}"),
+            QuickView {
+                peer,
+                address,
+                screens,
+                port,
+            },
+        );
+        Ok(())
+    }
+
+    /// Resolve a native shortcut against the current authenticated screen list.
+    pub(crate) fn take_screen_switch(&self) -> Result<Option<(String, String, u16, String)>> {
+        let pool = self.0.lock().map_err(error)?;
+        let Some(flow) = &pool.flow else {
+            return Ok(None);
+        };
+        let Some((display, forward)) = flow.take_screen_request().map_err(error)? else {
+            return Ok(None);
+        };
+        let id = format!("view:{display}");
+        let Some(view) = pool.quick_views.get(&id) else {
+            return Ok(None);
+        };
+        let Some(index) = view
+            .screens
+            .iter()
+            .position(|screen| screen.port == view.port)
+        else {
+            return Ok(None);
+        };
+        let count = view.screens.len();
+        if count < 2 {
+            return Ok(None);
+        }
+        let next = if forward {
+            (index + 1) % count
+        } else {
+            (index + count - 1) % count
+        };
+        Ok(Some((
+            view.peer.clone(),
+            view.address.clone(),
+            view.screens[next].port,
+            id,
+        )))
+    }
+
     pub(crate) fn start_request(&self, request: Request) -> Result<()> {
         self.0.lock().map_err(error)?.start(request)
+    }
+
+    /// Start a locally approved set of host screens, stopping only newly started
+    /// sessions if any synchronous preflight fails.
+    pub(crate) fn start_host_screens(&self, requests: &[Request]) -> Result<Vec<String>> {
+        let mut pool = self.0.lock().map_err(error)?;
+        let mut started: Vec<String> = Vec::new();
+        for request in requests {
+            if !request.host {
+                return Err(error("Expected a host screen"));
+            }
+            if let Err(failure) = pool.start(request.clone()) {
+                for id in &started {
+                    pool.stop(Some(id))?;
+                }
+                return Err(failure);
+            }
+            started.push(format!("host:{}", request.display));
+        }
+        Ok(started)
+    }
+
+    pub(crate) fn stop_ids(&self, ids: &[String]) -> Result<()> {
+        let mut pool = self.0.lock().map_err(error)?;
+        for id in ids {
+            pool.stop(Some(id))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn free_display(&self) -> Result<String> {
+        let mut pool = self.0.lock().map_err(error)?;
+        let sessions = pool.list()?;
+        let mut displays = relay_media::enumerate_displays().map_err(error)?;
+        displays.sort_by_key(|d| {
+            (
+                d.bounds.x != 0 || d.bounds.y != 0,
+                d.bounds.x,
+                d.bounds.y,
+                d.id.0.clone(),
+            )
+        });
+        displays
+            .into_iter()
+            .find(|display| {
+                let key = relay_media::display_persistence_key(display).ok();
+                !sessions.iter().any(|s| {
+                    running(&s.status)
+                        && display_conflicts(&s.status, &display.id.0, key.as_deref())
+                })
+            })
+            .map(|d| d.id.0)
+            .ok_or_else(|| error("All local displays are already assigned"))
+    }
+
+    pub(crate) fn view_target(&self, id: &str, peer: &str) -> Result<(String, String)> {
+        let mut pool = self.0.lock().map_err(error)?;
+        let session = pool
+            .list()?
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| error("The selected session has ended"))?;
+        if session.status.host || session.status.peer != peer || !running(&session.status) {
+            return Err(error(
+                "The selected session no longer belongs to this computer",
+            ));
+        }
+        let key = session
+            .status
+            .display_key
+            .ok_or_else(|| error("This display cannot be saved"))?;
+        Ok((session.status.display_id, key))
+    }
+
+    pub(crate) fn stop_view(&self, id: &str, peer: &str) -> Result<()> {
+        self.view_target(id, peer)?;
+        self.0.lock().map_err(error)?.stop(Some(id))
+    }
+
+    pub(crate) fn view_running(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(error)?
+            .list()?
+            .iter()
+            .any(|s| s.id == id && running(&s.status)))
     }
 
     pub(crate) fn stop_host_if_present(&self, peer: &str, saved_display: &str) -> Result<()> {
@@ -192,6 +350,8 @@ pub struct SessionInfo {
     id: String,
     #[serde(rename = "listenPort")]
     listen_port: Option<u16>,
+    #[serde(rename = "remotePort")]
+    remote_port: Option<u16>,
     #[serde(flatten)]
     status: Status,
 }
@@ -226,12 +386,8 @@ impl Pool {
                     "Choose a different listen port for each shared display",
                 ));
             }
-            if (binding.clipboard && request.clipboard)
-                || ((binding.audio || binding.microphone) && (request.audio || request.microphone))
-            {
-                return Err(error(
-                    "Clipboard and audio can each be enabled on one shared display",
-                ));
+            if (binding.audio || binding.microphone) && (request.audio || request.microphone) {
+                return Err(error("Audio can be enabled on one shared display"));
             }
         }
         Ok(())
@@ -248,6 +404,7 @@ impl Pool {
                 result.push(SessionInfo {
                     id: id.clone(),
                     listen_port: self.host_bindings.get(id).map(|binding| binding.port),
+                    remote_port: self.view_ports.get(id).copied(),
                     status,
                 });
             }
@@ -255,6 +412,13 @@ impl Pool {
         for id in idle {
             self.desktops.remove(&id);
             self.host_bindings.remove(&id);
+            self.view_ports.remove(&id);
+            if self.quick_views.remove(&id).is_some()
+                && let Some(display) = id.strip_prefix("view:")
+                && let Some(flow) = &self.flow
+            {
+                flow.set_screen_switching(display, false).map_err(error)?;
+            }
         }
         if !result
             .iter()
@@ -309,9 +473,9 @@ impl Pool {
         let mut desktop = Desktop::for_role(role).map_err(error)?;
         desktop.set_bandwidth_budget(self.bandwidth.clone());
         let gamepad = request.gamepad;
+        let remote_port = request.address.port();
         let binding = request.host.then_some(HostBinding {
             port: request.address.port(),
-            clipboard: request.clipboard,
             audio: request.audio,
             microphone: request.microphone,
         });
@@ -332,6 +496,8 @@ impl Pool {
         }
         if let Some(binding) = binding {
             self.host_bindings.insert(id.clone(), binding);
+        } else {
+            self.view_ports.insert(id.clone(), remote_port);
         }
         self.gamepad_sessions
             .retain(|id| active.iter().any(|session| &session.id == id));
@@ -647,7 +813,6 @@ mod tests {
             "host:left".into(),
             HostBinding {
                 port: 51821,
-                clipboard: true,
                 audio: false,
                 microphone: false,
             },
@@ -655,6 +820,7 @@ mod tests {
         let existing = SessionInfo {
             id: "host:left".into(),
             listen_port: Some(51821),
+            remote_port: None,
             status: Status {
                 host: true,
                 peer: "controller".into(),
@@ -688,7 +854,7 @@ mod tests {
         assert!(pool.validate_host_shares(&[&existing], &request).is_err());
         request.peer = "controller".into();
         request.clipboard = true;
-        assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+        assert!(pool.validate_host_shares(&[&existing], &request).is_ok());
     }
 
     #[test]
@@ -783,11 +949,13 @@ mod tests {
         let existing = SessionInfo {
             id: "host:left".into(),
             listen_port: Some(51821),
+            remote_port: None,
             status: Status::default(),
         };
         let other = SessionInfo {
             id: "host:right".into(),
             listen_port: Some(51822),
+            remote_port: None,
             status: Status::default(),
         };
         assert!(pool.validate_gamepad(&[&existing], true).is_err());

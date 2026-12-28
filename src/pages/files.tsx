@@ -26,6 +26,7 @@ import { useNativeFileDrop } from "@/hooks/use-native-file-drop";
 import { FileDropConfirmation } from "@/components/file-drop-confirmation";
 import { fileDropCopy } from "@/lib/file-drop-copy";
 import { errorMessage } from "@/lib/tauri";
+import { relayId } from "@/lib/device-id";
 
 interface Library {
   id: string;
@@ -212,7 +213,7 @@ export function FilesPage() {
                 >
                   {controllers.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.peer}
+                      {relayId(s.peer)}
                     </option>
                   ))}
                 </select>

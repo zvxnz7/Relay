@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Relay",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "identifier": "com.relay.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "node scripts/prepare-media.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -28,19 +28,20 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["relay-runtime/*"],
     "category": "Productivity",
     "shortDescription": "Premium local-first control and management for your personal computers",
     "longDescription": "Relay connects paired personal computers for remote desktops, file exchange and system management over encrypted local connections.",
     "linux": {
-      "deb": {
-        "depends": ["ffmpeg", "libc6 (>= 2.39)"]
-      }
+      "deb": { "depends": ["libc6 (>= 2.39)"] }
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller" }
     },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
     ]
   },

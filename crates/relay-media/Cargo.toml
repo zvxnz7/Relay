@@ -1,6 +1,6 @@
 [package]
 name = "relay-media"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.89"
 description = "Transport-independent native desktop capture and H.264 media engine for Relay"
@@ -11,6 +11,7 @@ thiserror = "2"
 bytes = "1"
 clap = { version = "4.5", features = ["derive"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tracing = { workspace = true }
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "swscale"], optional = true }
 
 [features]

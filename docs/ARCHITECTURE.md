@@ -61,6 +61,10 @@ stream's target. These targets do not guarantee a precise network rate.
 
 The controller opens a borderless native renderer on each assigned physical
 display. One Windows input hook routes events by physical pointer position.
+Quick connections query the host's authenticated screen catalog and assign a
+free local display. The Windows input hook anchors the physical pointer while
+forwarding relative movement. Ctrl+Alt+Page Up and Page Down select another
+shared screen on the same local display.
 Changing assignments releases held input before rebuilding the hook. The
 emergency chord is Ctrl+Alt+Shift+F12. Configurable switching chords are
 registered on Windows and apply to the assigned monitors.

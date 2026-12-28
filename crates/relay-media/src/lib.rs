@@ -23,7 +23,7 @@ pub use capture::{GpuCaptureSession, GpuFrame};
 pub use codec::{
     AdvancedEncoder, CodecConfig, DecodedFrame, Decoder, DecoderBackend, EncodedFrame, Encoder,
     EncoderChoice, EncoderConfig, EncoderInfo, EncoderKind, EncoderStats, VideoCodec,
-    decoder_codecs, list_encoders, probe_encoder,
+    configure_bundled_ffmpeg, decoder_codecs, list_encoders, probe_encoder,
 };
 #[cfg(all(feature = "native-ffmpeg", windows))]
 pub use codec::{D3d11Frame, NativeGpuEncoder};

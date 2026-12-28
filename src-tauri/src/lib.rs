@@ -6,7 +6,6 @@ mod commands;
 mod error;
 
 pub use error::{AppError, Result};
-#[cfg(target_os = "linux")]
 use tauri::Manager;
 
 /// Builds and runs the Relay desktop application.
@@ -44,6 +43,36 @@ pub fn run() {
         .manage(commands::connections::Connections::new())
         .manage(relay_agent::monitoring::Monitor::default())
         .setup(|app| {
+            let executable = if cfg!(windows) {
+                "ffmpeg.exe"
+            } else {
+                "ffmpeg"
+            };
+            let bundled = app.path().resolve(
+                format!("relay-runtime/{executable}"),
+                tauri::path::BaseDirectory::Resource,
+            )?;
+            #[cfg(debug_assertions)]
+            let bundled = if bundled.is_file() {
+                bundled
+            } else {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("relay-runtime")
+                    .join(executable)
+            };
+            if bundled.is_file() {
+                relay_media::configure_bundled_ffmpeg(bundled)?;
+            } else if cfg!(debug_assertions) {
+                tracing::warn!(
+                    "Bundled FFmpeg is unavailable. Run node scripts/prepare-media.mjs."
+                );
+            } else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "The bundled FFmpeg runtime is missing. Reinstall Relay.",
+                )
+                .into());
+            }
             #[cfg(target_os = "linux")]
             {
                 let handle = app.handle().clone();
@@ -103,6 +132,8 @@ pub fn run() {
             commands::devices::host_stop,
             commands::devices::host_pair_respond,
             commands::devices::host_revoke,
+            commands::devices::unattended_enable,
+            commands::devices::unattended_disable,
             commands::background::background_get,
             commands::background::background_set,
             commands::updates::updates_get,
@@ -112,6 +143,8 @@ pub fn run() {
             commands::connections::connections_list,
             commands::connections::connection_reconnect,
             commands::connections::connection_forget,
+            commands::connections::connection_screens,
+            commands::connections::connection_quick_connect,
         ]);
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());

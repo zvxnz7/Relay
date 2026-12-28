@@ -17,9 +17,10 @@ pairing again. Never approve a code that does not match.
 
 ## Desktop connects without video
 
-Start sharing on the host before connecting the viewer. Check that the selected
-desktop port is reachable and FFmpeg is on the application's PATH or set
-`RELAY_FFMPEG` to its absolute executable path before launching Relay.
+Enable unattended access on the host or start sharing in Remote Desktop.
+Check that the selected desktop UDP port is reachable. Desktop installers
+include FFmpeg. For development, run `node scripts/prepare-media.mjs` from
+the repository root. `RELAY_FFMPEG` can override the runtime for diagnostics.
 Check the host's capture permissions and the session error shown in Relay.
 On Linux, use an authorized X11 session or the headless display. See
 [platform support](PLATFORMS.md) for Wayland and controller limitations.

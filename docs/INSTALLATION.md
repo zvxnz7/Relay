@@ -11,7 +11,13 @@ Build the Windows NSIS package with `npm run tauri build -- --bundles nsis`.
 On Ubuntu, build the desktop Debian package with
 `npm run tauri build -- --bundles deb`. The current Ubuntu package targets
 24.04 amd64. See [PLATFORMS.md](PLATFORMS.md) for runtime requirements.
-Windows installers are unsigned and FFmpeg must be available separately.
+Desktop installers include FFmpeg. The Windows installer includes the offline
+WebView2 installer for machines that lack that runtime. Update signatures and
+Windows code signing are separate.
+
+Development builds can prepare the same media runtime with
+`node scripts/prepare-media.mjs`. Desktop builds prepare it automatically.
+See [third-party media](THIRD_PARTY_MEDIA.md) for source and license information.
 
 In **Settings**, enable **Launch at login** for the current desktop user.
 Enable **Keep running in the tray** to hide the window when it is closed.
@@ -90,8 +96,8 @@ cargo build --locked --release -p relay-agent --features desktop
 ```
 
 The agent-only installer requires administrator approval and installs into
-Program Files. It does not register or start a service. FFmpeg remains a
-separate runtime dependency for desktop sharing.
+Program Files. It does not register or start a service. The standalone agent
+package still requires an accessible FFmpeg executable for desktop sharing.
 
 Audio encoding uses bundled libopus, which requires CMake and a C compiler
 when building. Linux audio capture and playback require a PulseAudio-compatible

@@ -1,14 +1,27 @@
 # Relay development preview
 
-This describes the current 0.1.0 development source. It is not a published or
+This describes the current 0.1.2 development source. It is not a published or
 signed release announcement. See the [user guide](USER_GUIDE.md) for setup.
 
 ## What's new
+
+- Connect to an explicitly authorized host from **Devices** in one click.
+  Choose a shared screen or cycle screens with Ctrl+Alt+Page Up/Down on
+  Windows. Relay IDs are now displayed as 12 hexadecimal characters.
+- Desktop installers include FFmpeg. Windows packages also include the
+  offline WebView2 installer. Hardware encoding is preferred when available,
+  with OpenH264 as the bundled software fallback.
+- Improved Windows pointer routing by anchoring the local cursor while
+  forwarding relative motion. Physical multi-monitor validation remains pending.
+- Automatic video decoding falls back to software after a hardware failure.
+  Linux systems without an accessible GPU use software decoding immediately.
 
 - Pair computers using a private, single-use invitation or compare a code on
   both endpoints. Save a connection and explicitly remember host access to
   reconnect without repeating approval on both computers. Either side can
   end a session, and the host can revoke a paired controller.
+- Pair by a persistent host device ID using discovery or a reachable address.
+  Device pairing and remembered access remain saved until revoked.
 - Assign remote desktops to local monitors on Windows. The emergency chord
   Ctrl+Alt+Shift+F12 releases local input. Linux viewers remain view-only.
   Linux hosts can share X11 or start a private, monitorless Xvfb desktop.

@@ -221,3 +221,13 @@ in explicitly authorized desktop sessions.
   checks. See docs/milestones/016-dependency-review.md.
 - [ ] Complete native mobile builds, signed release setup, installation and
       physical cross-platform validation. Standalone installers remain deferred.
+
+## One-click desktop follow-up
+
+- [done] Add short lookup IDs, a persistent host-local unattended grant,
+  authenticated screen discovery, and screen selection.
+- [done] Bundle the desktop media runtime and the Windows offline WebView2
+  installer. Prepare signed draft release assets and pinned media sources.
+- [done] Repair Windows pointer anchoring and add native screen cycling.
+- [ ] Validate physical keyboard, mouse, screen switching and capture between
+      two computers. Validate signed release installation and updater on both OSes.

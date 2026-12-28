@@ -23,6 +23,8 @@ import { KeyboardOptions } from "@/components/keyboard-options";
 import type { KeyboardMapping } from "@/lib/keyboard";
 import type { VideoProfile } from "@/lib/video";
 import { useLocale } from "@/hooks/use-locale";
+import { ScreenSwitcher } from "@/components/screen-switcher";
+import { relayId } from "@/lib/device-id";
 
 /** Desktop streaming uses the UDP port immediately after the pairing port. */
 function desktopAddress(endpoint: string): string {
@@ -514,6 +516,7 @@ export function RemoteDesktopPage() {
   const { t } = useLocale();
   const [params] = useSearchParams();
   const { session, sessions, selectSession, error, run, busy } = useSession();
+  const devices = useDevices();
   return (
     <div>
       <PageHeader
@@ -535,7 +538,24 @@ export function RemoteDesktopPage() {
               <CardDescription>{s.detail}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
-              <p className="break-all font-mono text-xs">{s.peer}</p>
+              {!s.host &&
+                s.remotePort &&
+                devices.status === "ready" &&
+                (() => {
+                  const device = devices.data.find(
+                    (d) => d.deviceId === s.peer && !d.internet,
+                  );
+                  return device?.endpoint ? (
+                    <ScreenSwitcher
+                      key={`${s.id}:${s.remotePort}`}
+                      peer={s.peer}
+                      address={device.endpoint}
+                      sessionId={s.id}
+                      port={s.remotePort}
+                    />
+                  ) : null;
+                })()}
+              <p className="font-mono text-xs">{relayId(s.peer)}</p>
               {s.internetTicket && (
                 <label className="block space-y-1">
                   <span>{t("Connection ticket · select to copy")}</span>

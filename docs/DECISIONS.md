@@ -660,3 +660,44 @@ before starting the background maintenance loop.
 **Rationale** - Runtime display IDs can be reused after a layout change.
 Stopping by an obsolete ID could revoke a different grant. Delayed startup
 restoration could also re-arm a listener after the user stopped it.
+
+## D052 - Remember explicitly approved screen access
+
+**Status** - Accepted (2026-12-28)
+
+**Decision** - Use a short fingerprint prefix for discovery and display. Keep
+the full certificate pin for authentication. Let a host explicitly grant a
+paired controller access to its current screens and expose the saved screen
+catalog through the authenticated agent connection. A Windows controller can
+cycle the catalog with a native shortcut.
+
+**Rationale** - A local grant makes repeat connections convenient while keeping
+the host in control. A short ID can collide and cannot locate a device across
+the internet, so ambiguous matches require an address or full fingerprint.
+
+## D053 - Bundle the desktop media runtime
+
+**Status** - Accepted (2026-12-28)
+
+**Decision** - Prepare a checksum-pinned FFmpeg build for Windows and Linux
+x64 during desktop packaging. Include its license notices and source revision
+information. Prefer a probed hardware encoder and fall back to OpenH264.
+Embed the WebView2 offline installer in Windows packages.
+
+**Rationale** - Desktop users should receive the media runtime with Relay.
+Release maintainers must review the source and notice requirements of all
+linked FFmpeg dependencies before publishing.
+
+## D054 - Recover from unavailable video hardware
+
+**Status** - Accepted (2026-12-28)
+
+**Decision** - On Linux, use VA-API automatically only when the render node is
+accessible. Otherwise use software decoding. When an automatically selected
+hardware decoder fails, restart in software and replay the bounded current GOP.
+Suppress frames already presented during the replay.
+
+**Rationale** - A bundled FFmpeg build can encounter missing driver libraries
+even when its generic hardware detection succeeds. A software fallback keeps
+headless and unsupported devices usable while retaining hardware acceleration
+on supported systems. If the bounded history has overflowed, report the error.

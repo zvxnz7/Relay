@@ -552,6 +552,25 @@ async fn trusted_session(
                         break;
                     }
                 }
+                Ok(Message::DesktopCatalogRequest) => {
+                    if application_started || context.restricted_service {
+                        session.close("desktop catalog unavailable");
+                        break;
+                    }
+                    #[cfg(feature = "desktop")]
+                    let response = match desktop::catalog::available(&context.data_dir, &controller.device_id) {
+                        Ok(screens) => Message::DesktopCatalog { screens },
+                        Err(error) => {
+                            tracing::warn!(%error, "could not read desktop catalog");
+                            Message::Error { code: "desktop_catalog_unavailable".into(), message: "Shared screens are unavailable on the host".into() }
+                        }
+                    };
+                    #[cfg(not(feature = "desktop"))]
+                    let response = Message::Error { code: "desktop_catalog_unavailable".into(), message: "This agent does not support desktop sharing".into() };
+                    let _ = session.send(&response).await;
+                    let _ = tokio::time::timeout(Duration::from_secs(5), session.connection().closed()).await;
+                    break;
+                }
                 Ok(Message::ManagementRequest { request }) => {
                     if application_started {
                         session.close("management requires a new connection");

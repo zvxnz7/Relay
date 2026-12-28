@@ -146,8 +146,20 @@ fn finish_encoder(encoder: &mut Encoder) -> Vec<EncodedFrame> {
 #[test]
 #[ignore = "requires FFmpeg with libx264"]
 fn software_roundtrip_and_reconfiguration() {
+    software_roundtrip(EncoderKind::X264);
+}
+
+#[test]
+#[ignore = "requires FFmpeg with libopenh264"]
+fn openh264_roundtrip_and_reconfiguration() {
+    software_roundtrip(EncoderKind::OpenH264);
+}
+
+fn software_roundtrip(kind: EncoderKind) {
     let size = Size::new(128, 96).unwrap();
-    let mut encoder = Encoder::new(config(size)).unwrap();
+    let mut initial = config(size);
+    initial.choice = EncoderChoice::Explicit(kind);
+    let mut encoder = Encoder::new(initial).unwrap();
     let mut packets = Vec::new();
     for sequence in 0..6 {
         encoder.submit(frame(size, sequence)).unwrap();
@@ -222,10 +234,14 @@ fn software_roundtrip_and_reconfiguration() {
     assert!(forced[0].keyframe);
     encoder.set_bitrate(800_000).unwrap();
     let larger = Size::new(160, 120).unwrap();
-    encoder.reconfigure(config(larger)).unwrap();
+    let mut changed_config = config(larger);
+    changed_config.choice = EncoderChoice::Explicit(kind);
+    encoder.reconfigure(changed_config).unwrap();
     encoder.submit(frame(larger, 7)).unwrap();
     let changed = finish_encoder(&mut encoder);
     assert_eq!(changed[0].config.as_ref().unwrap().size, larger);
+    // Finishing closes the decoder. Reset it before testing a new configuration.
+    decoder.reset(packets[0].config.clone().unwrap()).unwrap();
     decoder.submit(&changed[0]).unwrap();
     decoder.finish();
     let deadline = Instant::now() + Duration::from_secs(10);

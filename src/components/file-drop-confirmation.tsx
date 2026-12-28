@@ -13,6 +13,7 @@ import type { FileDestination } from "@/hooks/use-native-file-drop";
 import type { Session } from "@/hooks/use-session";
 import type { FileDropCopy } from "@/lib/file-drop-copy";
 import type { DeviceView } from "@/lib/tauri";
+import { relayId } from "@/lib/device-id";
 
 interface FileDropConfirmationProps {
   paths: readonly string[];
@@ -113,7 +114,7 @@ export function FileDropConfirmation({
                 {" · "}
                 {session.display || session.id}
                 {" · "}
-                {session.peer.slice(0, 12)}
+                {relayId(session.peer)}
                 {" · "}
                 {session.id}
               </option>
@@ -121,7 +122,7 @@ export function FileDropConfirmation({
           </select>
           {selected && (
             <p className="break-all font-mono text-xs text-muted-foreground">
-              {copy.identity}: {selected.peer}
+              {copy.identity}: {relayId(selected.peer)}
             </p>
           )}
           {target && !selected && (

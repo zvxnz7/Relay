@@ -10,7 +10,7 @@ use relay_agent::desktop::Request;
 use relay_identity::{DataRole, default_data_dir};
 use relay_pairing::TrustStore;
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::State;
 
 use super::session::Session;
 use crate::{AppError, Result};
@@ -27,6 +27,8 @@ fn error(message: impl ToString) -> AppError {
 struct Stored {
     version: u8,
     requests: Vec<Request>,
+    #[serde(default)]
+    quick_host_address: Option<String>,
 }
 
 impl Default for Stored {
@@ -34,6 +36,7 @@ impl Default for Stored {
         Self {
             version: 1,
             requests: Vec::new(),
+            quick_host_address: None,
         }
     }
 }
@@ -182,6 +185,9 @@ impl Connections {
         let mut current = self.stored.lock().map_err(error)?;
         let mut next = current.clone();
         edit(&mut next);
+        if !next.requests.iter().any(|r| r.host) {
+            next.quick_host_address = None;
+        }
         if next.requests.len() > MAX_CONNECTIONS || !next.requests.iter().all(valid) {
             return Err(error("Saved connections exceed the allowed limits"));
         }
@@ -205,6 +211,62 @@ impl Connections {
         let runtime_display = request.display.clone();
         request.display = persistence_key(&runtime_display)?;
         self.remember_resolved(request, Some(&runtime_display))
+    }
+
+    pub(crate) fn has_host(&self, peer: &str) -> Result<bool> {
+        Ok(self
+            .stored
+            .lock()
+            .map_err(error)?
+            .requests
+            .iter()
+            .any(|r| r.host && r.peer == peer))
+    }
+
+    pub(crate) fn has_any_host(&self) -> Result<bool> {
+        Ok(self
+            .stored
+            .lock()
+            .map_err(error)?
+            .requests
+            .iter()
+            .any(|r| r.host))
+    }
+
+    /// Persist the complete, locally approved screen set in one write.
+    pub(crate) fn remember_host_screens(
+        &self,
+        requests: Vec<Request>,
+        address: String,
+    ) -> Result<()> {
+        if self.has_any_host()?
+            || requests.is_empty()
+            || requests
+                .iter()
+                .any(|r| !r.host || !r.keep_available || !valid(r))
+        {
+            return Err(error(
+                "Revoke existing shared access before enabling unattended access",
+            ));
+        }
+        let mut saved = Vec::new();
+        for mut request in requests {
+            request.display = persistence_key(&request.display)?;
+            saved.push(request);
+        }
+        self.change(|stored| {
+            stored.requests.extend(saved);
+            stored.quick_host_address = Some(address);
+        })
+    }
+
+    fn quick_host_address(&self) -> Result<Option<String>> {
+        Ok(self
+            .stored
+            .lock()
+            .map_err(error)?
+            .quick_host_address
+            .clone())
     }
 
     fn remember_resolved(&self, request: Request, legacy_display: Option<&str>) -> Result<()> {
@@ -286,7 +348,7 @@ impl Connections {
         }
     }
 
-    fn request(&self, peer: &str, display: &str, host: bool) -> Result<Request> {
+    pub(crate) fn request(&self, peer: &str, display: &str, host: bool) -> Result<Request> {
         let request = self
             .stored
             .lock()
@@ -298,6 +360,142 @@ impl Connections {
             .ok_or_else(|| error("Saved connection no longer exists"))?;
         resolve_request(request)
     }
+}
+
+fn endpoint(value: &str) -> Result<std::net::SocketAddr> {
+    let address: std::net::SocketAddr = value.trim().parse().map_err(error)?;
+    if address.port() == 0 || address.ip().is_unspecified() {
+        return Err(error("Enter the host's reachable pairing address"));
+    }
+    Ok(address)
+}
+
+/// Discover only the screens this host has explicitly shared with this peer.
+#[tauri::command]
+pub async fn connection_screens(
+    peer: String,
+    address: String,
+) -> Result<Vec<relay_protocol::message::DesktopScreen>> {
+    let address = endpoint(&address)?;
+    let directory = default_data_dir(DataRole::Controller);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(12),
+        relay_agent::desktop::catalog::fetch(&directory, &peer, address),
+    )
+    .await
+    .map_err(error)?
+    .map_err(error)
+}
+
+/// Connect to a shared screen. A switch stops the old viewer before assigning
+/// the same physical display to the new authenticated session.
+#[tauri::command]
+pub async fn connection_quick_connect(
+    connections: State<'_, Connections>,
+    sessions: State<'_, Session>,
+    peer: String,
+    address: String,
+    port: Option<u16>,
+    replace: Option<String>,
+) -> Result<bool> {
+    quick_connect(
+        connections.inner(),
+        sessions.inner(),
+        peer,
+        address,
+        port,
+        replace,
+    )
+    .await
+}
+
+async fn quick_connect(
+    connections: &Connections,
+    sessions: &Session,
+    peer: String,
+    pairing_address: String,
+    port: Option<u16>,
+    replace: Option<String>,
+) -> Result<bool> {
+    let mut address = endpoint(&pairing_address)?;
+    let screens = tokio::time::timeout(
+        std::time::Duration::from_secs(12),
+        relay_agent::desktop::catalog::fetch(
+            &default_data_dir(DataRole::Controller),
+            &peer,
+            address,
+        ),
+    )
+    .await
+    .map_err(error)?
+    .map_err(error)?;
+    let screen = match port {
+        Some(port) => screens.iter().find(|screen| screen.port == port),
+        None => screens.first(),
+    }.ok_or_else(|| error("This host has not shared any matching screens. Enable unattended access on the host first."))?;
+    let screen_port = screen.port;
+    address.set_port(screen_port);
+    let (display, previous) = if let Some(id) = replace.as_deref() {
+        let (display, key) = sessions.view_target(id, &peer)?;
+        let previous = connections.request(&peer, &key, false)?;
+        sessions.stop_view(id, &peer)?;
+        let mut stopped = false;
+        for _ in 0..100 {
+            if !sessions.view_running(id)? {
+                stopped = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        if !stopped {
+            return Err(error("The previous viewer is still stopping. Try again."));
+        }
+        (display, Some(previous))
+    } else {
+        (sessions.free_display()?, None)
+    };
+    let control = relay_input::platform::capabilities()
+        .iter()
+        .any(|c| c.suppression);
+    let request = Request {
+        host: false,
+        keep_available: false,
+        address,
+        peer: peer.clone(),
+        display: display.clone(),
+        control,
+        gamepad: false,
+        clipboard: true,
+        files: true,
+        clipboard_files: false,
+        audio: false,
+        microphone: false,
+        audio_options: Default::default(),
+        video_profile: Default::default(),
+        keyboard_mapping: Default::default(),
+        internet: None,
+    };
+    if let Err(failure) = sessions.start_request(request.clone()) {
+        if let Some(previous) = previous
+            && let Err(restore) = sessions.start_request(previous)
+        {
+            return Err(error(format!(
+                "{failure}. Previous viewer could not be restored: {restore}"
+            )));
+        }
+        return Err(failure);
+    }
+    if let Err(failure) = connections.remember(request) {
+        sessions.stop_ids(&[format!("view:{display}")])?;
+        return Err(failure);
+    }
+    if let Err(failure) =
+        sessions.mark_quick_view(&display, peer, pairing_address, screens, screen_port)
+    {
+        sessions.stop_ids(&[format!("view:{display}")])?;
+        return Err(failure);
+    }
+    Ok(control)
 }
 
 #[tauri::command]
@@ -355,7 +553,7 @@ pub fn connections_list(connections: State<'_, Connections>) -> Result<Connectio
 }
 
 #[tauri::command]
-pub fn connection_reconnect(
+pub async fn connection_reconnect(
     connections: State<'_, Connections>,
     sessions: State<'_, Session>,
     devices: State<'_, super::devices::DevicesState>,
@@ -363,6 +561,7 @@ pub fn connection_reconnect(
     display: String,
 ) -> Result<()> {
     let mut request = connections.request(&peer, &display, false)?;
+    let mut pairing_address = None;
     if request.internet.is_none()
         && let Some(address) = devices.current_lan_address(&peer)
         && !address.ip().is_unspecified()
@@ -370,8 +569,40 @@ pub fn connection_reconnect(
         // Discovery supplies the current IP. Preserve the explicitly chosen
         // desktop port and authenticate the peer using its saved certificate.
         request.address.set_ip(address.ip());
+        pairing_address = Some(address);
     }
-    sessions.start_request(request)
+    let catalog = if let Some(address) = pairing_address {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            relay_agent::desktop::catalog::fetch(
+                &default_data_dir(DataRole::Controller),
+                &peer,
+                address,
+            ),
+        )
+        .await
+        .ok()
+        .and_then(|result| result.ok())
+        .filter(|screens| {
+            screens
+                .iter()
+                .any(|screen| screen.port == request.address.port())
+        })
+        .zip(pairing_address)
+    } else {
+        None
+    };
+    let runtime_display = request.display.clone();
+    let port = request.address.port();
+    sessions.start_request(request)?;
+    if let Some((screens, address)) = catalog
+        && let Err(failure) =
+            sessions.mark_quick_view(&runtime_display, peer, address.to_string(), screens, port)
+    {
+        sessions.stop_ids(&[format!("view:{runtime_display}")])?;
+        return Err(failure);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -397,8 +628,50 @@ pub fn connection_forget(
 }
 
 pub fn setup(app: &mut tauri::App) {
-    app.state::<Connections>()
-        .restore(app.state::<Session>().inner());
+    use tauri::{Emitter, Manager};
+    let connections = app.state::<Connections>();
+    connections.restore(app.state::<Session>().inner());
+    if let Ok(Some(address)) = connections.quick_host_address() {
+        let devices = app.state::<super::devices::DevicesState>();
+        tauri::async_runtime::block_on(async {
+            if let Err(error) = devices.host.lock().await.restore(&address) {
+                tracing::error!(%error, "could not restore the unattended connection service");
+            }
+        });
+    }
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(150));
+        loop {
+            tick.tick().await;
+            let sessions = handle.state::<Session>();
+            let next = match sessions.take_screen_switch() {
+                Ok(next) => next,
+                Err(error) => {
+                    tracing::warn!(%error, "Could not read the screen switch shortcut");
+                    None
+                }
+            };
+            if let Some((peer, address, port, id)) = next {
+                let connections = handle.state::<Connections>();
+                if let Err(error) = quick_connect(
+                    connections.inner(),
+                    sessions.inner(),
+                    peer,
+                    address,
+                    Some(port),
+                    Some(id),
+                )
+                .await
+                {
+                    tracing::warn!(%error, "Could not switch remote screens");
+                    if let Err(emit_error) = handle.emit("screen-switch-error", error.to_string()) {
+                        tracing::warn!(%emit_error, "Could not notify the interface of the screen switch failure");
+                    }
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

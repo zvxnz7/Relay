@@ -24,13 +24,56 @@ pub const DEFAULT_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(45);
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
 fn normalize_device_id(value: &str) -> Result<String, std::io::Error> {
-    let value = value.trim();
-    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    let value: String = value
+        .trim()
+        .chars()
+        .filter(|c| *c != '-' && !c.is_whitespace())
+        .collect();
+    if !matches!(value.len(), 12 | 64) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(std::io::Error::other(
-            "Enter the full 64-character device ID",
+            "Enter the 12-character Relay ID or the full fingerprint",
         ));
     }
     Ok(value.to_ascii_lowercase())
+}
+
+fn resolve_device_id<'a>(
+    hint: &str,
+    candidates: impl Iterator<Item = &'a str>,
+) -> Result<String, std::io::Error> {
+    let matches: std::collections::BTreeSet<_> =
+        candidates.filter(|id| id.starts_with(hint)).collect();
+    match matches.len() {
+        0 => Err(std::io::Error::other(
+            "Host not found. Start Relay on the host or enter its IP and port.",
+        )),
+        1 => Ok((*matches.first().expect("one match")).to_owned()),
+        _ => Err(std::io::Error::other(
+            "More than one host has this Relay ID. Enter the host IP and port or use its full fingerprint.",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::{normalize_device_id, resolve_device_id};
+
+    #[test]
+    fn short_ids_are_normalized_and_ambiguous_ids_are_rejected() {
+        let short = normalize_device_id("ABCD-1234-EF56").unwrap();
+        assert_eq!(short, "abcd1234ef56");
+        let first = format!("{short}{}", "1".repeat(52));
+        let second = format!("{short}{}", "2".repeat(52));
+        assert_eq!(
+            resolve_device_id(&short, [first.as_str(), first.as_str()].into_iter()).unwrap(),
+            first
+        );
+        assert!(resolve_device_id(&short, [first.as_str(), second.as_str()].into_iter()).is_err());
+        assert!(resolve_device_id("000000000000", [first.as_str()].into_iter()).is_err());
+        assert!(normalize_device_id("ABCD-1234").is_err());
+        assert!(normalize_device_id("ABCD-1234-EF5Z").is_err());
+        assert_eq!(normalize_device_id(&first.to_uppercase()).unwrap(), first);
+    }
 }
 
 /// Errors that can occur while starting the controller runtime.
@@ -199,37 +242,33 @@ impl ControllerRuntime {
         value: &str,
         address: Option<std::net::SocketAddr>,
     ) -> Result<String, ControllerError> {
-        let id = normalize_device_id(value)?;
-        if id == self.device_id() || self.trust.contains(&id) {
-            return Err(std::io::Error::other(
-                "This computer is already trusted or is the local computer",
-            )
-            .into());
-        }
-        if let Some(address) = address {
+        let hint = normalize_device_id(value)?;
+        let id = if let Some(address) = address {
             if address.port() == 0 || address.ip().is_unspecified() {
                 return Err(
                     std::io::Error::other("Enter a reachable host address and port").into(),
                 );
             }
-            self.add_endpoint_inner(address, true, Some(&id)).await?;
+            self.add_endpoint_inner(address, true, Some(&hint)).await?
         } else {
-            let discovered = self
-                .registry
-                .list()
-                .iter()
-                .any(|device| device.device_id == id);
+            let discovered = self.registry.list();
             let manual = self
                 .manual
                 .lock()
-                .map_err(|_| std::io::Error::other("Device list unavailable"))?
-                .contains_key(&id);
-            if !discovered && !manual {
-                return Err(std::io::Error::other(
-                    "Host not found. Start its pairing service or enter its IP and port.",
-                )
-                .into());
-            }
+                .map_err(|_| std::io::Error::other("Device list unavailable"))?;
+            resolve_device_id(
+                &hint,
+                discovered
+                    .iter()
+                    .map(|d| d.device_id.as_str())
+                    .chain(manual.keys().map(String::as_str)),
+            )?
+        };
+        if id == self.device_id() || self.trust.contains(&id) {
+            return Err(std::io::Error::other(
+                "This computer is already trusted or is the local computer",
+            )
+            .into());
         }
         // The discovery watcher creates the device task on its next tick.
         for _ in 0..40 {
@@ -399,7 +438,7 @@ impl ControllerRuntime {
         .map_err(std::io::Error::other)?
         .map_err(std::io::Error::other)?;
         let id = connection.peer_device_id().to_owned();
-        if expected_id.is_some_and(|expected| expected != id) {
+        if expected_id.is_some_and(|expected| !id.starts_with(expected)) {
             connection.close("Device ID mismatch");
             return Err(
                 std::io::Error::other("The host does not match the entered device ID").into(),
