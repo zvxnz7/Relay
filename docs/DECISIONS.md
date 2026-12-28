@@ -718,3 +718,18 @@ to full monitor. A Windows windowed session consumes messages addressed to
 its foreground viewer, maps them through the fitted viewport and releases
 held input on focus loss. It never registers for monitor-wide suppression.
 The host still grants input through the authenticated version 8 handshake.
+
+## Use local frame boundaries and session-scoped scheduling
+
+Keep desktop protocol v8 framing unchanged. Mark complete H.264 access units
+only in the local FFmpeg decoder feed. Use a short Windows timer period while
+the authenticated session is active, with a matching release on cancellation.
+Control stream priority and emergency capture checks remain in place. Prefer
+direct hardware H.264 for interactive sessions. Retain the other codecs for
+capable peers and constrained paths.
+
+For equal-size Windows BGRA frames without overlays, the swap chain accepts
+one direct upload. Keep the existing video processor for scaling and layers.
+The bundled FFmpeg executable does not provide in-process shared textures.
+Full GPU capture-to-codec integration still needs a compatible redistributable
+SDK, packaging checks and adapter fallback tests.

@@ -81,7 +81,19 @@ enum VideoEncoder {
     Advanced(VideoCodec, AdvancedEncoder),
 }
 impl VideoEncoder {
-    fn select(config: EncoderConfig, supported: u8) -> Result<Self> {
+    fn select(config: EncoderConfig, supported: u8, interactive: bool) -> Result<Self> {
+        // Prefer low-delay hardware H.264 locally. Do not trade hardware
+        // acceleration for a software encoder when newer hardware is available.
+        let mut fallback = None;
+        if interactive {
+            match Encoder::new(config.clone()) {
+                Ok(enc) if enc.kind().is_hardware() => return Ok(Self::H264(enc)),
+                Ok(enc) => fallback = Some(enc),
+                Err(error) => {
+                    tracing::debug!(%error,"H.264 unavailable, checking other hardware codecs")
+                }
+            }
+        }
         for codec in [VideoCodec::Av1, VideoCodec::Hevc] {
             if supported & codec.bit() != 0
                 && let Ok(encoder) = AdvancedEncoder::hardware(config.clone(), codec)
@@ -89,7 +101,10 @@ impl VideoEncoder {
                 return Ok(Self::Advanced(codec, encoder));
             }
         }
-        Ok(Self::H264(Encoder::new(config)?))
+        Ok(Self::H264(match fallback {
+            Some(enc) => enc,
+            None => Encoder::new(config)?,
+        }))
     }
     fn output_ready(&self) -> Result<Arc<tokio::sync::Notify>> {
         Ok(match self {
@@ -129,6 +144,11 @@ impl VideoEncoder {
         };
         Ok(())
     }
+}
+
+fn smooth_ms(previous: Option<f64>, elapsed: Duration) -> Option<f64> {
+    let sample = elapsed.as_secs_f64() * 1000.;
+    Some(previous.map_or(sample, |old| old + (sample - old) * 0.125))
 }
 
 struct FrameRate {
@@ -179,7 +199,8 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
         budget,
         connection,
     } = context;
-    let (fps, target, weight) = profile.settings(display.size);
+    let direct = network.is_none();
+    let (fps, target, weight) = profile.capture_settings(display.size, display.refresh_hz, direct);
     let lease = budget.reserve(target, weight)?;
     let mut bitrate = lease.limit()?;
     let config = EncoderConfig {
@@ -189,22 +210,35 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
         bitrate,
         choice: EncoderChoice::Auto,
     };
-    let mut encoder =
-        tokio::task::spawn_blocking(move || VideoEncoder::select(config, supported)).await??;
+    let mut encoder = tokio::task::spawn_blocking(move || {
+        VideoEncoder::select(
+            config,
+            supported,
+            direct && (fps > 60 || profile == super::VideoProfile::Automatic),
+        )
+    })
+    .await??;
+    let fps = if matches!(&encoder,VideoEncoder::H264(enc) if !enc.kind().is_hardware()) {
+        fps.min(60)
+    } else {
+        fps
+    };
     let mut capture = relay_media::open_capture(&display.id)?;
     // The interval owns pacing. A second DXGI limiter can defer fresh frames by a tick.
-    let mut tick = interval(Duration::from_secs_f64(1.0 / f64::from(fps)));
+    let mut adaptive = super::adaptive::AdaptiveRate::new(target);
+    let mut cadence = adaptive.cadence(fps, bitrate);
+    let mut tick = interval(Duration::from_secs_f64(1.0 / f64::from(cadence)));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut latest = None;
     let mut seq = 0;
     let mut last_packet = Instant::now();
-    let mut adaptive = super::adaptive::AdaptiveRate::new(target);
     let mut tail = 0;
     let mut last_submit = Instant::now();
     let mut last_sample = Instant::now();
     let mut rate = FrameRate::new();
     update(state, |s| {
         s.video_bitrate = Some(bitrate);
+        s.capture_target_fps = Some(cadence);
         s.video_fps = None;
     });
     loop {
@@ -227,6 +261,14 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
                     });
                 adaptive.observe(&path, rtt);
                 let next_rate = adaptive.target().min(lease.limit()?);
+                let next_cadence = adaptive.cadence(fps, next_rate);
+                if next_cadence != cadence {
+                    cadence = next_cadence;
+                    let period = Duration::from_secs_f64(1.0 / f64::from(cadence));
+                    tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                    update(state, |s| s.capture_target_fps = Some(cadence));
+                }
                 if next_rate != bitrate {
                     encoder.set_bitrate(next_rate)?;
                     bitrate = next_rate;
@@ -259,6 +301,7 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
             last_packet = Instant::now();
             update(state, |s| {
                 s.frames += 1;
+                s.encode_ms = smooth_ms(s.encode_ms, frame.encode_latency);
                 if let Some(fps) = rate.sample(last_packet) {
                     s.video_fps = Some(fps);
                 }
@@ -291,8 +334,6 @@ pub(super) async fn view(
         windowed,
         input,
     } = viewer;
-    #[cfg(not(windows))]
-    let _ = input;
     let size = coded(size)?;
     let mut config = RenderConfig::new(display.clone());
     config.mode = if windowed {
@@ -317,7 +358,7 @@ pub(super) async fn view(
     let mut rate = FrameRate::new();
     update(state, |s| s.video_fps = None);
     let mut selected = None;
-    let mut tick = interval(Duration::from_millis(8));
+    let mut tick = interval(Duration::from_millis(if input.is_some() { 2 } else { 8 }));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = Instant::now();
     let mut pending = None;
@@ -362,7 +403,7 @@ pub(super) async fn view(
             };
             let mut newest = None;
             while let Some(decoded) = decoder.receive(ZERO)? {
-                newest = Some(decoded.frame)
+                newest = Some(decoded)
             }
             if newest.is_some() && windowed {
                 let bounds = renderer.client_bounds()?;
@@ -371,8 +412,9 @@ pub(super) async fn view(
                     newest = None;
                 }
             }
-            if let Some(frame) = newest {
-                renderer.present(&frame, None)?;
+            if let Some(decoded) = newest {
+                let frame = decoded.frame;
+                let presentation = renderer.present(&frame, None)?;
                 last = Instant::now();
                 if let Some(clock) = &clock {
                     clock.send_replace(Some((frame.timestamp, last)));
@@ -382,6 +424,8 @@ pub(super) async fn view(
                 }
                 update(state, |s| {
                     s.frames += 1;
+                    s.decode_ms = smooth_ms(s.decode_ms, decoded.decode_latency);
+                    s.present_ms = smooth_ms(s.present_ms, presentation.submit_latency);
                     if let Some(fps) = rate.sample(last) {
                         s.video_fps = Some(fps);
                     }

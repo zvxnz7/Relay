@@ -21,6 +21,8 @@ mod layout;
 mod layout_test;
 pub mod libraries;
 mod resumable;
+#[cfg(windows)]
+mod session_timer;
 #[cfg(test)]
 mod tests;
 mod video;
@@ -117,6 +119,10 @@ pub struct Status {
     pub microphone: bool,
     pub frames: u64,
     pub video_fps: Option<u32>,
+    pub capture_target_fps: Option<u32>,
+    pub encode_ms: Option<f64>,
+    pub decode_ms: Option<f64>,
+    pub present_ms: Option<f64>,
     pub windowed: bool,
     pub host: bool,
     pub display: String,
@@ -877,6 +883,10 @@ async fn run_once(
     update(state, |s| {
         s.phase = "connected".into();
         s.detail = "Authenticated · waiting for video".into();
+        s.capture_target_fps = None;
+        s.encode_ms = None;
+        s.decode_ms = None;
+        s.present_ms = None;
         s.control = control;
         s.windowed = req.windowed;
         s.gamepad = gamepad;
@@ -886,6 +896,8 @@ async fn run_once(
         s.audio = audio;
         s.microphone = microphone;
     });
+    #[cfg(windows)]
+    let _timer = session_timer::SessionTimer::request();
     let (window_tx, window_rx) = mpsc::channel(256);
     let video = async {
         if host {

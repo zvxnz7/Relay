@@ -27,6 +27,19 @@ impl AdaptiveRate {
         self.rate
     }
 
+    /// Reduce frame demand when bandwidth drops so motion does not
+    /// consume the entire per-frame bit budget. No codec restart required.
+    pub fn cadence(&self, desired: u32, budget: u32) -> u32 {
+        let available = self.rate.min(budget);
+        if available <= self.max / 3 {
+            desired.min(30)
+        } else if available <= self.max * 3 / 4 {
+            desired.min(60)
+        } else {
+            desired
+        }
+    }
+
     /// Sample every two seconds. Recover slowly and never exceed the profile cap.
     pub fn observe(&mut self, path: &str, rtt_ms: Option<u64>) -> Option<u32> {
         let rtt = rtt_ms?;
@@ -71,6 +84,16 @@ impl AdaptiveRate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cadence_obeys_profile_and_shared_budget() {
+        let mut controller = AdaptiveRate::new(24_000_000);
+        assert_eq!(controller.cadence(144, 24_000_000), 144);
+        assert_eq!(controller.cadence(144, 18_000_000), 60);
+        assert_eq!(controller.cadence(144, 8_000_000), 30);
+        assert_eq!(controller.cadence(24, 8_000_000), 24);
+        controller.observe("relay", Some(60));
+        assert_eq!(controller.cadence(144, 24_000_000), 30);
+    }
     #[test]
     fn backs_off_on_sustained_rtt_and_recovers_slowly() {
         let mut rate = AdaptiveRate::new(12_000_000);

@@ -107,8 +107,12 @@ export const remoteDesktopPolish: Record<string, string> = {
   "Up to 30 frames per second with a lower bitrate.":
     "Do 30 klatek na sekundę przy niższej przepływności.",
   "Up to 60 frames per second.": "Do 60 klatek na sekundę.",
-  "Up to 120 frames per second on capable displays and hardware.":
-    "Do 120 klatek na sekundę na obsługiwanym sprzęcie i ekranach.",
+  "Capture target": "Docelowa płynność",
+  Encode: "Kodowanie",
+  Decode: "Dekodowanie",
+  "Render submission": "Przekazanie do renderowania",
+  "Up to 144 frames per second on capable displays and hardware.":
+    "Do 144 klatek na sekundę na obsługiwanym sprzęcie i ekranach.",
   "Up to 60 frames per second with a higher bitrate.":
     "Do 60 klatek na sekundę przy wyższej przepływności.",
   "Actual frame rate depends on capture and encoding.":

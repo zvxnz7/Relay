@@ -666,6 +666,32 @@ export function RemoteDesktopPage() {
                     )}
                     {s.frames} {t(s.host ? "frames sent" : "frames presented")}
                   </p>
+                  {(s.encodeMs != null ||
+                    s.decodeMs != null ||
+                    s.presentMs != null) && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
+                      {s.captureTargetFps != null && (
+                        <span>
+                          {t("Capture target")} · {s.captureTargetFps} FPS
+                        </span>
+                      )}
+                      {s.encodeMs != null && (
+                        <span>
+                          {t("Encode")} · {s.encodeMs.toFixed(1)} ms
+                        </span>
+                      )}
+                      {s.decodeMs != null && (
+                        <span>
+                          {t("Decode")} · {s.decodeMs.toFixed(1)} ms
+                        </span>
+                      )}
+                      {s.presentMs != null && (
+                        <span>
+                          {t("Render submission")} · {s.presentMs.toFixed(1)} ms
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {s.videoBitrate && (
                     <p className="text-xs text-muted-foreground">
                       {t("Video target")} ·{" "}

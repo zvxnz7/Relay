@@ -257,3 +257,11 @@ in explicitly authorized desktop sessions.
   on Overview and show incoming approval on every page.
 - [ ] Verify first-time LAN discovery and one-click reconnect on separate
       Windows desktops with the installed builds.
+
+## Interactive streaming
+
+- [done] Wake input senders on events, reduce H.264 parser delay, adapt
+  capture cadence to refresh and bandwidth, and report local stage timing.
+- [done] Exercise D3D11 direct upload and encrypted synthetic loopback.
+- [ ] Evaluate fully GPU-resident capture and decode with redistributable
+      FFmpeg libraries, including fallback on unsupported adapters.

@@ -480,8 +480,15 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                 }
                 return Err(error.into());
             }
-            for _ in 0..128 {
-                match capture.receive(Duration::ZERO) {
+            // Block only for the first notice. A mouse movement or release wakes
+            // this worker immediately instead of waiting behind a fixed sleep.
+            for index in 0..128 {
+                let wait = if index == 0 {
+                    Duration::from_millis(3)
+                } else {
+                    Duration::ZERO
+                };
+                match capture.receive(wait) {
                     Some(CaptureNotice::Routing(routing)) => {
                         dispatch(routing, &entries, &mappings, handle)?
                     }
@@ -499,11 +506,9 @@ fn drive(handle: &FlowHandle) -> Result<()> {
                 }
             }
         }
-        thread::sleep(if capture.is_some() {
-            Duration::from_millis(3)
-        } else {
-            Duration::from_millis(100)
-        });
+        if capture.is_none() {
+            thread::sleep(Duration::from_millis(100));
+        }
     }
     Ok(())
 }

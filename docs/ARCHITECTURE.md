@@ -45,9 +45,12 @@ consent. Mobile controllers use version 8 and advertise H.264. Pairing
 identities and saved trust are independent of the desktop version.
 
 The controller advertises H.264, HEVC and AV1 decoder capabilities as a
-bounded bitmask. The host probes hardware encoders at the requested input
-size and frame rate before selecting an advertised modern codec. It falls
-back to the existing H.264 encoder when no modern hardware encoder works.
+bounded bitmask. For automatic and high-rate direct sessions the host tries
+hardware H.264 first to reduce latency. Otherwise it checks advertised AV1
+and HEVC hardware before falling back to H.264. Hardware probes use the
+requested dimensions and rate. The viewer adds an H.264 access unit
+delimiter on its local Annex B decoder pipe to avoid waiting for another
+frame. This does not change the wire format or replay history.
 Each video packet identifies its codec and carries bounded configuration and
 picture data. A codec change within a session is rejected. The foreground
 path uses FFmpeg executables. The optional native codec and GPU engines
@@ -57,7 +60,24 @@ Host streaming profiles set frame pacing, resolution-aware bitrate targets
 and a priority weight. Hosted displays share an 80 Mbit/s target budget by
 default. The target is redistributed as sessions start and stop and checked
 every two seconds. Measured direct or relay latency also adjusts each
-stream's target. These targets do not guarantee a precise network rate.
+stream's target. Capture cadence drops to at most 60 or 30 FPS as bandwidth
+falls. Automatic mode follows reported refresh up to 144 Hz on direct
+displays up to 1080p. An unknown refresh defaults to 60 FPS in automatic
+mode and 120 FPS in high refresh. Software encoding is paced at most at
+60 FPS. Actual delivery depends on motion, network and hardware.
+
+Windows waits for native flow events instead of sleeping between batches.
+The control stream retains higher priority than video and transfers. During
+an authenticated desktop session Windows requests a 1 ms timer period and
+releases it when the session ends. This can increase power use. Matching
+BGRA frames with no layers upload directly to the D3D11 back buffer. Scaled
+and layered views still use the GPU blitter. Desktop capture and the bundled
+FFmpeg process still exchange pixels via system memory.
+
+Session diagnostics smooth local encode, decode and presentation submission
+times separately. The synthetic timing test uses the same monotonic clock
+on both sides of pinned QUIC loopback. Neither source measures hardware
+input delay, display scanout or physical-network latency.
 
 The controller opens a borderless native renderer on each assigned physical
 display. One Windows input hook routes events by physical pointer position.

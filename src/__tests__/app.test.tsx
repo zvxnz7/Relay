@@ -351,6 +351,8 @@ describe("Relay application shell", () => {
         host: false,
         display: "Left",
         videoFps: 59,
+        decodeMs: 8.44,
+        presentMs: 0.23,
         frames: 235,
         detail: "Viewing",
         peer: "a",
@@ -370,6 +372,8 @@ describe("Relay application shell", () => {
     expect(await screen.findByText("Viewing · Left")).toBeVisible();
     expect(screen.getByText("Viewing · Right")).toBeVisible();
     expect(screen.getByText("59 FPS")).toBeVisible();
+    expect(screen.getByText("Decode · 8.4 ms")).toBeVisible();
+    expect(screen.getByText("Render submission · 0.2 ms")).toBeVisible();
     expect(screen.getAllByText(/^[0-9]+ FPS$/)).toHaveLength(1);
     await user.click(
       screen.getAllByRole("button", { name: "Select session" })[1]!,

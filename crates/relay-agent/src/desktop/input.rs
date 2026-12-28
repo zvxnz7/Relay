@@ -157,7 +157,7 @@ pub async fn drive(
         let mut last_pad = None;
         let mut pad_poll = Instant::now();
         let mut pad_sent = Instant::now();
-        let mut routed = None;
+        let mut routed: Option<(super::flow::Lease, mpsc::Receiver<Control>)> = None;
         let bounds = local.bounds;
         let size = relay_media::Size::new(source.width, source.height)?;
         let viewport = Viewport::new(
@@ -170,7 +170,23 @@ pub async fn drive(
             y: bounds.y,
         };
         loop {
-            tick.tick().await;
+            // Wake on real input, retaining the timer for watchdogs and polling.
+            // Keep the prefetched event ahead of the rest of its FIFO batch.
+            let mut first_window = None;
+            let mut first_route = None;
+            let window_active = req.windowed && !host && enabled && *ready.borrow();
+            tokio::select! {
+                _ = tick.tick() => {},
+                event = window_rx.recv(), if window_active => {
+                    first_window=Some(event.ok_or_else(|| InputStopped("Window input stopped".into()))?);
+                },
+                message = async {
+                    match routed.as_mut() {
+                        Some((_, incoming)) => incoming.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => { first_route=message; }
+            }
             if pulse.elapsed() >= Duration::from_millis(250) {
                 send(&mut tx, &Control::Pulse, 256).await?;
                 pulse = Instant::now();
@@ -196,7 +212,8 @@ pub async fn drive(
             if req.windowed && !host {
                 if enabled && *ready.borrow() {
                     for _ in 0..64 {
-                        let Ok(kind) = window_rx.try_recv() else {
+                        let Some(kind) = first_window.take().or_else(|| window_rx.try_recv().ok())
+                        else {
                             break;
                         };
                         sequence += 1;
@@ -234,8 +251,12 @@ pub async fn drive(
                         super::flow::LeaseEnd::LayoutChanged => super::DisplayChanged.into(),
                     });
                 }
+                if first_route.is_none() && incoming.is_closed() && incoming.is_empty() {
+                    return Err(InputStopped("Input routing stopped".into()).into());
+                }
                 for _ in 0..64 {
-                    let Ok(message) = incoming.try_recv() else {
+                    let Some(message) = first_route.take().or_else(|| incoming.try_recv().ok())
+                    else {
                         break;
                     };
                     let message = message.map_keyboard(req.keyboard_mapping);

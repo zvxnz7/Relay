@@ -790,3 +790,34 @@ transport (see docs/ROADMAP.md M1).
   bound its saved loopback UDP address without a start action. Workspace
   tests passed (275), along with 76 UI tests and two release checks. The
   LAN flow between separate physical machines remains unverified.
+
+## Interactive performance and timing
+
+- Windowed and monitor input wake the sender on events. The native flow
+  worker waits for notices instead of sleeping between batches. Windows
+  requests a 1 ms timer period during active sessions only.
+- Automatic direct streaming follows the source refresh up to 144 FPS at
+  up to 1080p. Capture cadence adapts to the available bitrate. The viewer
+  displays measured local stage timings. Hardware H.264 is preferred for
+  automatic direct connections and its decoder gets explicit frame boundaries.
+- Reduced Windows capture buffer initialization and used direct D3D11
+  back-buffer uploads when no conversion, layers or scaling are needed.
+- The Windows resize test passed with both scaled and exact-size frames.
+  Run the ignored relay-agent desktop test `synthetic_interactive_latency`
+  with NVENC and the bundled FFmpeg for a moving synthetic window, pinned
+  QUIC loopback and D3D11 presentation. In two 960×540 runs targeting 120 FPS
+  with a one-second warmup, the three-second sample delivered 238 frames
+  before the timer request and 359 after. Median latency dropped from 19.43
+  to 12.88 ms and p95 from 22.15 to 15.36 ms. These are individual local
+  measurements from raw submission to presentation submission. Physical
+  input, real capture, LAN conditions and monitor scanout remain unmeasured.
+- Standalone 1080p120 synthetic NVENC demo, 6 s at 12 Mbps with auto
+  decoding, before and after the decoder changes. Mean decode time fell
+  from 17.024 to 9.297 ms, encoded rate was 115.22 then 115.41 FPS, and
+  the consumer retrieved 561 then 580 decoded frames. An overlapping
+  workspace run recorded 103.43 encoded FPS and 13.169 ms decode.
+- Passed 278 Rust workspace tests, 76 frontend tests, two release checks,
+  strict Clippy, formatting, frontend production build and Windows debug
+  launch. Explicit synthetic NVENC, OpenH264 and H.264/HEVC/AV1 over QUIC
+  tests passed. The existing React script warning and bundle size warning
+  remain. No physical two-PC session or Linux desktop was tested here.

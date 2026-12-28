@@ -28,6 +28,10 @@ export interface Session {
   frames: number;
   windowed?: boolean;
   videoFps?: number | null;
+  captureTargetFps?: number | null;
+  encodeMs?: number | null;
+  decodeMs?: number | null;
+  presentMs?: number | null;
   detail: string;
   transfer: string;
   internetTicket?: string | null;

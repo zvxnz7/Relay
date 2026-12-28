@@ -634,3 +634,104 @@ fn gamepad_authorization_is_independent_and_requires_host_consent() -> Result<()
     assert!(matches!(decoded, input::Control::Gamepad(Some(_))));
     Ok(())
 }
+
+/// Local clock covers raw frame submission, encode, pinned QUIC, decode and
+/// presentation submission. No desktop capture, input hooks or scanout timing.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires NVENC, bundled FFmpeg and a temporary synthetic D3D11 window"]
+async fn synthetic_interactive_latency() -> Result<()> {
+    use relay_render::{NativeRenderer, RenderConfig, WindowMode};
+    let (mut host, mut viewer, _, _) = peers().await?;
+    let display = relay_media::enumerate_displays()?
+        .into_iter()
+        .next()
+        .ok_or("no display")?;
+    let mut config = RenderConfig::new(display);
+    config.title = "Relay synthetic latency test".into();
+    config.mode = WindowMode::Windowed;
+    config.window_size = Some(Size::new(960, 540)?);
+    config.vsync = false;
+    let mut renderer = NativeRenderer::open(config)?;
+    let bounds = renderer.client_bounds()?;
+    let size = Size::new(bounds.width, bounds.height)?;
+    let mut encoder = Encoder::new(EncoderConfig {
+        input_size: size,
+        output_size: size,
+        fps: 120,
+        bitrate: 8_000_000,
+        choice: EncoderChoice::Explicit(EncoderKind::Nvenc),
+    })?;
+    let mut decoder: Option<Decoder> = None;
+    let mut tick = tokio::time::interval(Duration::from_secs_f64(1. / 120.));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let _timer = session_timer::SessionTimer::request();
+    let mut samples = Vec::new();
+    let mut sequence = 0;
+    let start = Instant::now();
+    while start.elapsed() < 4 * SECOND {
+        let encoded = encoder.output_ready()?;
+        let decoded = decoder.as_ref().map(Decoder::output_ready).transpose()?;
+        tokio::select! {
+            _=tick.tick()=>{
+                if !renderer.poll()? {return Err("test window closed".into())}
+                sequence+=1;
+                let mut pixels=vec![48;size.bgra_len()?];
+                let x=(sequence as usize*4)%(size.width as usize-32);
+                for row in pixels.chunks_exact_mut(size.width as usize*4){row[x*4..(x+32)*4].fill(138);}
+                encoder.submit(RawFrame::new(size,sequence,MediaTime::from_duration(start.elapsed()),pixels)?)?;
+            }
+            _=encoded.notified()=>{}
+            _=async { if let Some(signal)=decoded {signal.notified().await} else {std::future::pending().await} }=>{}
+        }
+        while let Some(packet) = encoder.receive(Duration::ZERO)? {
+            let send =
+                video::write_frame(&mut host.video.0, relay_media::VideoCodec::H264, &packet);
+            let receive = video::read_frame(&mut viewer.video.1, size);
+            let (_, (_, frame)) =
+                timeout(SECOND, async { tokio::try_join!(send, receive) }).await??;
+            if decoder.is_none() {
+                decoder = Some(Decoder::new(
+                    frame.config.clone().ok_or("missing configuration")?,
+                    DecoderBackend::Auto,
+                )?);
+            }
+            let decoder = decoder.as_mut().unwrap();
+            timeout(SECOND, async {
+                loop {
+                    match decoder.submit(&frame) {
+                        Ok(()) => return Ok::<_, relay_media::MediaError>(()),
+                        Err(relay_media::MediaError::Backpressure) => {
+                            tokio::time::sleep(Duration::from_millis(1)).await
+                        }
+                        Err(err) => return Err(err),
+                    }
+                }
+            })
+            .await??;
+        }
+        if let Some(decoder) = decoder.as_mut() {
+            while let Some(frame) = decoder.receive(Duration::ZERO)? {
+                renderer.present(&frame.frame, None)?;
+                if frame.frame.timestamp.as_duration() >= SECOND {
+                    samples.push(
+                        start
+                            .elapsed()
+                            .saturating_sub(frame.frame.timestamp.as_duration()),
+                    );
+                }
+            }
+        }
+    }
+    assert!(samples.len() > 30, "too few steady-state presentations");
+    samples.sort_unstable();
+    println!(
+        "{}x{} synthetic, {} steady-state frames in 3 s, raw to present submission p50 {:?}, p95 {:?}",
+        size.width,
+        size.height,
+        samples.len(),
+        samples[samples.len() / 2],
+        samples[samples.len() * 95 / 100]
+    );
+    Ok(())
+}

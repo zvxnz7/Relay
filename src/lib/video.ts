@@ -25,7 +25,7 @@ export const VIDEO_PROFILES: ReadonlyArray<{
     value: "highRefresh",
     label: "High refresh",
     description:
-      "Up to 120 frames per second on capable displays and hardware.",
+      "Up to 144 frames per second on capable displays and hardware.",
   },
   {
     value: "ultraHd",

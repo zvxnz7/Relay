@@ -18,6 +18,31 @@ pub enum VideoProfile {
 }
 
 impl VideoProfile {
+    /// Avoid generating frames above the source refresh rate. Automatic
+    /// high refresh is limited to direct, at-most-1080p desktops.
+    pub(super) fn capture_settings(
+        self,
+        size: Size,
+        refresh: Option<f64>,
+        direct: bool,
+    ) -> (u32, u32, u8) {
+        let hz = refresh
+            .filter(|v| v.is_finite() && *v >= 24.)
+            .map(|v| v.round() as u32);
+        let automatic = self == Self::Automatic
+            && direct
+            && u64::from(size.width) * u64::from(size.height) <= 1920 * 1080
+            && hz.is_some_and(|v| v > 60);
+        let profile = if automatic { Self::HighRefresh } else { self };
+        let (default, rate, weight) = profile.settings(size);
+        let cap = if profile == Self::HighRefresh {
+            144
+        } else {
+            default
+        };
+        (hz.unwrap_or(default).min(cap), rate, weight)
+    }
+
     pub(super) fn settings(self, size: Size) -> (u32, u32, u8) {
         let pixels = u64::from(size.width) * u64::from(size.height);
         let class = if pixels >= 3840 * 2160 {
@@ -161,6 +186,39 @@ mod tests {
         let small = budget.reserve(1_000_000, 1).unwrap();
         assert_eq!(small.limit().unwrap(), 1_000_000);
         assert_eq!(high.limit().unwrap(), 11_000_000);
+    }
+    #[test]
+    fn refresh_caps_follow_source_and_path() {
+        let hd = Size::new(1920, 1080).unwrap();
+        let auto = VideoProfile::Automatic;
+        for (hz, expected) in [
+            (59.94, 60),
+            (75., 75),
+            (120., 120),
+            (143.98, 144),
+            (240., 144),
+            (f64::NAN, 60),
+        ] {
+            assert_eq!(auto.capture_settings(hd, Some(hz), true).0, expected);
+        }
+        assert_eq!(auto.capture_settings(hd, Some(144.), false).0, 60);
+        assert_eq!(
+            auto.capture_settings(Size::new(3840, 2160).unwrap(), Some(144.), true)
+                .0,
+            60
+        );
+        assert_eq!(
+            VideoProfile::HighRefresh
+                .capture_settings(hd, Some(144.), true)
+                .0,
+            144
+        );
+        assert_eq!(
+            VideoProfile::Economy
+                .capture_settings(hd, Some(144.), true)
+                .0,
+            30
+        );
     }
     #[test]
     fn profiles_scale_with_resolution_and_bound_streams() {
