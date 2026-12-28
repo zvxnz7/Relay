@@ -257,6 +257,9 @@ impl Desktop {
 
     fn start_inner(&mut self, req: Request, flow: Option<FlowHandle>) -> Result<()> {
         req.audio_options.validate()?;
+        if let Some(internet) = &req.internet {
+            relay_connectivity::validate_relay_url(&internet.relay_url)?;
+        }
         if req.audio && req.microphone {
             return Err(
                 "Choose system audio or microphone forwarding to avoid an audio feedback loop"
@@ -669,6 +672,7 @@ async fn run_once(
         host,
         pinned_cert.as_deref(),
         req.internet.as_ref(),
+        workers.directory.as_deref(),
         workers.hosted.clone(),
         workers.server.clone(),
         |addr, ticket| {

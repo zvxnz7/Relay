@@ -97,6 +97,7 @@ pub async fn connect(
         None,
         None,
         None,
+        None,
         |addr, _| ready(addr),
     )
     .await
@@ -110,6 +111,7 @@ pub async fn connect_with_internet(
     host: bool,
     pinned_cert: Option<&[u8]>,
     internet: Option<&InternetConfig>,
+    directory: Option<&std::path::Path>,
     previous_host: Option<Arc<Hosted>>,
     previous_server: Option<Arc<AgentServer>>,
     ready: impl FnOnce(SocketAddr, Option<String>),
@@ -139,7 +141,13 @@ pub async fn connect_with_internet(
             let hosted = match previous_host {
                 Some(hosted) => hosted,
                 None => Arc::new(
-                    Hosted::start(&config.relay_url, config.relay_token.as_deref(), local).await?,
+                    Hosted::start(
+                        &config.relay_url,
+                        config.relay_token.as_deref(),
+                        local,
+                        directory,
+                    )
+                    .await?,
                 ),
             };
             let ticket = hosted.ticket().to_owned();
