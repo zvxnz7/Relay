@@ -364,10 +364,10 @@ Acceptance criterion: A user can securely access and manage their Windows and Li
 
 Improve Relay beyond basic remote desktop functionality.
 
-- [x] HEVC support where hardware and licensing permit. Physical GPU validation
-      remains open.
-- [x] AV1 support where hardware and licensing permit. Physical GPU validation
-      remains open.
+- [x] HEVC support where hardware and licensing permit. Synthetic NVENC
+      round-trip passed. Physical capture remains unverified.
+- [x] AV1 support where hardware and licensing permit. Synthetic NVENC
+      round-trip passed. Physical capture remains unverified.
 - [x] Automatic codec negotiation.
 - [x] Improved adaptive bitrate and frame pacing.
 - [ ] High-refresh-rate streaming. A 120 fps target exists, with sustained

@@ -209,8 +209,9 @@ in explicitly authorized desktop sessions.
   persistent display identities and configurable keyboard mappings.
 - [done] Add optional, separately authorized gamepad forwarding and
   peer-bound file-drop confirmation. See docs/milestones/015-gamepad.md.
-- [ ] Validate GPU codecs, sustained 4K and 120 fps, physical monitor handoff,
-      cursor timing and native gamepads on supported hardware.
+- [ ] Validate sustained GPU streaming, 4K and 120 fps, physical monitor
+      handoff, cursor timing and native gamepads. Synthetic NVENC codec round
+      trips passed on Windows.
 
 ## Task 016 — Release polish
 

@@ -27,6 +27,13 @@
 
 Windows validation used an installed FFmpeg executable with libx265 and libaom-av1. Synthetic HEVC and AV1 encode/decode round trips passed with both software and automatic decoder selection. Encrypted QUIC loopback tests passed for H.264, HEVC and AV1. A separate wire test rejects unknown codecs, inconsistent configuration and size limits. Unit tests cover negotiation rejection, AV1 and HEVC framing, profile limits and bandwidth redistribution.
 
+On the Windows test machine, Relay's synthetic H.264 probe initialized NVENC,
+AMF and Media Foundation. QSV failed to initialize. Synthetic H.264, HEVC and
+AV1 NVENC frames also passed through Relay's encoder and software decoder.
+The opt-in tests are in `crates/relay-media/tests/pipeline.rs` and
+`crates/relay-media/tests/advanced_codec.rs`. These checks do not capture a
+physical screen or establish sustained GPU performance.
+
 Windows workspace tests, strict Clippy, compilation, frontend type checking,
 linting, formatting and the production build passed on the integrated branch.
 Linux desktop compilation and strict input and agent Clippy passed on the
@@ -47,7 +54,9 @@ does not establish sustained high-refresh performance on physical hardware.
 
 ## Limits and follow-up
 
-- Actual HEVC and AV1 hardware encoding has not been validated on a compatible GPU. Driver support, FFmpeg encoder options and distribution licensing must be checked on each target system. FFmpeg and codec libraries are not bundled by this change.
+- Synthetic NVENC HEVC and AV1 encoding passed on the Windows test machine.
+  Physical capture, sustained performance and other GPUs remain unverified.
+  Check driver support, FFmpeg options and licensing on each target system.
 - Real 4K and 120 fps capture, display presentation, thermal behavior and sustained bandwidth have not been measured. The executable pipeline uses CPU BGRA capture and conversion, so its targets depend on hardware and workload. The optional native GPU path is not integrated into foreground streaming.
 - The automatic decoder is delegated to FFmpeg. Software fallback and GPU decoding need validation on each supported device.
 - Keyboard routing uses physical HID usages by default. A viewer can map letter positions between QWERTY, QWERTZ and AZERTY arrangements. Symbols and number keys follow the host layout. Cursor compositing remains part of the video stream, and the input router governs monitor transitions. Physical cursor timing and keyboard layouts still require platform testing.

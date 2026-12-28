@@ -618,3 +618,14 @@ transport (see docs/ROADMAP.md M1).
   physical power and audio transitions, hardware streaming and monitor tests,
   independent WAN and relay deployment, login and boot testing, and signed
   release artifacts. Installation and standalone builds were deferred.
+
+### Additional synthetic GPU validation
+
+- Relay's Windows H.264 encoder probe initialized NVENC, AMF and Media
+  Foundation. QSV failed to initialize. Synthetic H.264, HEVC and AV1 NVENC
+  round trips passed through the Relay pipeline with software decoding.
+- Six opt-in advanced codec tests passed, including software and automatic
+  decoder checks. Physical capture and sustained GPU performance remain open.
+- After adding the opt-in GPU tests, final workspace formatting, checking,
+  strict Clippy and tests passed with 261 passed and 21 ignored. The seven
+  synthetic codec tests were run separately and passed.
