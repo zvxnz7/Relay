@@ -166,13 +166,22 @@ enum Command {
     Status,
     Poll,
     Input {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
         input: Input,
     },
-    ReleaseInput,
+    ReleaseInput {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
+    },
     ClipboardText {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
         text: String,
     },
     ClipboardImage {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
         width: u32,
         height: u32,
         rgba: String,
@@ -181,9 +190,13 @@ enum Command {
         name: String,
     },
     Upload {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
         name: String,
     },
     Library {
+        #[serde(rename = "sessionId")]
+        session_id: uuid::Uuid,
         request: LibraryRequest,
     },
 }
@@ -230,15 +243,17 @@ impl Input {
         })
     }
 }
-fn with_session<T>(m: &Mobile, f: impl FnOnce(&Session) -> Result<T>) -> Result<T> {
+fn with_session<T>(m: &Mobile, id: uuid::Uuid, f: impl FnOnce(&Session) -> Result<T>) -> Result<T> {
     let guard = m.session.lock().map_err(|_| "Session unavailable")?;
-    f(guard.as_ref().ok_or("No active session")?)
+    let session = guard.as_ref().ok_or("No active session")?;
+    session.check_id(id)?;
+    f(session)
 }
 fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
     let _serial = if matches!(
         &command,
         Command::Input { .. }
-            | Command::ReleaseInput
+            | Command::ReleaseInput { .. }
             | Command::Status
             | Command::Poll
             | Command::TerminalInput { .. }
@@ -300,8 +315,9 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
                 options,
                 m.directory.clone(),
             ))?;
+            let id = session.id();
             *m.session.lock().map_err(|_| "Session unavailable")? = Some(session);
-            Ok(Value::Null)
+            Ok(json!({ "sessionId": id }))
         }
         Command::TerminalStart {
             id,
@@ -377,19 +393,19 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
             .as_ref()
             .and_then(Session::next_event)
             .unwrap_or(Value::Null)),
-        Command::ReleaseInput => {
-            with_session(m, Session::release_input)?;
+        Command::ReleaseInput { session_id } => {
+            with_session(m, session_id, Session::release_input)?;
             Ok(Value::Null)
         }
-        Command::Input { input } => {
-            with_session(m, |s| s.input(input.convert()?))?;
+        Command::Input { session_id, input } => {
+            with_session(m, session_id, |s| s.input(input.convert()?))?;
             Ok(Value::Null)
         }
-        Command::ClipboardText { text } => {
+        Command::ClipboardText { session_id, text } => {
             if text.len() > 4 * 1024 * 1024 {
                 return Err("Clipboard is too large".into());
             }
-            with_session(m, |s| {
+            with_session(m, session_id, |s| {
                 s.clipboard(Snapshot {
                     representations: vec![Representation::Text(text)],
                 })
@@ -397,6 +413,7 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
             Ok(Value::Null)
         }
         Command::ClipboardImage {
+            session_id,
             width,
             height,
             rgba,
@@ -412,7 +429,7 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
             {
                 return Err("Invalid clipboard image".into());
             }
-            with_session(m, |s| {
+            with_session(m, session_id, |s| {
                 s.clipboard(Snapshot {
                     representations: vec![Representation::Image {
                         width,
@@ -427,12 +444,15 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
             crate::files::staged_name(&name)?;
             Ok(Value::Null)
         }
-        Command::Upload { name } => {
-            with_session(m, |s| s.upload(name))?;
+        Command::Upload { session_id, name } => {
+            with_session(m, session_id, |s| s.upload(name))?;
             Ok(Value::Null)
         }
-        Command::Library { request } => {
-            with_session(m, |s| s.library(request))?;
+        Command::Library {
+            session_id,
+            request,
+        } => {
+            with_session(m, session_id, |s| s.library(request))?;
             Ok(Value::Null)
         }
     }
@@ -461,7 +481,12 @@ pub extern "C" fn relay_mobile_close(handle: u64) {
 /// Take one frame (kind 1) or one 20 ms stereo 48 kHz signed little-endian PCM block (kind 2).
 /// The caller owns the returned buffer and must pass its exact length to relay_mobile_free_bytes.
 #[unsafe(no_mangle)]
-pub extern "C" fn relay_mobile_take(handle: u64, kind: u32, length: *mut usize) -> *mut u8 {
+pub extern "C" fn relay_mobile_take(
+    handle: u64,
+    session_id: *const c_char,
+    kind: u32,
+    length: *mut usize,
+) -> *mut u8 {
     if length.is_null() {
         return std::ptr::null_mut();
     }
@@ -472,6 +497,8 @@ pub extern "C" fn relay_mobile_take(handle: u64, kind: u32, length: *mut usize) 
         let m = mobile(handle).ok()?;
         let guard = m.session.lock().ok()?;
         let session = guard.as_ref()?;
+        let id = uuid::Uuid::parse_str(&text(session_id).ok()?).ok()?;
+        session.check_id(id).ok()?;
         match kind {
             1 => session.frame(),
             2 => session.audio(),
@@ -507,6 +534,29 @@ pub extern "C" fn relay_mobile_free_bytes(ptr: *mut u8, length: usize) {
             drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
                 ptr, length,
             )));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_commands_require_an_explicit_id() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let commands = [
+            json!({"kind":"releaseInput"}),
+            json!({"kind":"input","input":{"type":"key","usage":4,"down":true}}),
+            json!({"kind":"clipboardText","text":"hello"}),
+            json!({"kind":"clipboardImage","width":1,"height":1,"rgba":"AAAAAA=="}),
+            json!({"kind":"upload","name":"file.txt"}),
+            json!({"kind":"library","request":{"kind":"list"}}),
+        ];
+        for mut command in commands {
+            assert!(serde_json::from_value::<Command>(command.clone()).is_err());
+            command["sessionId"] = json!(id);
+            assert!(serde_json::from_value::<Command>(command).is_ok());
         }
     }
 }

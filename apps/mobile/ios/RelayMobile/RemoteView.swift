@@ -165,6 +165,8 @@ private final class DisplaySurface: UIView {
     private var last = CGPoint.zero
     private var origin = CGPoint.zero
     private var held = false, multi = false, longPressed = false
+    private var pointerButtons = Set<String>()
+    private var keysDown = Set<Int>()
     private var hold: DispatchWorkItem?
 
     override init(frame: CGRect) {
@@ -179,9 +181,20 @@ private final class DisplaySurface: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     override var canBecomeFirstResponder: Bool { true }
-    override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { becomeFirstResponder() } }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { becomeFirstResponder() } else { releaseInput() }
+    }
     override func layoutSubviews() { super.layoutSubviews(); display.frame = bounds }
     private func button(_ name: String, _ down: Bool) { input?(["type":"button","button":name,"down":down]) }
+    private func syncPointer(_ mask: UIEvent.ButtonMask) {
+        var next = Set<String>()
+        if mask.contains(.primary) { next.insert("left") }
+        if mask.contains(.secondary) { next.insert("right") }
+        for name in pointerButtons.subtracting(next) { button(name,false) }
+        for name in next.subtracting(pointerButtons) { button(name,true) }
+        pointerButtons=next
+    }
     private func absolute(_ p: CGPoint) {
         guard remoteSize.width > 0, remoteSize.height > 0, bounds.width > 0, bounds.height > 0 else { return }
         let scale = min(bounds.width/remoteSize.width,bounds.height/remoteSize.height)
@@ -197,7 +210,10 @@ private final class DisplaySurface: UIView {
         guard let touch = touches.first else { return }
         let p = touch.location(in:self)
         if touch.type == .indirectPointer {
-            absolute(p); button(event?.buttonMask.contains(.secondary) == true ? "right":"left",true); held = true; return
+            absolute(p)
+            let mask=event?.buttonMask ?? []
+            syncPointer(mask.isEmpty ? .primary : mask)
+            return
         }
         if (event?.allTouches?.count ?? 1) > 1 {
             multi = true; hold?.cancel()
@@ -217,6 +233,9 @@ private final class DisplaySurface: UIView {
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let p = touches.first?.location(in:self) else { return }
+        if touches.first?.type == .indirectPointer {
+            absolute(p); syncPointer(event?.buttonMask ?? []); return
+        }
         if hypot(p.x-origin.x,p.y-origin.y) > 12 { hold?.cancel() }
         if multi {
             input?(["type":"scroll","vertical":Int(max(-1200,min(1200,(p.y-last.y)*4))),"horizontal":0])
@@ -227,6 +246,7 @@ private final class DisplaySurface: UIView {
         last = p
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touches.first?.type == .indirectPointer { syncPointer([]); return }
         hold?.cancel()
         if held { button("left",false); held = false }
         else if trackpad && !multi && !longPressed, let p = touches.first?.location(in:self), hypot(p.x-origin.x,p.y-origin.y) < 16 {
@@ -238,12 +258,18 @@ private final class DisplaySurface: UIView {
     func releaseInput() {
         hold?.cancel()
         if held { button("left",false); held = false }
+        syncPointer([])
+        for code in keysDown { input?(["type":"key","usage":code,"down":false]) }
+        keysDown.removeAll(); multi=false
     }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var handled = false
         for press in presses { if let key = press.key {
             let code = Int(key.keyCode.rawValue)
-            if code >= 4 && code <= 0xe7 { input?(["type":"key","usage":code,"down":true]); handled = true }
+            if code >= 4 && code <= 0xe7 {
+                if keysDown.insert(code).inserted { input?(["type":"key","usage":code,"down":true]) }
+                handled = true
+            }
         }}
         if !handled { super.pressesBegan(presses,with:event) }
     }
@@ -251,9 +277,16 @@ private final class DisplaySurface: UIView {
         var handled = false
         for press in presses { if let key = press.key {
             let code = Int(key.keyCode.rawValue)
-            if code >= 4 && code <= 0xe7 { input?(["type":"key","usage":code,"down":false]); handled = true }
+            if code >= 4 && code <= 0xe7 {
+                keysDown.remove(code); input?(["type":"key","usage":code,"down":false]); handled = true
+            }
         }}
         if !handled { super.pressesEnded(presses,with:event) }
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let handled = !keysDown.isEmpty
+        releaseInput()
+        if !handled { super.pressesCancelled(presses,with:event) }
     }
     func present(_ image: CVImageBuffer, pts: CMTime) {
         var description: CMVideoFormatDescription?
@@ -278,13 +311,14 @@ private final class VideoPump {
     private weak var surface: DisplaySurface?
     private let queue = DispatchQueue(label:"dev.relay.mobile.video",qos:.userInteractive)
     private let audioEnabled: Bool
+    private let session: String
     private let failure: (String) -> Void
     private var timer: DispatchSourceTimer?
     private var decoder: HardwareDecoder?
     private var audio: AudioOutput?
 
-    init(bridge: RelayBridge, surface: DisplaySurface, audio: Bool, failure: @escaping (String) -> Void) {
-        self.bridge=bridge; self.surface=surface; self.audioEnabled=audio; self.failure=failure
+    init(bridge: RelayBridge, session: String, surface: DisplaySurface, audio: Bool, failure: @escaping (String) -> Void) {
+        self.bridge=bridge; self.session=session; self.surface=surface; self.audioEnabled=audio; self.failure=failure
     }
     func start() {
         queue.async { [self] in
@@ -299,8 +333,8 @@ private final class VideoPump {
             source.setEventHandler { [weak self] in
                 guard let self else { return }
                 do {
-                    if let frame = self.bridge.take(1) { try self.decoder?.submit(frame) }
-                    if self.audioEnabled, let pcm = self.bridge.take(2) { self.audio?.play(pcm) }
+                    if let frame = self.bridge.take(1,session:self.session) { try self.decoder?.submit(frame) }
+                    if self.audioEnabled, let pcm = self.bridge.take(2,session:self.session) { self.audio?.play(pcm) }
                 } catch {
                     self.stop()
                     DispatchQueue.main.async { [failure = self.failure] in failure(error.localizedDescription) }
@@ -320,6 +354,7 @@ private final class VideoPump {
 
 struct RemoteSurface: UIViewRepresentable {
     let bridge: RelayBridge
+    let session: String
     let size: CGSize
     let audio: Bool
     let trackpad: Bool
@@ -336,7 +371,7 @@ struct RemoteSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view=DisplaySurface(frame:.zero)
         view.remoteSize=size; view.trackpad=trackpad; view.input=input
-        let pump=VideoPump(bridge:bridge,surface:view,audio:audio,failure:failure)
+        let pump=VideoPump(bridge:bridge,session:session,surface:view,audio:audio,failure:failure)
         context.coordinator.pump=pump; pump.start()
         return view
     }

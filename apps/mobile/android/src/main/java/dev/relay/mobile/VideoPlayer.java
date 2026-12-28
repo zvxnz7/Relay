@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 
 final class VideoPlayer {
     private final long handle;
+    private final String sessionId;
     private final Surface surface;
     private final int width, height;
     private final boolean audio;
@@ -23,8 +24,8 @@ final class VideoPlayer {
     private volatile boolean running;
     private Thread videoThread, audioThread;
 
-    VideoPlayer(long handle, Surface surface, int width, int height, boolean audio, Consumer<String> failure) {
-        this.handle = handle; this.surface = surface; this.width = width; this.height = height;
+    VideoPlayer(long handle, String sessionId, Surface surface, int width, int height, boolean audio, Consumer<String> failure) {
+        this.handle = handle; this.sessionId = sessionId; this.surface = surface; this.width = width; this.height = height;
         this.audio = audio; this.failure = failure;
     }
     void start() {
@@ -84,7 +85,7 @@ final class VideoPlayer {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         try {
             while (running && surface.isValid()) {
-                if (pending == null) pending = NativeBridge.take(handle,1);
+                if (pending == null) pending = NativeBridge.take(handle,sessionId,1);
                 if (pending != null) {
                     if (pending.length < 17) throw new IllegalStateException("Invalid video frame");
                     ByteBuffer header = ByteBuffer.wrap(pending).order(ByteOrder.BIG_ENDIAN);
@@ -136,7 +137,7 @@ final class VideoPlayer {
                 .setBufferSizeInBytes(Math.max(min,7680)).setTransferMode(AudioTrack.MODE_STREAM).build();
             track.play();
             while (running) {
-                byte[] pcm = NativeBridge.take(handle,2);
+                byte[] pcm = NativeBridge.take(handle,sessionId,2);
                 if (pcm == null) { sleep(); continue; }
                 int offset = 0;
                 while (running && offset < pcm.length) {

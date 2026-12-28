@@ -80,9 +80,10 @@ final class RelayBridge {
         return try json.withCString { try Self.result(relay_mobile_call(handle, $0)) }
     }
 
-    func take(_ kind: UInt32) -> Data? {
+    func take(_ kind: UInt32, session: String) -> Data? {
         var length = 0
-        guard let bytes = relay_mobile_take(handle, kind, &length), length > 0 else { return nil }
+        let pointer = session.withCString { relay_mobile_take(handle, $0, kind, &length) }
+        guard let bytes = pointer, length > 0 else { return nil }
         defer { relay_mobile_free_bytes(bytes, length) }
         return Data(bytes: bytes, count: length)
     }

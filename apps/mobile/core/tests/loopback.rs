@@ -211,6 +211,8 @@ async fn invitation_pins_identity_and_desktop_channels_work() {
     )
     .await
     .unwrap();
+    assert!(session.check_id(session.id()).is_ok());
+    assert!(session.check_id(uuid::Uuid::nil()).is_err());
     let frame = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some(frame) = session.frame() {

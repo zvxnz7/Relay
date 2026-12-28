@@ -11,7 +11,7 @@ struct Api {
     char *(*open)(const char *, const char *, const char *) = nullptr;
     char *(*call)(uint64_t, const char *) = nullptr;
     void (*close)(uint64_t) = nullptr;
-    uint8_t *(*take)(uint64_t, uint32_t, size_t *) = nullptr;
+    uint8_t *(*take)(uint64_t, const char *, uint32_t, size_t *) = nullptr;
     void (*free_string)(char *) = nullptr;
     void (*free_bytes)(uint8_t *, size_t) = nullptr;
     bool valid() const { return generate && open && call && close && take && free_string && free_bytes; }
@@ -65,10 +65,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_relay_mobile_NativeBridge_call(
     auto c = bytes(env,command);
     return string_result(env, api().call(static_cast<uint64_t>(handle),c.c_str()));
 }
-extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_relay_mobile_NativeBridge_take(JNIEnv *env, jclass, jlong handle, jint kind) {
-    if (!ready(env)) return nullptr;
+extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_relay_mobile_NativeBridge_take(JNIEnv *env, jclass, jlong handle, jstring session, jint kind) {
+    if (!ready(env) || !session) return nullptr;
+    const char *id = env->GetStringUTFChars(session,nullptr);
+    if (!id) return nullptr;
     size_t n = 0;
-    uint8_t *p = api().take(static_cast<uint64_t>(handle),static_cast<uint32_t>(kind),&n);
+    uint8_t *p = api().take(static_cast<uint64_t>(handle),id,static_cast<uint32_t>(kind),&n);
+    env->ReleaseStringUTFChars(session,id);
     if (!p) return nullptr;
     auto out = env->NewByteArray(static_cast<jsize>(n));
     if (out) env->SetByteArrayRegion(out,0,static_cast<jsize>(n),reinterpret_cast<jbyte *>(p));

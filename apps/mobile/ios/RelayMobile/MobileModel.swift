@@ -28,6 +28,7 @@ final class MobileModel: ObservableObject {
     @Published var hints: [HostHint] = []
     @Published var selected: TrustedHost?
     @Published var connected = false
+    @Published private(set) var sessionID: String?
     @Published var terminalActive = false
     @Published var pairingCode = ""
     @Published var showPairing = false
@@ -53,13 +54,19 @@ final class MobileModel: ObservableObject {
     @Published var inbox: [URL] = []
     private(set) var bridge: RelayBridge?
     private let worker = DispatchQueue(label:"dev.relay.mobile.operations")
+    private let staging = DispatchQueue(label:"dev.relay.mobile.staging",qos:.utility)
     private let inputQueue = DispatchQueue(label:"dev.relay.mobile.input",qos:.userInteractive)
     private let discovery = Discovery()
     private let directory: URL
     private var timer: Timer?
     private var foreground = false
+    private var connecting = false
+    private var terminalStarting = false
+    private var connectionAttempt = 0
+    private var terminalAttempt = 0
     private var routes: [String: [String: Any]] = [:]
     private var selectedRoute: [String: Any]?
+    private var librarySession: String?
     private var pendingRoute: [String: Any]?
     private var terminalData = Data()
     private var pasteCount = 0
@@ -80,14 +87,23 @@ final class MobileModel: ObservableObject {
     func active(_ active: Bool) {
         foreground = active
         if active { discovery.start(); pasteCount = UIPasteboard.general.changeCount }
-        else { discovery.stop(); if connected { disconnect() }; if terminalActive { stopTerminal() } }
+        else {
+            discovery.stop()
+            if connected || connecting { disconnect() }
+            if terminalActive || terminalStarting { stopTerminal() }
+        }
     }
     private func fast(_ command: [String: Any]) throws -> Any {
         guard let bridge else { throw RelayError("Relay is unavailable") }
         return try bridge.call(command)
     }
-    func run(_ command: [String: Any], completion: ((Any) throws -> Void)? = nil) {
-        guard let bridge else { error = "Relay is unavailable"; return }
+    func run(_ command: [String: Any], onFailure: ((Error) -> Void)? = nil,
+             completion: ((Any) throws -> Void)? = nil) {
+        guard let bridge else {
+            let failure=RelayError("Relay is unavailable")
+            if let onFailure { onFailure(failure) } else { error=failure.localizedDescription }
+            return
+        }
         worker.async { [weak self] in
             do {
                 let result = try bridge.call(command)
@@ -95,7 +111,9 @@ final class MobileModel: ObservableObject {
                     guard let self else { return }
                     do { try completion?(result) } catch { self.error = error.localizedDescription }
                 }
-            } catch { DispatchQueue.main.async { self?.error = error.localizedDescription } }
+            } catch { DispatchQueue.main.async {
+                if let onFailure { onFailure(error) } else { self?.error = error.localizedDescription }
+            } }
         }
     }
     private var enteredRoute: [String: Any]? {
@@ -120,8 +138,11 @@ final class MobileModel: ObservableObject {
         }
     }
     func select(_ device: TrustedHost) {
-        if connected && selected?.id != device.id { disconnect() }
-        if terminalActive && selected?.id != device.id { stopTerminal() }
+        if selected?.id != device.id {
+            if connected || connecting { disconnect() }
+            if terminalActive || terminalStarting { stopTerminal() }
+            control=false; clipboard=false; files=false; audio=false
+        }
         selected=device
         if let hint=hints.first(where: { $0.id == device.id }) { selectedRoute=["address":hint.address] }
         else { selectedRoute=routes[device.id] }
@@ -156,50 +177,78 @@ final class MobileModel: ObservableObject {
     }
     func pairCancel() { pendingRoute=nil; run(["kind":"pairCancel"]) }
     func forget(_ device: TrustedHost) {
-        if selected?.id == device.id { disconnect(); stopTerminal(); selected=nil; selectedRoute=nil }
+        if selected?.id == device.id {
+            disconnect(); stopTerminal(); selected=nil; selectedRoute=nil
+            control=false; clipboard=false; files=false; audio=false
+        }
         run(["kind":"forget","id":device.id]) { [weak self] _ in
             self?.routes.removeValue(forKey:device.id); self?.refreshDevices()
         }
     }
     func connect() {
         guard let selected else { error="Select a trusted device first"; return }
+        guard foreground, !connected, !connecting else { return }
+        connectionAttempt += 1
+        let attempt=connectionAttempt
+        connecting=true
         let options: [String:Any] = ["control":control,"clipboard":clipboard,"files":files,"audio":audio]
         detail="Connecting"
-        run(["kind":"connect","id":selected.id,"route":routeValue,"options":options]) { [weak self] _ in
-            guard let self else { return }
-            let state=try self.fast(["kind":"status"]) as? [String:Any] ?? [:]
-            self.connected=state["connected"] as? Bool ?? false
-            self.control=state["control"] as? Bool ?? false
-            self.clipboard=state["clipboard"] as? Bool ?? false
-            self.files=state["files"] as? Bool ?? false
-            self.audio=state["audio"] as? Bool ?? false
-            self.size=CGSize(width:CGFloat(state["width"] as? Int ?? 0),height:CGFloat(state["height"] as? Int ?? 0))
-            self.detail=state["detail"] as? String ?? "Connected"
-            self.pasteCount = -1
+        run(["kind":"connect","id":selected.id,"route":routeValue,"options":options], onFailure:{ [weak self] failure in
+            guard let self, self.connectionAttempt == attempt else { return }
+            self.connecting=false; self.detail="Disconnected"; self.error=failure.localizedDescription
+        }) { [weak self] value in
+            guard let self, self.connectionAttempt == attempt else { return }
+            guard self.foreground else { self.disconnect(); return }
+            self.connecting=false
+            do {
+                guard let response=value as? [String:Any], let id=response["sessionId"] as? String else {
+                    throw RelayError("Invalid session response")
+                }
+                let state=try self.fast(["kind":"status"]) as? [String:Any] ?? [:]
+                guard state["connected"] as? Bool == true else { throw RelayError("Desktop connection closed") }
+                self.sessionID=id; self.connected=true
+                self.control=state["control"] as? Bool ?? false
+                self.clipboard=state["clipboard"] as? Bool ?? false
+                self.files=state["files"] as? Bool ?? false
+                self.audio=state["audio"] as? Bool ?? false
+                self.size=CGSize(width:CGFloat(state["width"] as? Int ?? 0),height:CGFloat(state["height"] as? Int ?? 0))
+                self.detail=state["detail"] as? String ?? "Connected"
+                self.pasteCount = -1
+            } catch { self.disconnect(); throw error }
         }
     }
+
     func disconnect() {
-        connected=false; detail="Disconnected"
+        connectionAttempt += 1; connecting=false
+        connected=false; sessionID=nil; librarySession=nil; detail="Disconnected"
+        showLibraries=false; showPage=false
         run(["kind":"disconnect"])
     }
-    func input(_ event: [String: Any]) {
-        guard connected && control, let bridge else { return }
+    func input(_ event: [String: Any], session: String) {
+        guard connected && control, sessionID == session, let bridge else { return }
         guard outstandingInput < 128 else { error="Input queue overflow. Session closed."; disconnect(); return }
         outstandingInput += 1
         inputQueue.async { [weak self] in
-            do { _ = try bridge.call(["kind":"input","input":event]) }
-            catch { DispatchQueue.main.async { if self?.connected == true { self?.error=error.localizedDescription; self?.disconnect() } } }
+            do { _ = try bridge.call(["kind":"input","sessionId":session,"input":event]) }
+            catch { DispatchQueue.main.async {
+                if let self, self.sessionID == session { self.error=error.localizedDescription; self.disconnect() }
+            } }
             DispatchQueue.main.async { if let self { self.outstandingInput=max(0,self.outstandingInput-1) } }
         }
     }
-    func releaseInput() {
-        guard connected && control, let bridge else { return }
+    func releaseInput(session: String) {
+        guard connected && control, sessionID == session, let bridge else { return }
         inputQueue.async { [weak self] in
-            do { _ = try bridge.call(["kind":"releaseInput"]) }
-            catch { DispatchQueue.main.async { if self?.connected == true { self?.error=error.localizedDescription; self?.disconnect() } } }
+            do { _ = try bridge.call(["kind":"releaseInput","sessionId":session]) }
+            catch { DispatchQueue.main.async {
+                if let self, self.sessionID == session { self.error=error.localizedDescription; self.disconnect() }
+            } }
         }
     }
-    func key(_ usage: Int, _ down: Bool) { input(["type":"key","usage":usage,"down":down]) }
+    func key(_ usage: Int, _ down: Bool) {
+        guard let sessionID else { return }
+        input(["type":"key","usage":usage,"down":down],session:sessionID)
+    }
     func manage(_ request: Any) {
         guard let selected else { error="Select a trusted device first"; return }
         run(["kind":"manage","id":selected.id,"route":routeValue,"request":request]) { [weak self] value in
@@ -209,19 +258,43 @@ final class MobileModel: ObservableObject {
     }
     func startTerminal() {
         guard let selected else { error="Select a trusted device first"; return }
-        run(["kind":"terminalStart","id":selected.id,"route":routeValue,"shell":"default","rows":30,"cols":80]) { [weak self] _ in
-            self?.terminalData=Data(); self?.terminalText=""; self?.terminalActive=true
+        guard foreground, !terminalActive, !terminalStarting else { return }
+        terminalAttempt += 1
+        let attempt=terminalAttempt
+        terminalStarting=true
+        run(["kind":"terminalStart","id":selected.id,"route":routeValue,"shell":"default","rows":30,"cols":80],
+            onFailure:{ [weak self] failure in
+                guard let self, self.terminalAttempt == attempt else { return }
+                self.terminalStarting=false; self.error=failure.localizedDescription
+            }) { [weak self] _ in
+            guard let self, self.terminalAttempt == attempt else { return }
+            guard self.foreground else { self.stopTerminal(); return }
+            self.terminalStarting=false
+            self.terminalData=Data(); self.terminalText=""; self.terminalActive=true
         }
     }
-    func terminalInput(_ data: String) { run(["kind":"terminalInput","data":data]) }
-    func stopTerminal() { terminalActive=false; run(["kind":"terminalStop"]) }
-    func browseLibraries() { run(["kind":"library","request":["kind":"list"]]) }
+    func terminalInput(_ data: String) {
+        guard terminalActive else { return }
+        run(["kind":"terminalInput","data":data])
+    }
+    func stopTerminal() {
+        guard terminalActive || terminalStarting else { return }
+        terminalAttempt += 1; terminalStarting=false; terminalActive=false
+        run(["kind":"terminalStop"])
+    }
+    func browseLibraries() {
+        guard connected && files, let sessionID else { return }
+        librarySession=sessionID
+        run(["kind":"library","sessionId":sessionID,"request":["kind":"list"]])
+    }
     func browse(_ id: String, _ path: String, _ offset: Int = 0) {
+        guard connected && files, let session=librarySession, session == sessionID else { return }
         page.id=id; page.path=path; page.offset=offset
-        run(["kind":"library","request":["kind":"browse","id":id,"path":path,"offset":offset]])
+        run(["kind":"library","sessionId":session,"request":["kind":"browse","id":id,"path":path,"offset":offset]])
     }
     func download(_ id: String, _ path: String) {
-        run(["kind":"library","request":["kind":"download","id":id,"path":path]])
+        guard connected && files, let session=librarySession, session == sessionID else { return }
+        run(["kind":"library","sessionId":session,"request":["kind":"download","id":id,"path":path]])
     }
     func refreshInbox() {
         let root=directory.appendingPathComponent("inbox",isDirectory:true)
@@ -229,12 +302,12 @@ final class MobileModel: ObservableObject {
             .filter { (try? $0.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile) == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
-    func upload(_ url: URL) {
-        guard connected && files else { error="Connect with file exchange enabled first"; return }
+    func upload(_ url: URL, session: String) {
+        guard connected && files, sessionID == session else { error="The file exchange session has changed"; return }
         guard let bridge else { error="Relay is unavailable"; return }
         let scoped=url.startAccessingSecurityScopedResource()
         let root=directory.appendingPathComponent("outbox",isDirectory:true)
-        worker.async { [weak self] in
+        staging.async { [weak self] in
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
@@ -247,7 +320,7 @@ final class MobileModel: ObservableObject {
                 guard !FileManager.default.fileExists(atPath:destination.path) else { throw RelayError("File already exists in outbox") }
                 do {
                     try FileManager.default.copyItem(at:url,to:destination)
-                    _ = try bridge.call(["kind":"upload","name":name])
+                    _ = try bridge.call(["kind":"upload","sessionId":session,"name":name])
                 } catch {
                     if FileManager.default.fileExists(atPath:destination.path) {
                         do { try FileManager.default.removeItem(at:destination) }
@@ -265,7 +338,8 @@ final class MobileModel: ObservableObject {
             if connected {
                 let state=try fast(["kind":"status"]) as? [String:Any] ?? [:]
                 if state["connected"] as? Bool != true {
-                    connected=false; detail=state["detail"] as? String ?? "Disconnected"; error=detail
+                    let message=state["detail"] as? String ?? "Disconnected"
+                    disconnect(); error=message
                 } else { detail=state["detail"] as? String ?? "Connected" }
                 for _ in 0..<8 {
                     guard let event=try fast(["kind":"poll"]) as? [String:Any] else { break }
@@ -326,11 +400,12 @@ final class MobileModel: ObservableObject {
         }
     }
     private func syncPasteboard() throws {
+        guard let sessionID else { return }
         let board=UIPasteboard.general
         guard board.changeCount != pasteCount else { return }
         pasteCount=board.changeCount
         if let text=board.string, text.utf8.count <= 4*1024*1024 {
-            _ = try fast(["kind":"clipboardText","text":text]); return
+            _ = try fast(["kind":"clipboardText","sessionId":sessionID,"text":text]); return
         }
         guard let image=board.image else { return }
         let source=image.size
@@ -354,7 +429,7 @@ final class MobileModel: ObservableObject {
             let a=Int(rgba[i+3])
             for c in 0..<3 { rgba[i+c]=UInt8(min(255,(Int(rgba[i+c])*255+a/2)/a)) }
         }
-        _ = try fast(["kind":"clipboardImage","width":width,"height":height,"rgba":Data(rgba).base64EncodedString()])
+        _ = try fast(["kind":"clipboardImage","sessionId":sessionID,"width":width,"height":height,"rgba":Data(rgba).base64EncodedString()])
     }
     func typeText(_ text: String) {
         guard text.count <= 128 else { error="Type up to 128 characters at once"; return }

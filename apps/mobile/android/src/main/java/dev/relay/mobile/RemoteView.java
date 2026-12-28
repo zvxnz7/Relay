@@ -16,6 +16,7 @@ final class RemoteView extends FrameLayout implements SurfaceHolder.Callback {
     interface Input { void send(JSONObject event); }
     private final SurfaceView surface;
     private final long handle;
+    private final String sessionId;
     private final int width, height;
     private final boolean audio;
     private final Input input;
@@ -32,9 +33,9 @@ final class RemoteView extends FrameLayout implements SurfaceHolder.Callback {
         else { button("right",true); button("right",false); }
     };
 
-    RemoteView(Context context,long handle,int width,int height,boolean audio,Input input,Consumer<String> failure) {
+    RemoteView(Context context,long handle,String sessionId,int width,int height,boolean audio,Input input,Consumer<String> failure) {
         super(context);
-        this.handle=handle; this.width=width; this.height=height; this.audio=audio; this.input=input; this.failure=failure;
+        this.handle=handle; this.sessionId=sessionId; this.width=width; this.height=height; this.audio=audio; this.input=input; this.failure=failure;
         setBackgroundColor(0xff080c13);
         setFocusable(true);
         surface=new SurfaceView(context);
@@ -42,19 +43,24 @@ final class RemoteView extends FrameLayout implements SurfaceHolder.Callback {
         addView(surface);
     }
     void setTrackpad(boolean value) { trackpad=value; }
-    void close() {
+    void releaseInput() {
         handler.removeCallbacks(hold);
         if (held) { button("left",false); held=false; }
-        down=false;
+        for(int i=0;i<BUTTON_BITS.length;i++) if((buttons&BUTTON_BITS[i])!=0) button(BUTTON_NAMES[i],false);
+        buttons=0; down=false; multi=false; longPressed=false;
+    }
+    void close() {
+        releaseInput();
         if (player!=null) { player.stop(); player=null; }
     }
     @Override public void surfaceCreated(SurfaceHolder holder) {
         if (width <= 0 || height <= 0) { failure.accept("Invalid remote display size"); return; }
-        player=new VideoPlayer(handle,holder.getSurface(),width,height,audio,failure);
+        player=new VideoPlayer(handle,sessionId,holder.getSurface(),width,height,audio,failure);
         player.start();
     }
     @Override public void surfaceChanged(SurfaceHolder h,int format,int w,int hgt) {}
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        releaseInput();
         if (player!=null) { player.stop(); player=null; }
     }
     private int fittedWidth, fittedHeight;
@@ -125,14 +131,15 @@ final class RemoteView extends FrameLayout implements SurfaceHolder.Callback {
         }
         return true;
     }
+    private static final int[] BUTTON_BITS={MotionEvent.BUTTON_PRIMARY,MotionEvent.BUTTON_SECONDARY,
+        MotionEvent.BUTTON_TERTIARY,MotionEvent.BUTTON_BACK,MotionEvent.BUTTON_FORWARD};
+    private static final String[] BUTTON_NAMES={"left","right","middle","back","forward"};
     private int buttons;
     private boolean mouse(MotionEvent e) {
         absolute(e.getX(),e.getY());
-        int now=e.getButtonState();
-        int[] bits={MotionEvent.BUTTON_PRIMARY,MotionEvent.BUTTON_SECONDARY,MotionEvent.BUTTON_TERTIARY,
-            MotionEvent.BUTTON_BACK,MotionEvent.BUTTON_FORWARD};
-        String[] names={"left","right","middle","back","forward"};
-        for(int i=0;i<bits.length;i++) if((now&bits[i])!=(buttons&bits[i])) button(names[i],(now&bits[i])!=0);
+        int now=e.getActionMasked()==MotionEvent.ACTION_CANCEL?0:e.getButtonState();
+        for(int i=0;i<BUTTON_BITS.length;i++) if((now&BUTTON_BITS[i])!=(buttons&BUTTON_BITS[i]))
+            button(BUTTON_NAMES[i],(now&BUTTON_BITS[i])!=0);
         buttons=now;
         if(e.getActionMasked()==MotionEvent.ACTION_SCROLL) {
             int v=Math.round(e.getAxisValue(MotionEvent.AXIS_VSCROLL)*120);

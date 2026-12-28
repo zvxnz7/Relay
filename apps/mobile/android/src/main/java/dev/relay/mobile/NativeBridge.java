@@ -8,7 +8,7 @@ final class NativeBridge {
     private static native byte[] generate();
     private static native byte[] open(byte[] key, byte[] cert, byte[] directory);
     private static native byte[] call(long handle, byte[] command);
-    static native byte[] take(long handle, int kind);
+    static native byte[] take(long handle, String sessionId, int kind);
     static native void close(long handle);
 
     private static byte[] utf8(String value) { return value.getBytes(StandardCharsets.UTF_8); }
