@@ -179,7 +179,7 @@ export function useNativeFileDrop({
       disposed = true;
       unlisten?.();
     };
-  }, [copy, send, setFailure, zone]);
+  }, [copy, send, setFailure, setMessage, zone]);
 
   return { paths, notice, cancel, confirm };
 }

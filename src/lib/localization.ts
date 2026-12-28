@@ -6,6 +6,8 @@ export const LOCALE_KEY = "relay.locale.v1";
 
 const polish: Record<string, string> = {
   ...remoteDesktopPolish,
+  "An unexpected error occurred. Try again or open Settings to create a diagnostic report.":
+    "Wystąpił nieoczekiwany błąd. Spróbuj ponownie lub utwórz raport diagnostyczny w Ustawieniach.",
   "Primary navigation": "Nawigacja główna",
   "Manage paired computers, shortcuts and host permissions in":
     "Zarządzaj sparowanymi komputerami, skrótami i uprawnieniami hosta w sekcjach",

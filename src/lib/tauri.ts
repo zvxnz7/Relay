@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { availableMonitors, type Monitor } from "@tauri-apps/api/window";
+import { readLocale, translate } from "@/lib/localization";
 
 /**
  * Static information about the Relay application and the machine it runs on.
@@ -20,11 +21,21 @@ export function errorMessage(error: unknown): string {
     typeof error === "object" &&
     error !== null &&
     "message" in error &&
-    typeof error.message === "string"
+    typeof error.message === "string" &&
+    error.message.trim()
   ) {
     return error.message;
   }
-  return String(error);
+  if (typeof error === "string" && error.trim()) return error;
+  const fallback =
+    "An unexpected error occurred. Try again or open Settings to create a diagnostic report.";
+  try {
+    return typeof window === "undefined"
+      ? fallback
+      : translate(readLocale(window.localStorage), fallback);
+  } catch {
+    return fallback;
+  }
 }
 
 /** True when running inside the Tauri webview (as opposed to a plain browser). */
