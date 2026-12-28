@@ -45,7 +45,7 @@ const MAX_PENDING: usize = 64;
 pub struct InternetConfig {
     /// HTTPS URL of a self-hosted iroh relay.
     pub relay_url: String,
-    /// A host's short-lived routing ticket, supplied by the controller.
+    /// A host's routing ticket, supplied by the controller.
     #[serde(default)]
     pub ticket: String,
     /// Optional shared access token for the self-hosted relay.
