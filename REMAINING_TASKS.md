@@ -53,16 +53,17 @@ Implement and integrate comprehensive remote workstation and server management.
 
 Implementation is integrated and automated Windows and Linux checks cover
 sampling, native terminals, permission revocation and identity-bound process
-termination. Physical GPU sensors and real power transitions still require
-authorized hardware validation.
+termination. NVIDIA telemetry was validated on Windows. Linux sensor
+availability and real power transitions still require hardware validation.
 
 ## System monitoring
 
 - [x] Real CPU utilization and frequency. Available temperature sensors are
       reported by the host.
 - [x] RAM and swap usage.
-- [ ] GPU utilization, temperature, VRAM and power consumption where available.
-      NVML and Linux sysfs adapters are implemented. Physical GPU validation remains.
+- [x] GPU utilization, temperature, VRAM and power consumption where available.
+      Live Windows NVML readings passed on an RTX 4070. The Linux Intel test
+      host exposed its GPU identity without the requested sensor counters.
 - [x] Disk capacity and available throughput counters.
 - [x] Network throughput and interfaces.
 - [x] System uptime and hardware information.
@@ -85,8 +86,8 @@ authorized hardware validation.
 - [ ] Sleep and hibernation. Implemented, live transitions unverified.
 - [ ] Desktop locking. Implemented, interactive session unverified.
 - [x] Wake-on-LAN with a loopback packet test.
-- [ ] Scheduled power operations. Bounds and cancellation tested, execution
-      requires authorized hardware validation.
+- [ ] Scheduled power operations. Bounds, cancellation, revocation and execution
+      with a fake executor passed. Real transitions require hardware validation.
 - [x] Confirmation for disruptive operations.
 - [x] Capability detection and permission handling.
 

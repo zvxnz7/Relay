@@ -638,3 +638,15 @@ transport (see docs/ROADMAP.md M1).
   capabilities were disabled. Linux agent Clippy passed with warnings denied.
 - The test checks the X socket's process identity before resizing. Physical
   monitor disconnects and Windows display changes remain unverified.
+
+### Task 008 — Authorization and GPU monitoring follow-up
+
+- Management requests, running terminals and scheduled power operations now
+  recheck the authenticated certificate. Scheduled operations also check
+  shutdown before execution. Fake-executor tests cover completion, failure,
+  cancellation and revocation without changing the machine's power state.
+- Windows NVML returned live RTX 4070 utilization, temperature, VRAM and power
+  readings. Linux detected an Intel GPU without those sensor counters. NVML
+  initialization is retried after 30 seconds if unavailable at startup.
+- Focused Windows and Linux scheduler and monitoring tests passed. Windows
+  strict Clippy passed. Real power transitions remain unverified.

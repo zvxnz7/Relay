@@ -226,3 +226,8 @@ monitor identity cannot be matched safely. Stopping a session without a known
 identity clears the affected saved access conservatively. Saved listener intent
 is restored before the background maintenance loop starts so an immediate stop
 cannot re-arm it.
+
+Management requests, active terminals and scheduled power operations recheck
+the certificate originally authenticated for the session. A changed pin,
+revoked grant or revoked trust prevents a delayed power operation from running.
+Power lifecycle tests use an injected fake executor.
