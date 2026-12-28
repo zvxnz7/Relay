@@ -150,12 +150,11 @@ impl StagedFile {
 
 impl Drop for StagedFile {
     fn drop(&mut self) {
-        if let Some(path) = self.path.take() {
-            if let Err(error) = std::fs::remove_file(path) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    eprintln!("Could not remove a staged mobile file: {error}");
-                }
-            }
+        if let Some(path) = self.path.take()
+            && let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Could not remove a staged mobile file: {error}");
         }
     }
 }
