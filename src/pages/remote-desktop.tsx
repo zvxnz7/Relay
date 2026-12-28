@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Monitor, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -44,6 +44,16 @@ function hostAddress(
   return used.includes(port) ? "" : `${initial.slice(0, separator)}:${port}`;
 }
 
+const EMPTY_GRANTS = {
+  control: false,
+  gamepad: false,
+  clipboard: false,
+  files: false,
+  clipboardFiles: false,
+  audio: false,
+  microphone: false,
+};
+
 const permissions = [
   [
     "control",
@@ -53,7 +63,7 @@ const permissions = [
   [
     "gamepad",
     "Gamepad forwarding",
-    "Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time.",
+    "The first compatible controller is read without blocking local apps. Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time. Disconnect or stop sharing to end forwarding.",
   ],
   [
     "clipboard",
@@ -83,6 +93,7 @@ const permissions = [
 ] as const;
 function PairForm() {
   const { t } = useLocale();
+  const permissionId = useId();
   const { run, busy, live } = useSession();
   const displays = useSessionDisplays();
   const devices = useDevices();
@@ -107,15 +118,14 @@ function PairForm() {
   const [videoProfile, setVideoProfile] = useState<VideoProfile>("automatic");
   const [keyboardMapping, setKeyboardMapping] =
     useState<KeyboardMapping>("physical");
-  const [grants, setGrants] = useState({
-    control: false,
-    gamepad: false,
-    clipboard: false,
-    files: false,
-    clipboardFiles: false,
-    audio: false,
-    microphone: false,
-  });
+  const [grants, setGrants] = useState(EMPTY_GRANTS);
+  function resetPeerSettings() {
+    setGrants(EMPTY_GRANTS);
+    setKeepAvailable(false);
+    setAddress(null);
+    setTicket("");
+    setRelayToken("");
+  }
   const trusted = host
     ? hostStatus.status === "ready"
       ? hostStatus.data.trusted
@@ -205,21 +215,13 @@ function PairForm() {
                 variant={host === value ? "default" : "outline"}
                 aria-pressed={host === value}
                 onClick={() => {
+                  if (host === value) return;
                   setHost(value);
                   setRememberAccess(!value);
-                  setAddress(null);
+                  resetPeerSettings();
                   setPeer(
                     value ? (live.find((s) => s.host)?.peer ?? "") : null,
                   );
-                  setGrants({
-                    control: false,
-                    gamepad: false,
-                    clipboard: false,
-                    files: false,
-                    clipboardFiles: false,
-                    audio: false,
-                    microphone: false,
-                  });
                 }}
               >
                 {t(value ? "Share this PC" : "View another PC")}
@@ -233,10 +235,10 @@ function PairForm() {
               value={peer}
               onChange={(event) => {
                 const id = event.target.value;
+                if (id === peer) return;
                 setPeer(id);
-                if (!host && devices.status === "ready") {
-                  setAddress(null);
-                }
+                resetPeerSettings();
+                if (host) setRememberAccess(false);
               }}
             >
               <option value="">{t("Select a trusted computer")}</option>
@@ -247,6 +249,9 @@ function PairForm() {
               ))}
             </select>
           </label>
+          <p className="text-xs text-muted-foreground">
+            {t("Permissions reset when you change computers.")}
+          </p>
           {trusted.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {t("Pair a computer first in")}{" "}
@@ -294,7 +299,11 @@ function PairForm() {
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-center justify-between gap-3">
               <span>{t("Use self-hosted internet connectivity")}</span>
-              <Switch checked={internet} onCheckedChange={setInternet} />
+              <Switch
+                aria-label={t("Use self-hosted internet connectivity")}
+                checked={internet}
+                onCheckedChange={setInternet}
+              />
             </label>
             {internet && (
               <>
@@ -341,7 +350,10 @@ function PairForm() {
                     ? "Remember access on this computer"
                     : "Remember this connection",
                 )}
-                <span className="mt-1 block text-xs text-muted-foreground">
+                <span
+                  id={permissionId + "-remember"}
+                  className="mt-1 block text-xs text-muted-foreground"
+                >
                   {t(
                     host
                       ? "Allow this paired computer to reconnect with these permissions whenever Relay runs. Revoke access in Devices."
@@ -350,6 +362,12 @@ function PairForm() {
                 </span>
               </span>
               <Switch
+                aria-label={t(
+                  host
+                    ? "Remember access on this computer"
+                    : "Remember this connection",
+                )}
+                aria-describedby={permissionId + "-remember"}
                 checked={rememberAccess && !relayToken.trim()}
                 disabled={Boolean(relayToken.trim())}
                 onCheckedChange={setRememberAccess}
@@ -364,13 +382,18 @@ function PairForm() {
               <label className="flex items-start gap-4">
                 <span className="flex-1">
                   {t("Allow repeat connections")}
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span
+                    id={permissionId + "-repeat"}
+                    className="mt-1 block text-xs text-muted-foreground"
+                  >
                     {t(
                       "Keep this display available to the selected paired computer until you stop sharing or close Relay. The permissions below apply to each connection.",
                     )}
                   </span>
                 </span>
                 <Switch
+                  aria-label={t("Allow repeat connections")}
+                  aria-describedby={permissionId + "-repeat"}
                   checked={keepAvailable}
                   onCheckedChange={setKeepAvailable}
                 />
@@ -380,17 +403,23 @@ function PairForm() {
               <label key={key} className="flex items-start gap-4">
                 <span className="flex-1">
                   {t(title)}
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span
+                    id={permissionId + "-" + key}
+                    className="mt-1 block text-xs text-muted-foreground"
+                  >
                     {t(description)}
                   </span>
                 </span>
                 <Switch
                   aria-label={t(title)}
+                  aria-describedby={permissionId + "-" + key}
                   checked={grants[key]}
                   disabled={
                     (key === "clipboardFiles" &&
                       (!grants.clipboard || !grants.files)) ||
-                    (key === "gamepad" && !grants.gamepad && live.some((s) => s.gamepad))
+                    (key === "gamepad" &&
+                      !grants.gamepad &&
+                      live.some((s) => s.gamepad))
                   }
                   onCheckedChange={(v) =>
                     setGrants({
@@ -465,7 +494,7 @@ function PairForm() {
             ))}
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t(
-              "Both sides must enable each permission. During control, press Ctrl + Alt + Shift + F12 to end the session. Use only with a trusted computer.",
+              "Both sides must enable each permission. With keyboard and mouse control enabled, press Ctrl + Alt + Shift + F12 to end the session. Use only with a trusted computer.",
             )}
           </p>
           <Button type="submit" disabled={!valid || busy} className="w-full">
@@ -483,6 +512,7 @@ function PairForm() {
 }
 export function RemoteDesktopPage() {
   const { t } = useLocale();
+  const [params] = useSearchParams();
   const { session, sessions, selectSession, error, run, busy } = useSession();
   return (
     <div>
@@ -572,11 +602,13 @@ export function RemoteDesktopPage() {
                   ))}
                 </>
               )}
-              <p>
-                {t(
-                  "Press Ctrl + Alt + Shift + F12 during control for emergency release.",
-                )}
-              </p>
+              {s.control && (
+                <p>
+                  {t(
+                    "With keyboard and mouse control enabled, press Ctrl + Alt + Shift + F12 to end the session.",
+                  )}
+                </p>
+              )}
               {s.phase === "error" && (
                 <p role="alert" className="text-destructive">
                   {s.detail}
@@ -619,7 +651,11 @@ export function RemoteDesktopPage() {
             </CardContent>
           </Card>
         ))}
-        {session ? <PairForm /> : !session && !error ? t("Loading…") : null}
+        {session ? (
+          <PairForm key={params.toString()} />
+        ) : !session && !error ? (
+          t("Loading…")
+        ) : null}
       </div>
     </div>
   );

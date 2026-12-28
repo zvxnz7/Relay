@@ -200,7 +200,7 @@ export function FilesPage() {
             ) : (
               <>
                 <select
-                  aria-label="File session"
+                  aria-label={copy.sessionLabel}
                   className="w-full rounded-md border bg-background p-2 text-sm"
                   value={session.id}
                   onChange={(e) => {
@@ -295,7 +295,7 @@ export function FilesPage() {
                                   <Button
                                     type="button"
                                     variant="outline"
-                                    aria-label={`Drag downloaded ${entry.path}`}
+                                    aria-label={`${copy.dragDownloaded} ${entry.path}`}
                                     onPointerDown={(event) => {
                                       if (event.button !== 0) return;
                                       event.preventDefault();
@@ -312,7 +312,7 @@ export function FilesPage() {
                                       }
                                     }}
                                   >
-                                    <GripVertical /> Drag file
+                                    <GripVertical /> {copy.dragFile}
                                   </Button>
                                 )}
                               <Button
@@ -390,8 +390,8 @@ export function FilesPage() {
                     />
                   </p>
                   <Input
-                    aria-label="Local file path"
-                    placeholder="Absolute file path"
+                    aria-label={copy.pathLabel}
+                    placeholder={copy.pathPlaceholder}
                     value={fileForSession}
                     onChange={(e) =>
                       setFile({
@@ -413,7 +413,7 @@ export function FilesPage() {
                           })
                         ) {
                           setFile(null);
-                          setMessage("File queued");
+                          setMessage(copy.fileQueued);
                         }
                       })
                     }
