@@ -5269,7 +5269,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "dirs 6.0.0",
@@ -5305,7 +5305,7 @@ dependencies = [
 
 [[package]]
 name = "relay-agent"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bincode",
  "blake3",
@@ -5347,7 +5347,7 @@ dependencies = [
 
 [[package]]
 name = "relay-clipboard"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bincode",
  "blake3",
@@ -5369,7 +5369,7 @@ dependencies = [
 
 [[package]]
 name = "relay-connectivity"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -5394,7 +5394,7 @@ dependencies = [
 
 [[package]]
 name = "relay-controller"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirs 6.0.0",
  "hostname",
@@ -5416,7 +5416,7 @@ dependencies = [
 
 [[package]]
 name = "relay-discovery"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hostname",
  "if-addrs",
@@ -5427,7 +5427,7 @@ dependencies = [
 
 [[package]]
 name = "relay-files"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "cap-fs-ext",
@@ -5455,7 +5455,7 @@ dependencies = [
 
 [[package]]
 name = "relay-identity"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "dirs 6.0.0",
@@ -5473,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "relay-input"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crossbeam-channel",
  "evdev",
@@ -5490,7 +5490,7 @@ dependencies = [
 
 [[package]]
 name = "relay-instance"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fs2",
  "libc",
@@ -5500,7 +5500,7 @@ dependencies = [
 
 [[package]]
 name = "relay-media"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ashpd",
  "bytes",
@@ -5517,7 +5517,7 @@ dependencies = [
 
 [[package]]
 name = "relay-mobile-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.23.1",
  "bincode",
@@ -5541,7 +5541,7 @@ dependencies = [
 
 [[package]]
 name = "relay-pairing"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fs2",
  "hkdf",
@@ -5557,7 +5557,7 @@ dependencies = [
 
 [[package]]
 name = "relay-protocol"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "postcard",
  "serde",
@@ -5567,7 +5567,7 @@ dependencies = [
 
 [[package]]
 name = "relay-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "clap",
@@ -5583,7 +5583,7 @@ dependencies = [
 
 [[package]]
 name = "relay-transport"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "quinn",
  "relay-identity",

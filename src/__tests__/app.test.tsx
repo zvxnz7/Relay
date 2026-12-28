@@ -682,7 +682,7 @@ describe("Relay application shell", () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText("123456")).toBeVisible();
-    expect(screen.getByText("654321")).toBeVisible();
+    expect(await screen.findByText("654321")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Codes match" }));
     expect(invoke).toHaveBeenCalledWith("device_confirm", {
       deviceId: "b".repeat(64),
