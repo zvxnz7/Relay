@@ -193,4 +193,10 @@ and [platform support](../PLATFORMS.md).
 
 ## Repeating the review
 
+The 2026-12-28 Windows and Linux OSV checks covered 817 locked public crates
+with all workspace features. No in-scope vulnerabilities were reported.
+Bincode and Windows Chrono remain unmaintained. The opt-in relay server test
+dependencies introduced no additional OSV findings. The Zbus advisory remained
+outside both target graphs.
+
 Run npm audit and npm run audit:rust for each release target. Generate Cargo metadata with cargo metadata --locked --format-version 1 --filter-platform <target> and inspect package license and license_file fields. Follow the dependency edges for the intended application and enabled features, and inspect bundled native libraries and notices separately. Review the actual distribution notices, native runtime binaries and platform-specific graphs before publishing.

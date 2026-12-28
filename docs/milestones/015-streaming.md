@@ -20,6 +20,8 @@
 - The common X11 BGRA layout reuses the capture reply allocation. Decoded
   frames retain only the latest presentation candidate, while compressed
   packets remain ordered and bounded.
+- Fresh X11 images can be composited in place. A pristine image is retained
+  during cursor-only intervals and discarded on screen damage.
 - Layout changes release input and reconnect with fresh geometry after resolving
   the original display identity. An emergency stop prevents reconnection.
 
@@ -60,6 +62,29 @@ clipboard, files and audio are disabled. The test verifies the X socket belongs
 to the current user's Xvfb with the private authority and TCP disabled before
 changing its mode. Physical monitor
 disconnection and Windows resolution changes remain unverified.
+
+The private Xvfb cursor regression also moves the virtual pointer and changes
+the screen color. It checks that previous cursor positions remain pristine.
+
+## Linux software measurements
+
+On an i5-1240P, three interleaved four-second runs compared the previous X11
+capture cache with the updated cache. The test used private Xvfb, a full-screen
+color painter, composited cursors and native software H.264 encode/decode.
+Median results were as follows.
+
+| Profile  | Frames/s before → after | Source ms before → after | App RSS MiB before → after |
+| -------- | ----------------------: | -----------------------: | -------------------------: |
+| 1080p60  |           50.83 → 55.74 |            6.860 → 5.214 |                84.9 → 75.6 |
+| 1440p60  |           37.93 → 40.14 |            9.520 → 7.495 |              141.1 → 114.4 |
+| 4K60     |           14.79 → 15.73 |          25.393 → 23.043 |              247.3 → 217.0 |
+| 1080p120 |           68.19 → 75.46 |            5.306 → 3.653 |                85.3 → 77.4 |
+
+These short, sequential measurements exclude network transport and native
+presentation. RSS was sampled through `/proc` and can double-count shared
+pages. They do not establish sustained production streaming performance.
+The host could not access its GPU render device, so VA-API and QSV probes
+failed to initialize. No device permissions were changed.
 
 ## Limits and follow-up
 

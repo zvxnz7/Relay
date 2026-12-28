@@ -2,8 +2,14 @@
 use super::*;
 use std::{
     ffi::OsStr,
-    os::unix::ffi::OsStrExt,
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::{
+        fd::AsRawFd,
+        linux::net::SocketAddrExt,
+        unix::{
+            ffi::OsStrExt,
+            net::{SocketAddr as UnixAddress, UnixStream},
+        },
+    },
     process::Command,
     thread,
 };
@@ -27,36 +33,58 @@ fn private_xvfb() -> Result<()> {
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return Err("Invalid private display number".into());
     }
-    let socket = UnixStream::connect(format!("/tmp/.X11-unix/X{number}"))?;
-    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
-    let result = unsafe {
-        libc::getsockopt(
-            socket.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut credentials as *mut libc::ucred).cast(),
-            &mut length,
-        )
+    let verify_peer = |socket: &UnixStream| -> Result<libc::pid_t> {
+        let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+        let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
+        let result = unsafe {
+            libc::getsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&mut credentials as *mut libc::ucred).cast(),
+                &mut length,
+            )
+        };
+        if result != 0
+            || length as usize != std::mem::size_of_val(&credentials)
+            || credentials.uid != unsafe { libc::geteuid() }
+            || credentials.pid <= 0
+            || std::fs::read_to_string(format!("/proc/{}/comm", credentials.pid))?.trim() != "Xvfb"
+        {
+            return Err("Refusing to resize a display that is not this user's Xvfb".into());
+        }
+        let command = std::fs::read(format!("/proc/{}/cmdline", credentials.pid))?;
+        let args: Vec<_> = command.split(|&byte| byte == 0).collect();
+        let private_authority = args
+            .windows(2)
+            .any(|pair| pair[0] == b"-auth" && OsStr::from_bytes(pair[1]) == authority.as_os_str());
+        let no_tcp = args
+            .windows(2)
+            .any(|pair| pair[0] == b"-nolisten" && pair[1] == b"tcp");
+        let tcp_enabled = args
+            .windows(2)
+            .any(|pair| pair[0] == b"-listen" && pair[1] == b"tcp");
+        if !private_authority || !no_tcp || tcp_enabled {
+            return Err(
+                "Refusing to resize an Xvfb without the private authority and TCP disabled".into(),
+            );
+        }
+        Ok(credentials.pid)
     };
-    if result != 0
-        || credentials.uid != unsafe { libc::geteuid() }
-        || std::fs::read_to_string(format!("/proc/{}/comm", credentials.pid))?.trim() != "Xvfb"
-    {
-        return Err("Refusing to resize a display that is not this user's Xvfb".into());
-    }
-    let command = std::fs::read(format!("/proc/{}/cmdline", credentials.pid))?;
-    let args: Vec<_> = command.split(|&byte| byte == 0).collect();
-    let private_authority = args
-        .windows(2)
-        .any(|pair| pair[0] == b"-auth" && OsStr::from_bytes(pair[1]) == authority.as_os_str());
-    let no_tcp = args
-        .windows(2)
-        .any(|pair| pair[0] == b"-nolisten" && pair[1] == b"tcp");
-    if !private_authority || !no_tcp {
-        return Err(
-            "Refusing to resize an Xvfb without the private authority and TCP disabled".into(),
-        );
+    let socket_name = format!("/tmp/.X11-unix/X{number}");
+    let socket = UnixStream::connect(&socket_name)?;
+    let pid = verify_peer(&socket)?;
+    // X11 clients may prefer the abstract socket. It must identify the same server.
+    let abstract_address = UnixAddress::from_abstract_name(socket_name.as_bytes())?;
+    match UnixStream::connect_addr(&abstract_address) {
+        Ok(socket) if verify_peer(&socket)? == pid => {}
+        Ok(_) => return Err("The private X11 sockets have different servers".into()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(error) => return Err(error.into()),
     }
     Ok(())
 }

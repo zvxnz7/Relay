@@ -234,7 +234,9 @@ Enable Relay to connect computers outside the same local network without requiri
 - [ ] NAT traversal.
 - [ ] UDP hole punching.
 - [x] Connectivity negotiation through iroh.
-- [x] Encrypted relay fallback implemented. Independent networks remain unverified.
+- [x] Encrypted relay fallback implemented. A private HTTPS relay test verified
+      token rejection, relay-only routing and host restart. Independent
+      networks remain unverified.
 - [ ] CGNAT compatibility through fallback mechanisms.
 - [ ] Restrictive network compatibility.
 - [x] Automatic connection path selection.
@@ -242,7 +244,9 @@ Enable Relay to connect computers outside the same local network without requiri
 - [x] Adaptive bitrate based on measured RTT and path changes.
 - [x] Bandwidth and latency measurements on the tunnel.
 - [x] Connection type indicators in the UI.
-- [x] Self-hostable rendezvous and relay infrastructure. Deployment remains unverified.
+- [x] Self-hostable rendezvous and relay infrastructure. The upstream CLI
+      rejected missing tokens with the example configuration. Docker deployment
+      remains unverified.
 - [x] Docker deployment documentation.
 - [x] Abuse prevention and resource limits.
 

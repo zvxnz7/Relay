@@ -650,3 +650,25 @@ transport (see docs/ROADMAP.md M1).
   initialization is retried after 30 seconds if unavailable at startup.
 - Focused Windows and Linux scheduler and monitoring tests passed. Windows
   strict Clippy passed. Real power transitions remain unverified.
+
+### Task 011 — Self-hosted HTTPS relay validation
+
+- Fixed the example relay configuration to require an access token. The
+  upstream default otherwise allows all clients.
+- A private HTTPS relay test passed certificate and token rejection, relay-only
+  routing, persisted host restart and pinned inner QUIC exchange. A separate
+  upstream CLI test confirmed the example rejects missing and empty tokens.
+- The connectivity suite passed 9 tests with one opt-in CLI test. The CLI
+  test passed separately. Docker, independent networks and NAT remain open.
+
+### Task 015 — X11 capture performance
+
+- Retain pristine X11 images only during cursor-only intervals. A private
+  Xvfb regression checks cursor movement and screen damage for ghost pixels.
+- Three paired short runs improved median 1080p60 capture and software codec
+  throughput from 50.83 to 55.74 fps. The 4K60 result was 14.79 to 15.73 fps.
+  Measurements exclude network and presentation. GPU device access was
+  unavailable on the Linux test host. See [streaming validation](docs/milestones/015-streaming.md).
+- Linux media tests and strict Clippy passed. The software decoder regression
+  now permits intentional eviction of stale frames while checking order,
+  timestamp mapping and delivery of the final frame.
