@@ -2,6 +2,7 @@ use crate::{MediaError, Result};
 use std::{
     collections::VecDeque,
     sync::{Condvar, Mutex},
+    time::Duration,
 };
 
 /// A bounded queue that evicts the oldest item on overflow. Use only before encoding.
@@ -76,6 +77,19 @@ impl<T> LatestQueue<T> {
         }
     }
 
+    /// Wait for an item until the timeout or closure. Queued items are drained
+    /// after closure, just as with pop.
+    pub fn pop_timeout(&self, timeout: Duration) -> Option<T> {
+        let state = self.state.lock().expect("queue mutex poisoned");
+        let (mut state, _) = self
+            .ready
+            .wait_timeout_while(state, timeout, |state| {
+                state.items.is_empty() && !state.closed
+            })
+            .expect("queue mutex poisoned");
+        state.items.pop_front()
+    }
+
     /// Stop accepting input and drain items already queued.
     pub fn close(&self) {
         let mut state = self.state.lock().expect("queue mutex poisoned");
@@ -115,6 +129,17 @@ mod tests {
         queue.push(1).unwrap();
         queue.abort();
         assert_eq!(queue.pop(), None);
+    }
+
+    #[test]
+    fn timed_pop_drains_latest_and_observes_close() {
+        let queue = LatestQueue::new(1).unwrap();
+        assert_eq!(queue.pop_timeout(Duration::ZERO), None);
+        queue.push(1).unwrap();
+        assert!(queue.push(2).unwrap());
+        queue.close();
+        assert_eq!(queue.pop_timeout(Duration::ZERO), Some(2));
+        assert_eq!(queue.pop_timeout(Duration::from_secs(60)), None);
     }
 
     #[test]
