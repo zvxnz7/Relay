@@ -20,6 +20,11 @@ android {
     externalNativeBuild {
         cmake { path file("src/main/cpp/CMakeLists.txt") }
     }
+    // cargo-ndk also copies the iroh crates' unused cdylibs. The mobile core
+    // links them statically and has no DT_NEEDED dependency on these files.
+    packaging {
+        jniLibs { excludes += ["**/libiroh.so", "**/libiroh_relay.so"] }
+    }
     sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("rustJniLibs"))
 }
 
