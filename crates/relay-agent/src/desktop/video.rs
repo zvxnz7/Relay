@@ -91,6 +91,12 @@ impl VideoEncoder {
         }
         Ok(Self::H264(Encoder::new(config)?))
     }
+    fn output_ready(&self) -> Result<Arc<tokio::sync::Notify>> {
+        Ok(match self {
+            Self::H264(e) => e.output_ready()?,
+            Self::Advanced(_, e) => e.output_ready()?,
+        })
+    }
     fn codec(&self) -> VideoCodec {
         match self {
             Self::H264(_) => VideoCodec::H264,
@@ -122,6 +128,32 @@ impl VideoEncoder {
             Self::Advanced(_, e) => e.set_bitrate(rate)?,
         };
         Ok(())
+    }
+}
+
+struct FrameRate {
+    since: Instant,
+    count: u32,
+}
+
+impl FrameRate {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            count: 0,
+        }
+    }
+
+    fn sample(&mut self, now: Instant) -> Option<u32> {
+        self.count += 1;
+        let elapsed = now.duration_since(self.since);
+        if elapsed < SECOND {
+            return None;
+        }
+        let fps = (f64::from(self.count) / elapsed.as_secs_f64()).round() as u32;
+        self.count = 0;
+        self.since = now;
+        Some(fps)
     }
 }
 
@@ -169,44 +201,58 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
     let mut adaptive = super::adaptive::AdaptiveRate::new(target);
     let mut last_submit: Option<Instant> = None;
     let mut last_sample = Instant::now();
-    update(state, |s| s.video_bitrate = Some(bitrate));
+    let mut rate = FrameRate::new();
+    update(state, |s| {
+        s.video_bitrate = Some(bitrate);
+        s.video_fps = None;
+    });
     loop {
-        tick.tick().await;
-        if last_sample.elapsed() >= 2 * SECOND {
-            last_sample = Instant::now();
-            let (path, rtt) = network
-                .map(|network| {
-                    let path = network.stats();
-                    (path.kind, path.rtt_ms)
-                })
-                .unwrap_or_else(|| ("direct".into(), Some(connection.rtt().as_millis() as u64)));
-            adaptive.observe(&path, rtt);
-            let next_rate = adaptive.target().min(lease.limit()?);
-            if next_rate != bitrate {
-                encoder.set_bitrate(next_rate)?;
-                bitrate = next_rate;
-                update(state, |s| s.video_bitrate = Some(bitrate));
-            }
-        }
-        let changed = if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
-            if frame.size != display.size {
-                return Err(super::DisplayChanged.into());
-            }
-            latest = Some(frame.with_cursor_composited());
-            true
-        } else {
-            false
+        // Send completed frames immediately, without advancing the capture clock.
+        let signal = encoder.output_ready()?;
+        let capture_due = tokio::select! {
+            _ = tick.tick() => true,
+            _ = signal.notified() => false,
         };
-        // Repeat static frames occasionally to flush parsers and preserve liveness.
-        let heartbeat = last_submit.is_none_or(|last| last.elapsed() >= Duration::from_millis(125));
-        if (changed || heartbeat)
-            && let Some(frame) = &mut latest
-        {
-            seq += 1;
-            frame.sequence = seq;
-            frame.timestamp = MediaTime::from_duration(start.elapsed());
-            encoder.submit(frame.clone())?;
-            last_submit = Some(Instant::now());
+        if capture_due {
+            if last_sample.elapsed() >= 2 * SECOND {
+                last_sample = Instant::now();
+                let (path, rtt) = network
+                    .map(|network| {
+                        let path = network.stats();
+                        (path.kind, path.rtt_ms)
+                    })
+                    .unwrap_or_else(|| {
+                        ("direct".into(), Some(connection.rtt().as_millis() as u64))
+                    });
+                adaptive.observe(&path, rtt);
+                let next_rate = adaptive.target().min(lease.limit()?);
+                if next_rate != bitrate {
+                    encoder.set_bitrate(next_rate)?;
+                    bitrate = next_rate;
+                    update(state, |s| s.video_bitrate = Some(bitrate));
+                }
+            }
+            let changed = if let Some(frame) = capture.next_frame(Duration::from_millis(1))? {
+                if frame.size != display.size {
+                    return Err(super::DisplayChanged.into());
+                }
+                latest = Some(frame.with_cursor_composited());
+                true
+            } else {
+                false
+            };
+            // Repeat static frames occasionally to flush parsers and preserve liveness.
+            let heartbeat =
+                last_submit.is_none_or(|last| last.elapsed() >= Duration::from_millis(125));
+            if (changed || heartbeat)
+                && let Some(frame) = &mut latest
+            {
+                seq += 1;
+                frame.sequence = seq;
+                frame.timestamp = MediaTime::from_duration(start.elapsed());
+                encoder.submit(frame.clone())?;
+                last_submit = Some(Instant::now());
+            }
         }
         while let Some(frame) = encoder.receive()? {
             tokio::time::timeout(2 * SECOND, write_frame(&mut tx, encoder.codec(), &frame))
@@ -215,6 +261,9 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
             last_packet = Instant::now();
             update(state, |s| {
                 s.frames += 1;
+                if let Some(fps) = rate.sample(last_packet) {
+                    s.video_fps = Some(fps);
+                }
                 if s.frames == 1 {
                     s.detail = format!("Sharing · {} · {}", encoder.codec().name(), encoder.name());
                 }
@@ -239,7 +288,9 @@ pub async fn view(
     config.mode = WindowMode::Borderless;
     config.vsync = false;
     let mut renderer = NativeRenderer::open(config)?;
-    let mut decoder = None;
+    let mut decoder: Option<Decoder> = None;
+    let mut rate = FrameRate::new();
+    update(state, |s| s.video_fps = None);
     let mut selected = None;
     let mut tick = interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -249,50 +300,70 @@ pub async fn view(
         let next = read_frame(&mut rx, size);
         tokio::pin!(next);
         loop {
+            let signal = decoder.as_ref().map(Decoder::output_ready).transpose()?;
+            // Keep the read future pinned across wakeups. Dropping a partial
+            // QUIC read would lose the frame boundary.
             tokio::select! {
-                packet=&mut next, if pending.is_none()=>{
+                packet = &mut next, if pending.is_none() => {
                     let (codec, frame) = packet?;
                     accept_codec(&mut selected, supported, codec)?;
-                    pending=Some(frame);break
-                }
-                _=tick.tick()=>{
-                    if !renderer.poll()? {return Ok(())}
-                    if renderer.client_bounds()?!=display.bounds{return Err(super::DisplayChanged.into())}
-                    if last.elapsed()>if *active.borrow(){2*SECOND}else{30*SECOND}{return Err(super::Interrupted.into())}
-                    if let Some(decoder)=&mut decoder {
-                        let decoder:&mut Decoder=decoder;
-                        let mut newest=None;
-                        while let Some(decoded)=decoder.receive(ZERO)?{newest=Some(decoded.frame)}
-                        if let Some(frame)=newest {
-                            renderer.present(&frame,None)?;
-                            if let Some(clock)=&clock {
-                                clock.send_replace(Some((frame.timestamp, Instant::now())));
-                            }
-                            last=Instant::now();
-                            if !*active.borrow(){active.send(true)?;}
-                            update(state,|s|{s.frames+=1;if s.frames==1{s.detail=format!("Viewing · {}",selected.map_or("video", |c| c.name()));}});
-                        }
-                        if let Some(frame)=pending.as_ref(){
-                            match decoder.submit(frame){
-                                Ok(())=>pending=None,
-                                Err(relay_media::MediaError::Backpressure)=>{},
-                                Err(e)=>return Err(e.into())
-                            }
-                        }
+                    if decoder.is_none() {
+                        let config = frame.config.clone().ok_or("Missing video configuration")?;
+                        decoder = Some(Decoder::new_for_codec(config, DecoderBackend::Auto, codec)?);
                     }
+                    pending = Some(frame);
+                }
+                _ = async {
+                    if let Some(signal) = signal {
+                        signal.notified().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {}
+                _ = tick.tick() => {
+                    if !renderer.poll()? {return Ok(())}
+                    if renderer.client_bounds()? != display.bounds {return Err(super::DisplayChanged.into())}
+                    if last.elapsed() > if *active.borrow(){2*SECOND}else{30*SECOND}{return Err(super::Interrupted.into())}
                 }
             }
-        }
-        if decoder.is_none() {
-            let config = pending
-                .as_ref()
-                .and_then(|f| f.config.clone())
-                .ok_or("Missing video configuration")?;
-            decoder = Some(Decoder::new_for_codec(
-                config,
-                DecoderBackend::Auto,
-                selected.ok_or("Missing video codec")?,
-            )?);
+            let Some(decoder) = &mut decoder else {
+                continue;
+            };
+            let mut newest = None;
+            while let Some(decoded) = decoder.receive(ZERO)? {
+                newest = Some(decoded.frame)
+            }
+            if let Some(frame) = newest {
+                renderer.present(&frame, None)?;
+                last = Instant::now();
+                if let Some(clock) = &clock {
+                    clock.send_replace(Some((frame.timestamp, last)));
+                }
+                if !*active.borrow() {
+                    active.send(true)?;
+                }
+                update(state, |s| {
+                    s.frames += 1;
+                    if let Some(fps) = rate.sample(last) {
+                        s.video_fps = Some(fps);
+                    }
+                    if s.frames == 1 {
+                        s.detail = format!("Viewing · {}", selected.map_or("video", |c| c.name()));
+                    }
+                });
+            }
+            // Only advance to the next read once this packet has been
+            // accepted, preserving dependencies under decoder backpressure.
+            if let Some(frame) = pending.as_ref() {
+                match decoder.submit(frame) {
+                    Ok(()) => {
+                        pending = None;
+                        break;
+                    }
+                    Err(relay_media::MediaError::Backpressure) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
         }
     }
 }
@@ -308,6 +379,16 @@ fn accept_codec(selected: &mut Option<VideoCodec>, supported: u8, codec: VideoCo
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frame_rate_uses_elapsed_time_and_resets() {
+        let mut rate = FrameRate::new();
+        let start = rate.since;
+        for _ in 0..59 {
+            assert_eq!(rate.sample(start), None);
+        }
+        assert_eq!(rate.sample(start + SECOND), Some(60));
+        assert_eq!(rate.sample(start + SECOND * 2), Some(1));
+    }
     #[test]
     fn rejects_unadvertised_and_changing_codecs() {
         let mut selected = None;

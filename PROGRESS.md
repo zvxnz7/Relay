@@ -737,3 +737,12 @@ transport (see docs/ROADMAP.md M1).
   A regression test verifies one device fetch when navigating from Overview.
 - Windows development launch, frontend build and 72 frontend tests passed.
   Physical two-PC latency and frame rate were not measured.
+
+### 0.2.0 performance preview
+
+- Added immediate packet submission and codec output wakeups while keeping
+  bounded queues and the existing window responsiveness checks.
+- Added per-session FPS, grouped permissions and moved session actions up.
+- Bundled OpenH264 notification and reconfiguration tests and a synthetic
+  NVIDIA NVENC round trip passed on Windows. The Rust workspace suite and
+  strict Clippy passed. Two-PC latency and physical input remain unverified.

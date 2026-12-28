@@ -231,3 +231,10 @@ in explicitly authorized desktop sessions.
 - [done] Repair Windows pointer anchoring and add native screen cycling.
 - [ ] Validate physical keyboard, mouse, screen switching and capture between
       two computers. Validate signed release installation and updater on both OSes.
+
+## 0.2.0 performance preview
+
+- [done] Decouple video output from capture and presentation polling.
+- [done] Show measured sent and presented FPS alongside session controls.
+- [ ] Benchmark physical input-to-display latency and sustained frame pacing
+      on two Windows PCs. Evaluate GPU surface sharing separately.

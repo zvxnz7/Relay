@@ -538,6 +538,40 @@ export function RemoteDesktopPage() {
               <CardDescription>{s.detail}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
+              {s.phase !== "error" && (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={session?.id === s.id}
+                    onClick={() => selectSession(s.id)}
+                  >
+                    {t("Select session")}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => void run("session_stop", { id: s.id })}
+                  >
+                    {t(
+                      s.host ? "Stop sharing and revoke access" : "Disconnect",
+                    )}
+                  </Button>
+                  {s.host && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run("session_stop", {
+                          id: s.id,
+                          forgetAccess: false,
+                        })
+                      }
+                    >
+                      {t("Pause sharing")}
+                    </Button>
+                  )}
+                </div>
+              )}
               {!s.host &&
                 s.remotePort &&
                 devices.status === "ready" &&
@@ -582,6 +616,11 @@ export function RemoteDesktopPage() {
               {s.phase === "connected" && (
                 <>
                   <p>
+                    {s.videoFps != null && (
+                      <span className="mr-3 font-medium tabular-nums">
+                        {s.videoFps} FPS
+                      </span>
+                    )}
                     {s.frames} {t(s.host ? "frames sent" : "frames presented")}
                   </p>
                   {s.videoBitrate && (
@@ -615,11 +654,25 @@ export function RemoteDesktopPage() {
                       {t("Audio unavailable")} · {s.audioError}
                     </p>
                   )}
-                  {permissions.map(([key, title]) => (
-                    <p key={key}>
-                      {t(title)} · {t(s[key] ? "Enabled" : "Off")}
-                    </p>
-                  ))}
+                  <ul className="grid gap-x-5 gap-y-1 rounded-lg border p-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
+                    {permissions.map(([key, title]) => (
+                      <li
+                        key={key}
+                        className="flex items-center justify-between gap-2 py-1"
+                      >
+                        <span>{t(title)}</span>
+                        <span
+                          className={
+                            s[key]
+                              ? "font-medium text-primary"
+                              : "text-muted-foreground"
+                          }
+                        >
+                          {t(s[key] ? "Enabled" : "Off")}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </>
               )}
               {s.control && (
@@ -633,40 +686,6 @@ export function RemoteDesktopPage() {
                 <p role="alert" className="text-destructive">
                   {s.detail}
                 </p>
-              )}
-              {s.phase !== "error" && (
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    disabled={session?.id === s.id}
-                    onClick={() => selectSession(s.id)}
-                  >
-                    {t("Select session")}
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => void run("session_stop", { id: s.id })}
-                  >
-                    {t(
-                      s.host ? "Stop sharing and revoke access" : "Disconnect",
-                    )}
-                  </Button>
-                  {s.host && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void run("session_stop", {
-                          id: s.id,
-                          forgetAccess: false,
-                        })
-                      }
-                    >
-                      {t("Pause sharing")}
-                    </Button>
-                  )}
-                </div>
               )}
             </CardContent>
           </Card>

@@ -281,6 +281,8 @@ describe("Relay application shell", () => {
         phase: "connected",
         host: false,
         display: "Left",
+        videoFps: 59,
+        frames: 235,
         detail: "Viewing",
         peer: "a",
       },
@@ -298,6 +300,8 @@ describe("Relay application shell", () => {
     render(<App />);
     expect(await screen.findByText("Viewing · Left")).toBeVisible();
     expect(screen.getByText("Viewing · Right")).toBeVisible();
+    expect(screen.getByText("59 FPS")).toBeVisible();
+    expect(screen.getAllByText(/^[0-9]+ FPS$/)).toHaveLength(1);
     await user.click(
       screen.getAllByRole("button", { name: "Select session" })[1]!,
     );

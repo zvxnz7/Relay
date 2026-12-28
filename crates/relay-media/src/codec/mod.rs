@@ -581,6 +581,13 @@ impl Encoder {
         Ok(())
     }
 
+    /// Single consumer wakeup. Drain available output and acquire a fresh
+    /// signal after any operation that might replace the codec process.
+    pub fn output_ready(&self) -> Result<std::sync::Arc<tokio::sync::Notify>> {
+        let pipe = self.pipe.as_ref().ok_or(MediaError::Closed)?;
+        Ok(pipe.ready.clone())
+    }
+
     pub fn receive(&mut self, timeout: Duration) -> Result<Option<EncodedFrame>> {
         let Some(output) = self
             .pipe
@@ -986,6 +993,13 @@ impl Decoder {
             DecodeHistory::remember(&mut self.history, frame);
         }
         Ok(())
+    }
+
+    /// Single consumer wakeup. Drain available output and acquire a fresh
+    /// signal after any operation that might replace the codec process.
+    pub fn output_ready(&self) -> Result<std::sync::Arc<tokio::sync::Notify>> {
+        let pipe = &self.pipe;
+        Ok(pipe.ready.clone())
     }
 
     pub fn receive(&mut self, timeout: Duration) -> Result<Option<DecodedFrame>> {

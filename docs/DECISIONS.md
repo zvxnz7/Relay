@@ -701,3 +701,12 @@ Suppress frames already presented during the replay.
 even when its generic hardware detection succeeds. A software fallback keeps
 headless and unsupported devices usable while retaining hardware acceleration
 on supported systems. If the bounded history has overflowed, report the error.
+
+## D055 - Wake video consumers on codec output
+
+Each FFmpeg pipe signals its single consumer after enqueueing a packet or
+decoded frame. The consumer drains the queue because notifications may
+coalesce. Capture retains its configured rate. The viewer keeps a pinned
+network read across wakeups and stops reading under decoder backpressure.
+The existing timer still services window events, recovery and timeouts.
+No network message or trust decision changes.

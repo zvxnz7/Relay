@@ -1,9 +1,18 @@
 # Relay development preview
 
-This describes the current 0.1.2 development source. It is not a published or
+This describes the current 0.2.0 development source. It is not a published or
 signed release announcement. See the [user guide](USER_GUIDE.md) for setup.
 
 ## What's new
+
+- Open a trusted direct connection from Overview. Find session actions at
+  the top of each Remote Desktop card and review permissions in a compact list.
+- Relay sends completed video packets and presents decoded frames on codec
+  notifications. The viewer submits incoming packets immediately when the
+  decoder has capacity. Capture rate limits and authorization are unchanged.
+- Remote Desktop shows measured sent or presented FPS after a sampling
+  interval. Static screens can show a low rate because Relay repeats unchanged
+  content only occasionally. This counter does not measure input latency.
 
 - Connect to an explicitly authorized host from **Devices** in one click.
   Choose a shared screen or cycle screens with Ctrl+Alt+Page Up/Down on

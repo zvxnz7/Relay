@@ -229,7 +229,9 @@ fn software_roundtrip(kind: EncoderKind) {
 
     encoder.request_keyframe().unwrap();
     encoder.submit(frame(size, 6)).unwrap();
+    let encoded = encoder.output_ready().unwrap();
     let forced = finish_encoder(&mut encoder);
+    assert_signalled(&encoded);
     assert_eq!(forced.len(), 1);
     assert!(forced[0].keyframe);
     encoder.set_bitrate(800_000).unwrap();
@@ -243,11 +245,13 @@ fn software_roundtrip(kind: EncoderKind) {
     // Finishing closes the decoder. Reset it before testing a new configuration.
     decoder.reset(packets[0].config.clone().unwrap()).unwrap();
     decoder.submit(&changed[0]).unwrap();
+    let decoded = decoder.output_ready().unwrap();
     decoder.finish();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(frame) = decoder.receive(Duration::from_millis(100)).unwrap() {
             assert_eq!(frame.frame.size, larger);
+            assert_signalled(&decoded);
             break;
         }
         assert!(!decoder.is_finished() && Instant::now() < deadline);
@@ -527,4 +531,19 @@ fn x11_cursor_moves_without_leaving_ghosts_after_damage() {
     assert_no_ghost(&moved_again, &moved_cursor);
     capture.stop();
     conn.destroy_window(window).unwrap().check().unwrap();
+}
+
+// A completed frame must wake even a consumer that starts waiting late.
+fn assert_signalled(signal: &tokio::sync::Notify) {
+    use std::task::{Context, Waker};
+    let mut ready = std::pin::pin!(signal.notified());
+    let until = Instant::now() + Duration::from_secs(1);
+    while ready
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+        .is_pending()
+    {
+        assert!(Instant::now() < until, "missing codec output notification");
+        thread::sleep(Duration::from_millis(1));
+    }
 }

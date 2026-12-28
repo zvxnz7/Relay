@@ -150,6 +150,7 @@ impl SharedError {
 pub(super) struct Pipe {
     input: Arc<LatestQueue<Job>>,
     output: OutputReceiver,
+    pub(super) ready: Arc<tokio::sync::Notify>,
     child: Arc<Mutex<Child>>,
     pending: Arc<Pending>,
     error: Arc<SharedError>,
@@ -192,6 +193,8 @@ impl Pipe {
         // Decoded pictures have no downstream reference dependencies. Keep
         // only the newest one so a slow renderer cannot retain eight 4K
         // surfaces or replay a backlog. Compressed packets stay ordered.
+        let ready = Arc::new(tokio::sync::Notify::new());
+        let signal = ready.clone();
         let (tx, output) = match format {
             OutputFormat::Bgra(_) => {
                 let queue = Arc::new(LatestQueue::new(1)?);
@@ -346,6 +349,7 @@ impl Pipe {
                             latency: meta.submitted.elapsed(),
                         };
                         tx.send(output)?;
+                        signal.notify_one();
                     }
                     let status = child.lock().expect("child mutex poisoned").wait()?;
                     if !status.success() {
@@ -371,6 +375,7 @@ impl Pipe {
         Ok(Self {
             input,
             output,
+            ready,
             child,
             pending,
             error,

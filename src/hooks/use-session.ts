@@ -26,6 +26,7 @@ export interface Session {
   audio: boolean;
   microphone: boolean;
   frames: number;
+  videoFps?: number | null;
   detail: string;
   transfer: string;
   internetTicket?: string | null;

@@ -114,6 +114,7 @@ pub struct Status {
     pub audio: bool,
     pub microphone: bool,
     pub frames: u64,
+    pub video_fps: Option<u32>,
     pub host: bool,
     pub display: String,
     /// Local capture identity used to prevent duplicate assignments after a mode change.
