@@ -6,7 +6,10 @@
 
 use std::{
     collections::HashMap,
+    fs,
+    io::{Read, Write},
     net::{Ipv4Addr, SocketAddr},
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -14,7 +17,8 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use iroh::{
-    Endpoint, EndpointAddr, RelayMap, RelayMode, RelayProtocolVersion, RelayUrl,
+    Endpoint, EndpointAddr, RelayMap, RelayMode, RelayProtocolVersion, RelayUrl, SecretKey,
+    Watcher,
     endpoint::{Connection, presets},
 };
 use serde::{Deserialize, Serialize};
@@ -23,6 +27,7 @@ use tokio::{
     sync::{mpsc, watch},
     task::{JoinHandle, JoinSet},
 };
+use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ALPN: &[u8] = b"relay/udp-tunnel/1";
@@ -70,11 +75,27 @@ struct Ticket {
 }
 
 fn relay_url(value: &str) -> Result<RelayUrl> {
-    let url: RelayUrl = value.parse()?;
-    if !url.as_str().starts_with("https://") {
+    // Validate before constructing RelayUrl, which may log its input when
+    // normalizing a path. Never pass embedded credentials to that constructor.
+    let url: url::Url = value.parse().map_err(|_| "Invalid relay URL")?;
+    if url.scheme() != "https" || url.host_str().is_none() {
         return Err("The self-hosted relay must use HTTPS".into());
     }
-    Ok(url)
+    // Tokens belong in the separate, non-persisted token field. URLs are
+    // included in routing tickets and saved connection settings.
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Relay URLs must not contain credentials, query strings or fragments".into());
+    }
+    Ok(url.into())
+}
+
+/// Validate a relay URL before storing it in a saved connection.
+pub fn validate_relay_url(value: &str) -> Result<()> {
+    relay_url(value).map(drop)
 }
 
 fn ticket_for(addr: EndpointAddr) -> Result<String> {
@@ -109,7 +130,54 @@ fn parse_ticket(value: &str, relay: &RelayUrl) -> Result<EndpointAddr> {
     Ok(ticket.addr)
 }
 
-async fn endpoint(relay: Option<(RelayUrl, Option<String>)>) -> Result<Endpoint> {
+// Routing keys are independent of the pinned Relay TLS identity. Each local
+// listener gets its own key because iroh permits only one endpoint per key.
+fn route_key(directory: &Path, port: u16) -> Result<SecretKey> {
+    use fs2::FileExt as _;
+
+    fs::create_dir_all(directory)?;
+    let path = directory.join(format!("iroh-route-{port}.key"));
+    let lock_path = directory.join(format!("iroh-route-{port}.lock"));
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    lock.lock_exclusive()?;
+
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) => {
+            if !metadata.file_type().is_file() {
+                return Err("The saved routing key is not a regular file".into());
+            }
+            relay_identity::restrict_private_file(&path)?;
+            let mut bytes = Zeroizing::new(Vec::new());
+            fs::File::open(&path)?.take(33).read_to_end(&mut bytes)?;
+            let bytes: &[u8; 32] = bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| "The saved routing key has an invalid length")?;
+            Ok(SecretKey::from_bytes(bytes))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let key = SecretKey::generate();
+            let bytes = Zeroizing::new(key.to_bytes());
+            let mut file = tempfile::NamedTempFile::new_in(directory)?;
+            relay_identity::restrict_private_file(file.path())?;
+            file.write_all(bytes.as_ref())?;
+            file.as_file().sync_all()?;
+            file.persist_noclobber(path)?;
+            Ok(key)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn endpoint(
+    relay: Option<(RelayUrl, Option<String>)>,
+    key: Option<SecretKey>,
+) -> Result<Endpoint> {
     let mode = match relay {
         None => RelayMode::Disabled,
         Some((url, token)) => {
@@ -128,7 +196,11 @@ async fn endpoint(relay: Option<(RelayUrl, Option<String>)>) -> Result<Endpoint>
             RelayMode::Custom(map)
         }
     };
-    Ok(Endpoint::builder(presets::Minimal)
+    let mut builder = Endpoint::builder(presets::Minimal);
+    if let Some(key) = key {
+        builder = builder.secret_key(key);
+    }
+    Ok(builder
         .relay_mode(mode)
         .min_relay_protocol_version(RelayProtocolVersion::V3)
         .alpns(vec![ALPN.to_vec()])
@@ -153,12 +225,42 @@ pub struct Hosted {
 
 impl Hosted {
     /// Start a listener for encrypted Relay packets on the local endpoint.
-    pub async fn start(url: &str, token: Option<&str>, local: SocketAddr) -> Result<Self> {
+    ///
+    /// A persistent directory keeps the routing identity stable across host
+    /// restarts. A one-use host may pass None to use an ephemeral key.
+    pub async fn start(
+        url: &str,
+        token: Option<&str>,
+        local: SocketAddr,
+        directory: Option<&Path>,
+    ) -> Result<Self> {
         loopback(local)?;
-        let endpoint = endpoint(Some((relay_url(url)?, token.map(str::to_owned)))).await?;
-        tokio::time::timeout(Duration::from_secs(30), endpoint.online())
+        let url = relay_url(url)?;
+        let key = directory
+            .map(|dir| route_key(dir, local.port()))
+            .transpose()?;
+        let endpoint = endpoint(Some((url, token.map(str::to_owned))), key).await?;
+        if tokio::time::timeout(Duration::from_secs(30), endpoint.online())
             .await
-            .map_err(|_| "The self-hosted relay did not become available")?;
+            .is_err()
+        {
+            let statuses = endpoint.home_relay_status().get();
+            let message = if statuses
+                .iter()
+                .any(|status| status.auth_denied_reason().is_some())
+            {
+                "Relay authentication was denied. Check the relay access token."
+            } else if statuses
+                .iter()
+                .any(|status| status.is_protocol_incompatible())
+            {
+                "The relay does not support the required protocol version."
+            } else {
+                "The self-hosted relay did not become available. Check its HTTPS address and network access."
+            };
+            endpoint.close().await;
+            return Err(message.into());
+        }
         let ticket = ticket_for(endpoint.addr())?;
         Ok(Self::serve(endpoint, local, ticket))
     }
@@ -238,7 +340,7 @@ impl Tunnel {
     pub async fn connect_dynamic(config: &InternetConfig) -> Result<Self> {
         let url = relay_url(&config.relay_url)?;
         let addr = parse_ticket(&config.ticket, &url)?;
-        let endpoint = endpoint(Some((url, config.relay_token.clone()))).await?;
+        let endpoint = endpoint(Some((url, config.relay_token.clone())), None).await?;
         Self::serve_dynamic(endpoint, addr).await
     }
 
@@ -290,7 +392,7 @@ impl Tunnel {
     async fn open(config: &InternetConfig, local: Option<SocketAddr>) -> Result<Self> {
         let url = relay_url(&config.relay_url)?;
         let addr = parse_ticket(&config.ticket, &url)?;
-        let endpoint = endpoint(Some((url, config.relay_token.clone()))).await?;
+        let endpoint = endpoint(Some((url, config.relay_token.clone())), None).await?;
         let connection =
             tokio::time::timeout(Duration::from_secs(20), endpoint.connect(addr, ALPN))
                 .await
@@ -609,7 +711,148 @@ mod tests {
     fn rejects_insecure_relays_and_mismatched_tickets() {
         assert!(relay_url("http://example.com").is_err());
         assert!(relay_url("https://example.com").is_ok());
+        for url in [
+            "https://user:password@example.com",
+            "https://example.com/?token=secret",
+            "https://example.com/#secret",
+        ] {
+            assert!(validate_relay_url(url).is_err());
+        }
         assert!(parse_ticket("bad", &relay_url("https://example.com").unwrap()).is_err());
+    }
+
+    #[test]
+    fn routing_keys_are_stable_separate_and_never_replaced_on_corruption() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path();
+        let first = route_key(path, 51821)?.public();
+        assert_eq!(route_key(path, 51821)?.public(), first);
+        assert_ne!(route_key(path, 51822)?.public(), first);
+
+        let key_path = path.join("iroh-route-51821.key");
+        fs::write(&key_path, b"invalid")?;
+        assert!(route_key(path, 51821).is_err());
+        assert_eq!(fs::read(key_path)?, b"invalid");
+        Ok(())
+    }
+
+    #[test]
+    fn tickets_must_match_the_selected_relay() -> Result<()> {
+        let relay = relay_url("https://relay.example")?;
+        let other = relay_url("https://other.example")?;
+        let addr = EndpointAddr::new(SecretKey::generate().public()).with_relay_url(relay.clone());
+        let ticket = ticket_for(addr)?;
+        assert!(parse_ticket(&ticket, &relay).is_ok());
+        assert!(parse_ticket(&ticket, &other).is_err());
+        assert!(parse_ticket(&format!("{PREFIX}%%%"), &relay).is_err());
+        assert!(parse_ticket(&"x".repeat(MAX_TICKET + 1), &relay).is_err());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn saved_route_reaches_restarted_endpoint_and_pins_inner_identity() -> Result<()> {
+        use relay_identity::DeviceIdentity;
+        use relay_protocol::{Message, PeerInfo};
+        use relay_transport::{AgentServer, ClientTransport, ConnectMode};
+
+        async fn local_endpoint(key: SecretKey, addr: SocketAddr) -> Result<Endpoint> {
+            Ok(Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr(addr)?
+                .secret_key(key)
+                .alpns(vec![ALPN.to_vec()])
+                .bind()
+                .await?)
+        }
+
+        fn info(id: &DeviceIdentity) -> PeerInfo {
+            PeerInfo {
+                device_id: id.device_id().into(),
+                name: "test".into(),
+                os: "test".into(),
+                arch: "test".into(),
+                agent_version: "test".into(),
+                uptime_ms: 0,
+            }
+        }
+
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let directory = tempfile::tempdir()?;
+            let relay = relay_url("https://relay.example")?;
+            let key = route_key(directory.path(), 51821)?;
+            let original = local_endpoint(key, "127.0.0.1:0".parse()?).await?;
+            let addr = original
+                .bound_sockets()
+                .into_iter()
+                .find(SocketAddr::is_ipv4)
+                .ok_or("Missing IPv4 socket")?;
+            // Simulate a saved ticket, then stop and recreate the host.
+            let ticket = ticket_for(
+                EndpointAddr::new(original.id())
+                    .with_relay_url(relay.clone())
+                    .with_ip_addr(addr),
+            )?;
+            original.close().await;
+            drop(original);
+
+            let restarted = local_endpoint(route_key(directory.path(), 51821)?, addr).await?;
+            let saved = parse_ticket(&ticket, &relay)?;
+            assert_eq!(saved.id, restarted.id());
+            let host = DeviceIdentity::generate()?;
+            let controller = DeviceIdentity::generate()?;
+            let server = AgentServer::bind(&host, "127.0.0.1:0".parse()?)?;
+            let hosted = Hosted::serve(restarted, server.local_addr()?, ticket.clone());
+            let client_endpoint = endpoint(None, None).await?;
+            let connection = client_endpoint.connect(saved, ALPN).await?;
+            let client = ClientTransport::new("127.0.0.1:0".parse()?)?;
+            let tunnel =
+                Tunnel::from_connection(client_endpoint, connection, Some(client.local_addr()?))
+                    .await?;
+
+            let (controller_result, host_result) = tokio::join!(
+                async {
+                    let mut session = client
+                        .connect(
+                            &controller,
+                            tunnel.address(),
+                            ConnectMode::Pinned {
+                                cert_der: host.cert_der(),
+                            },
+                        )
+                        .await?;
+                    session.handshake(info(&controller)).await?;
+                    session.send(&Message::Heartbeat { sent_ms: 7 }).await?;
+                    assert!(matches!(
+                        session.recv().await?,
+                        Message::HeartbeatAck { sent_ms: 7, .. }
+                    ));
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                },
+                async {
+                    let mut session = server.accept().await?;
+                    assert_eq!(session.peer_device_id(), controller.device_id());
+                    session.handshake(info(&host)).await?;
+                    assert!(matches!(
+                        session.recv().await?,
+                        Message::Heartbeat { sent_ms: 7 }
+                    ));
+                    session
+                        .send(&Message::HeartbeatAck {
+                            sent_ms: 7,
+                            uptime_ms: 0,
+                        })
+                        .await?;
+                    session.connection().closed().await;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                }
+            );
+            controller_result?;
+            host_result?;
+            drop((tunnel, hosted));
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        })
+        .await??;
+        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -632,7 +875,7 @@ mod tests {
             let host_id = DeviceIdentity::generate()?;
             let client_id = DeviceIdentity::generate()?;
             let server = AgentServer::bind(&host_id, "127.0.0.1:0".parse()?)?;
-            let host_endpoint = endpoint(None).await?;
+            let host_endpoint = endpoint(None, None).await?;
             let port = host_endpoint
                 .bound_sockets()
                 .into_iter()
@@ -646,7 +889,7 @@ mod tests {
                 server.local_addr()?,
                 ticket_for(addr.clone())?,
             );
-            let client_endpoint = endpoint(None).await?;
+            let client_endpoint = endpoint(None, None).await?;
             let connection = client_endpoint.connect(addr, ALPN).await?;
             let client = ClientTransport::new("127.0.0.1:0".parse()?)?;
             let tunnel =
@@ -719,7 +962,7 @@ mod tests {
             let host_id = DeviceIdentity::generate()?;
             let controller = DeviceIdentity::generate()?;
             let server = AgentServer::bind(&host_id, "127.0.0.1:0".parse()?)?;
-            let host_endpoint = endpoint(None).await?;
+            let host_endpoint = endpoint(None, None).await?;
             let port = host_endpoint
                 .bound_sockets()
                 .into_iter()
@@ -733,7 +976,7 @@ mod tests {
                 server.local_addr()?,
                 ticket_for(addr.clone())?,
             );
-            let tunnel = Tunnel::serve_dynamic(endpoint(None).await?, addr).await?;
+            let tunnel = Tunnel::serve_dynamic(endpoint(None, None).await?, addr).await?;
             let first = ClientTransport::new("127.0.0.1:0".parse()?)?;
             let second = ClientTransport::new("127.0.0.1:0".parse()?)?;
             let controller_ref = &controller;

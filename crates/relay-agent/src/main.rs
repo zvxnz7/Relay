@@ -252,7 +252,7 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
         }
         None | Some(Command::Run) => {
             let config = AgentConfig {
-                data_dir,
+                data_dir: data_dir.clone(),
                 bind_addr: cli
                     .bind
                     .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT))),
@@ -262,7 +262,7 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
             match AgentRuntime::start(config).await {
                 Ok(agent) => {
                     let _hosted = if let Some(url) = cli.relay_url.as_deref() {
-                        match internet_host(url, agent.local_addr()).await {
+                        match internet_host(url, agent.local_addr(), &data_dir).await {
                             Ok(hosted) => {
                                 println!("Pairing ticket · {}", hosted.ticket());
                                 Some(hosted)
@@ -313,6 +313,7 @@ async fn run(cli: Cli, data_dir: PathBuf) -> i32 {
 async fn internet_host(
     url: &str,
     bound: SocketAddr,
+    directory: &std::path::Path,
 ) -> Result<relay_connectivity::Hosted, Box<dyn std::error::Error + Send + Sync>> {
     if !bound.is_ipv4() || !(bound.ip().is_unspecified() || bound.ip().is_loopback()) {
         return Err("Internet hosting requires a wildcard or loopback IPv4 address".into());
@@ -322,6 +323,7 @@ async fn internet_host(
         url,
         token.as_deref(),
         SocketAddr::from(([127, 0, 0, 1], bound.port())),
+        Some(directory),
     )
     .await
 }
@@ -735,7 +737,7 @@ async fn share(
             runtime.device_id()
         );
         if let Some(url) = relay_url.as_deref() {
-            let hosted = internet_host(url, runtime.local_addr()).await?;
+            let hosted = internet_host(url, runtime.local_addr(), data_dir).await?;
             println!("Pairing ticket · {}", hosted.ticket());
             _pairing_hosted = Some(hosted);
         }

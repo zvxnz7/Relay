@@ -5277,15 +5277,19 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "fs2",
  "iroh",
  "relay-identity",
  "relay-protocol",
  "relay-transport",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.24",
  "tokio",
  "tracing",
+ "url",
+ "zeroize",
 ]
 
 [[package]]

@@ -180,12 +180,13 @@ async fn start_runtime(
             "Internet hosting requires a wildcard or loopback IPv4 listen address",
         ));
     }
+    let data_dir = config.data_dir.clone();
     let runtime = AgentRuntime::start(config)
         .await
         .map_err(controller_error)?;
     let hosted = if let Some(url) = relay {
         let local = std::net::SocketAddr::from(([127, 0, 0, 1], runtime.local_addr().port()));
-        match Hosted::start(url, token, local).await {
+        match Hosted::start(url, token, local, Some(&data_dir)).await {
             Ok(hosted) => Some(hosted),
             Err(error) => {
                 runtime.shutdown().await;
