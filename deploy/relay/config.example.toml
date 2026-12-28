@@ -1,3 +1,7 @@
+# iroh-relay otherwise defaults to allowing everyone. An empty list requires
+# IROH_RELAY_ACCESS_TOKEN, which Compose supplies from RELAY_ACCESS_TOKEN.
+access.shared_token = []
+
 # Replace the hostname with the public DNS name on the TLS certificate.
 relay_urls = ["https://relay.example.com/"]
 min_protocol_version = "iroh-relay-v3"

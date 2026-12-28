@@ -6,6 +6,10 @@ edition.workspace = true
 authors.workspace = true
 rust-version = "1.91"
 
+[features]
+# Opt-in because the upstream server brings additional dependencies.
+relay-server-test = ["dep:iroh-relay", "dep:rcgen", "dep:rustls", "dep:toml"]
+
 [dependencies]
 base64 = { workspace = true }
 bytes = "1"
@@ -20,6 +24,11 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 url = "2"
+
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["server", "tls-ring"], optional = true }
+rcgen = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+toml = { version = "1", optional = true }
 
 [dev-dependencies]
 relay-protocol = { path = "../relay-protocol" }

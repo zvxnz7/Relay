@@ -19,8 +19,11 @@ and network access. The example does not change firewall settings.
    with the certificate's HTTPS origin. Place the certificate chain and key
    in `tls/fullchain.pem` and `tls/privkey.pem`.
 2. Create a private `.env` containing a long random `RELAY_ACCESS_TOKEN`.
-   Share it with authorized operators through a trusted channel. The compose
-   file passes it to the server as an access token.
+   Share it with authorized operators through a trusted channel. Compose passes
+   it as `IROH_RELAY_ACCESS_TOKEN`. Keep the example's `access.shared_token = []`
+   setting. iroh-relay otherwise defaults to allowing everyone. With this setting,
+   the server rejects an absent or empty token at startup. The environment value
+   replaces the list when present.
 3. Run `docker compose -f compose.yml up --build -d` from `deploy/relay`.
    The example publishes TCP 443, TCP 80 and UDP 7824. Review the ports and
    resource limits for your deployment. TCP 443 carries the fallback path.
@@ -75,3 +78,27 @@ or validate the Docker deployment. Measure latency and throughput on the
 intended networks before relying on a session. The video sender conservatively
 adjusts its target after sustained RTT inflation. This is a heuristic and
 does not estimate available bandwidth.
+
+## Local HTTPS relay verification
+
+Run `cargo test -p relay-connectivity --features relay-server-test --lib relay_server_tests`
+from the repository root. This opt-in test starts the upstream relay on loopback
+with an ephemeral certificate authority trusted only by the test endpoints.
+It checks rejection of an untrusted CA and missing or incorrect tokens, then
+checks the relay path and pinned inner transport after a host restart. It also
+checks the example's access configuration. The server feature adds build
+dependencies and is not enabled for normal application builds. This test does not
+verify Docker, a public certificate, NAT traversal or independent networks.
+
+For a CLI-level check of the actual example configuration, provide an unmodified
+iroh-relay 1.7.0 executable built locally with its `server` feature. Set
+`IROH_RELAY_TEST_BINARY` to its absolute path and run the following command.
+
+```text
+cargo test -p relay-connectivity --features relay-server-test --lib upstream_cli_enforces_example_access -- --ignored
+```
+
+This optional test starts and stops its own loopback CLI process. It verifies
+that an absent or empty token fails startup and that the configured token is
+accepted while a different token is denied. Avoid debug logging on the relay
+server because upstream debug output may include its access configuration.
