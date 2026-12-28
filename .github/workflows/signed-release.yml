@@ -2,6 +2,13 @@ name: Prepare signed desktop release
 
 # Creating a draft release requires an explicit dispatch.
 on:
+  # Register and check the workflow when its definition changes. Releases
+  # themselves still require an explicit manual dispatch.
+  push:
+    branches:
+      - master
+    paths:
+      - .github/workflows/signed-release.yml
   workflow_dispatch:
     inputs:
       tag:
@@ -13,11 +20,19 @@ permissions:
   contents: write
 
 concurrency:
-  group: signed-release-${{ inputs.tag }}
+  group: signed-release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  workflow-registration:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "Relay release workflow is registered. Start releases manually."
+
   desktop:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

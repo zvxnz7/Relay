@@ -44,6 +44,15 @@ the bundler through Tauri's signing environment variables. Enable signed
 artifacts with `--config src-tauri/tauri.updater.conf.json` when building
 an authorized release.
 
+## If the workflow is missing
+
+Confirm Actions are enabled in **Settings → Actions → General**. The workflow
+file must be on the default branch. A change to
+`.github/workflows/signed-release.yml` on `master` runs a registration check;
+it does not build or publish a release. After it completes, refresh the Actions
+page and use **Prepare signed desktop release → Run workflow** with the existing
+version tag.
+
 ## Security
 
 The application accepts update URLs only under the configured repository's
