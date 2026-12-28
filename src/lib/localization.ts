@@ -151,6 +151,13 @@ const polish: Record<string, string> = {
   Edit: "Edytuj",
   Refresh: "Odśwież",
   Retry: "Ponów",
+  "Viewer mode": "Tryb widoku",
+  Window: "Okno",
+  "Full monitor": "Cały monitor",
+  "Move or resize the viewer. Click inside to focus it.":
+    "Przesuń okno lub zmień jego rozmiar. Kliknij wewnątrz, aby je aktywować.",
+  "Use the entire display. Move across its edge to switch control.":
+    "Użyj całego ekranu. Przesuń wskaźnik poza krawędź, aby przełączyć sterowanie.",
   "Quick connect": "Szybkie połączenie",
   Connect: "Połącz",
   "Add a computer": "Dodaj komputer",

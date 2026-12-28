@@ -232,7 +232,7 @@ the certificate originally authenticated for the session. A changed pin,
 revoked grant or revoked trust prevents a delayed power operation from running.
 Power lifecycle tests use an injected fake executor.
 
-The short Relay ID is a 12-digit hexadecimal lookup hint. Pairing and every
+The short Relay ID is a nine-digit decimal lookup hint. Pairing and every
 subsequent connection still verify the complete pinned certificate. A host must
 explicitly grant unattended access to a paired controller. The authenticated
 screen catalog returns only that controller's saved shares and is unavailable

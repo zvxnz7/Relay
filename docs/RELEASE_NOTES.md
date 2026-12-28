@@ -16,7 +16,9 @@ signed release announcement. See the [user guide](USER_GUIDE.md) for setup.
 
 - Connect to an explicitly authorized host from **Devices** in one click.
   Choose a shared screen or cycle screens with Ctrl+Alt+Page Up/Down on
-  Windows. Relay IDs are now displayed as 12 hexadecimal characters.
+  Windows in full-monitor mode. Relay IDs now use nine decimal digits.
+- Choose a resizable window or a full monitor before connecting. Arrow keys
+  move between available screens on the physical display map.
 - Desktop installers include FFmpeg. Windows packages also include the
   offline WebView2 installer. Hardware encoding is preferred when available,
   with OpenH264 as the bundled software fallback.

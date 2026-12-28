@@ -14,11 +14,13 @@ export function ScreenSwitcher({
   address,
   sessionId,
   port,
+  windowed,
 }: {
   peer: string;
   address: string;
   sessionId: string;
   port: number;
+  windowed?: boolean;
 }) {
   const { t } = useLocale();
   const [screens, setScreens] = useState<DesktopScreen[] | null>(null);
@@ -76,11 +78,13 @@ export function ScreenSwitcher({
           ))}
         </select>
       </label>
-      <p className="text-xs text-muted-foreground">
-        {t(
-          "On Windows, use Ctrl + Alt + Page Up / Page Down to switch screens while controlling.",
-        )}
-      </p>
+      {!windowed && (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "On Windows, use Ctrl + Alt + Page Up / Page Down to switch screens while controlling.",
+          )}
+        </p>
+      )}
     </div>
   );
 }

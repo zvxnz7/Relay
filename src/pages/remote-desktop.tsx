@@ -1,3 +1,5 @@
+import { useViewerMode } from "@/hooks/use-viewer-mode";
+import { ViewerMode } from "@/components/viewer-mode";
 import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Monitor, ShieldCheck } from "lucide-react";
@@ -95,6 +97,7 @@ const permissions = [
 ] as const;
 function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
   const { t } = useLocale();
+  const mode = useViewerMode();
   const permissionId = useId();
   const { run, busy, live } = useSession();
   const displays = useSessionDisplays();
@@ -193,6 +196,7 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
               audioOptions,
               ...(host ? { videoProfile } : {}),
               ...(!host ? { keyboardMapping } : {}),
+              ...(!host && mode.windowed ? { windowed: true } : {}),
             },
             rememberAccess: rememberAccess && !relayToken.trim(),
           });
@@ -289,6 +293,7 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
                 : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection.",
             )}
           </p>
+          {!host && <ViewerMode mode={mode} />}
           {host && (
             <VideoOptions value={videoProfile} onChange={setVideoProfile} />
           )}
@@ -535,7 +540,12 @@ export function RemoteDesktopPage() {
               <CardTitle>
                 {t(s.host ? "Sharing" : "Viewing")} · {s.display}
               </CardTitle>
-              <CardDescription>{s.detail}</CardDescription>
+              <CardDescription>
+                {!s.host &&
+                  s.phase === "connected" &&
+                  t(s.windowed ? "Window" : "Full monitor") + " · "}
+                {s.detail}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               {s.phase !== "error" && (
@@ -586,6 +596,7 @@ export function RemoteDesktopPage() {
                       address={device.endpoint}
                       sessionId={s.id}
                       port={s.remotePort}
+                      windowed={s.windowed}
                     />
                   ) : null;
                 })()}

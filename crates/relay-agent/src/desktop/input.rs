@@ -46,6 +46,7 @@ pub(super) struct Context<'a> {
     pub gamepad: bool,
     pub ready: tokio::sync::watch::Receiver<bool>,
     pub flow: Option<FlowHandle>,
+    pub window_rx: mpsc::Receiver<Option<relay_input::InputKind>>,
 }
 
 // Preserve a native stop reason even if another branch ends the session at
@@ -91,6 +92,7 @@ pub async fn drive(
         gamepad,
         ready,
         flow,
+        mut window_rx,
     } = context;
     let (mut tx, mut rx) = pair;
     let host = req.host;
@@ -146,6 +148,7 @@ pub async fn drive(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pulse = Instant::now();
         let mut sequence = 0;
+        let start = Instant::now();
         let mut capture = CaptureGuard {
             capture: None,
             failed: capture_failed,
@@ -189,6 +192,28 @@ pub async fn drive(
                     last_pad = state;
                     pad_sent = Instant::now();
                 }
+            }
+            if req.windowed && !host {
+                if enabled && *ready.borrow() {
+                    for _ in 0..64 {
+                        let Ok(kind) = window_rx.try_recv() else {
+                            break;
+                        };
+                        sequence += 1;
+                        let msg = kind
+                            .map_or(Control::Release, |kind| {
+                                Control::Event(InputEvent {
+                                    sequence,
+                                    timestamp_us: start.elapsed().as_micros() as u64,
+                                    kind,
+                                })
+                            })
+                            .map_keyboard(req.keyboard_mapping);
+                        tokio::time::timeout(Duration::from_millis(500), send(&mut tx, &msg, 256))
+                            .await??;
+                    }
+                }
+                continue;
             }
             if let Some(flow) = flow
                 .as_ref()

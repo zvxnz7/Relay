@@ -6,7 +6,7 @@ mod windows;
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(windows)]
-pub use windows::NativeRenderer;
+pub use windows::{NativeRenderer, WindowInput};
 #[cfg(target_os = "linux")]
 pub use x11::NativeRenderer;
 

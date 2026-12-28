@@ -110,6 +110,7 @@ fn persistent_desktop_reuses_identity_and_rejects_unpaired_peers() -> Result<()>
         microphone: false,
         audio_options: Default::default(),
         gamepad: false,
+        windowed: false,
         video_profile: Default::default(),
         keyboard_mapping: Default::default(),
         internet: None,
@@ -448,7 +449,7 @@ async fn physical_loopback() -> Result<()> {
                 display:&displays[0], state:&host, network:None, start:Instant::now(),
                 supported:1, profile:VideoProfile::Automatic, budget:&budget, connection:&h.connection,
             })=>r,
-            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer,None,1)=>r,
+            r=video::view(c.video.1,&displays[1],displays[0].size,active,&viewer,None,video::Viewer{supported:1,windowed:false,input:None})=>r,
             r=ready.changed()=>{r?;tokio::task::yield_now().await;Ok(())}
         }
     })

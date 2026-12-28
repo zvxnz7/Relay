@@ -1,3 +1,4 @@
+import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -6,6 +7,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { quickConnect, errorMessage } from "@/lib/tauri";
 
 export function useQuickConnect(adding = false) {
+  const mode = useViewerMode();
   const navigate = useNavigate();
   const { t } = useLocale();
   const { refresh } = useSession();
@@ -17,7 +19,13 @@ export function useQuickConnect(adding = false) {
     try {
       setConnecting(peer);
       setFailure(undefined);
-      const control = await quickConnect(peer, address);
+      const control = await quickConnect(
+        peer,
+        address,
+        undefined,
+        undefined,
+        mode.windowed,
+      );
       if (!control) toast.info(t("This controller supports viewing only."));
       void refresh();
       navigate(`/remote-desktop?device=${peer}`);
@@ -28,5 +36,5 @@ export function useQuickConnect(adding = false) {
     }
   }
 
-  return { connecting, failure, connect };
+  return { connecting, failure, connect, mode };
 }

@@ -91,6 +91,8 @@ pub struct Request {
     pub audio_options: audio::Options,
     #[serde(default)]
     pub video_profile: VideoProfile,
+    #[serde(default)]
+    pub windowed: bool,
     /// Controller-side letter-position mapping. Physical keys are the default.
     #[serde(default)]
     pub keyboard_mapping: KeyboardMapping,
@@ -115,6 +117,7 @@ pub struct Status {
     pub microphone: bool,
     pub frames: u64,
     pub video_fps: Option<u32>,
+    pub windowed: bool,
     pub host: bool,
     pub display: String,
     /// Local capture identity used to prevent duplicate assignments after a mode change.
@@ -283,6 +286,9 @@ impl Desktop {
             );
         }
         let status = self.status()?;
+        if req.windowed && (req.host || flow.is_some()) {
+            return Err("Windowed viewing cannot use monitor routing or hosting".into());
+        }
         if req.keep_available && !req.host {
             return Err("Only a host can allow repeat connections".into());
         }
@@ -872,6 +878,7 @@ async fn run_once(
         s.phase = "connected".into();
         s.detail = "Authenticated · waiting for video".into();
         s.control = control;
+        s.windowed = req.windowed;
         s.gamepad = gamepad;
         s.clipboard = clip;
         s.files = exchange;
@@ -879,6 +886,7 @@ async fn run_once(
         s.audio = audio;
         s.microphone = microphone;
     });
+    let (window_tx, window_rx) = mpsc::channel(256);
     let video = async {
         if host {
             video::publish(
@@ -903,7 +911,11 @@ async fn run_once(
                 active,
                 state,
                 Some(video_clock),
-                decode_codecs,
+                video::Viewer {
+                    supported: decode_codecs,
+                    windowed: req.windowed,
+                    input: (req.windowed && control).then_some(window_tx),
+                },
             )
             .await
         }
@@ -933,7 +945,7 @@ async fn run_once(
         biased;
         // A local emergency stop takes precedence over a simultaneous layout change.
         r=input::drive(channels.control,input::Context {
-            local:display, displays:displays.to_vec(), source, req, enabled:control, gamepad, ready, flow:workers.flow.clone(),
+            local:display, displays:displays.to_vec(), source, req, enabled:control, gamepad, ready, flow:workers.flow.clone(),window_rx,
         }, &capture_failed)=>r,
         r=layout_watch=>r,
         _=async {

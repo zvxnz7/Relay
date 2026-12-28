@@ -30,6 +30,8 @@ use windows::{
     core::{Interface, PCWSTR},
 };
 
+mod window_input;
+pub use window_input::WindowInput;
 fn native(operation: &str, e: impl std::fmt::Display) -> RenderError {
     RenderError::Native(format!("{operation}: {e}"))
 }

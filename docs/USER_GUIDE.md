@@ -1,5 +1,24 @@
 # Relay user guide
 
+## Choose how to view a desktop
+
+Choose **Window** or **Full monitor** on Overview, Devices or the viewer
+setup form before connecting. Full monitor is the default. New connections
+remember the local preference. Saved sessions reopen in their saved mode.
+Disconnect and reconnect with the new selection to change modes.
+
+- **Window** opens a movable, resizable viewer. On Windows, click in the
+  viewer to focus it. Keyboard and mouse control requires host permission.
+  Changing focus releases held remote keys and buttons. Clicks in the black
+  bars are ignored. Use the screen selector in Relay to change remote screens.
+- **Full monitor** uses the entire selected display and supports Windows
+  edge crossing. On the display map, use arrow keys to select a nearby screen.
+  Both modes currently reserve one local display per session.
+
+Linux viewers remain view-only. A nine-digit ID such as `123 456 789` is a
+lookup hint. Older 12-character IDs and full fingerprints still work. If two
+computers match, specify the host address or use its full fingerprint.
+
 ## Set up one-click access
 
 For an already paired computer with a direct address, choose **Overview →

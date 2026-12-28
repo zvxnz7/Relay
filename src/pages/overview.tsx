@@ -1,9 +1,11 @@
+import { ViewerMode } from "@/components/viewer-mode";
 import { useQuickConnect } from "@/hooks/use-quick-connect";
 import { Localized } from "@/components/localized";
 import { useSession } from "@/hooks/use-session";
 import { useLocale } from "@/hooks/use-locale";
 import { useDevices } from "@/hooks/use-devices";
-import { Radio } from "lucide-react";
+import { relayId } from "@/lib/device-id";
+import { Monitor, Radio } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/layout/page-header";
@@ -72,7 +74,7 @@ export function OverviewPage() {
   const { session, live } = useSession();
   const { t } = useLocale();
   const devices = useDevices();
-  const { connecting, failure, connect } = useQuickConnect();
+  const { connecting, failure, connect, mode } = useQuickConnect();
   const targets =
     devices.status === "ready"
       ? devices.data.filter((d) => d.trusted && d.endpoint && !d.internet)
@@ -159,25 +161,34 @@ export function OverviewPage() {
           <Card className="lg:col-span-3 lg:row-start-1">
             <CardHeader>
               <CardTitle>{t("Quick connect")}</CardTitle>
+              <ViewerMode mode={mode} />
             </CardHeader>
             <CardContent>
-              <ul className="divide-y divide-border">
+              <ul className="grid gap-3 xl:grid-cols-2">
                 {targets.map((device) => {
-                  const active = live.some(
+                  const active = live.find(
                     (item) => !item.host && item.peer === device.deviceId,
                   );
                   const failed = failure?.peer === device.deviceId;
                   return (
                     <li
                       key={device.deviceId}
-                      className="flex items-center gap-3 py-2"
+                      className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-4"
                     >
+                      <div className="rounded-lg bg-primary/10 p-2 text-primary">
+                        <Monitor className="size-5" aria-hidden />
+                      </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">
                           {device.name}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {device.endpoint}
+                          {relayId(device.deviceId)} · {device.os}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {active ? t(active.phase) : device.endpoint}
+                          {active?.videoFps != null &&
+                            " · " + active.videoFps + " FPS"}
                         </p>
                         {failed && (
                           <p

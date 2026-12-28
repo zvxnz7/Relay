@@ -188,13 +188,20 @@ describe("Relay application shell", () => {
     render(<App />);
     const button = await screen.findByRole("button", { name: "Connect" });
     expect(screen.queryByText("Getting connected")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Window" }));
+    expect(screen.getByRole("button", { name: "Window" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     vi.mocked(invoke).mockClear();
     await user.click(button);
+    localStorage.removeItem("relay.viewer.windowed");
     expect(invoke).toHaveBeenCalledWith("connection_quick_connect", {
       peer: "b".repeat(64),
       address: "127.0.0.1:51820",
       port: null,
       replace: null,
+      windowed: true,
     });
     expect(invoke).toHaveBeenCalledWith("sessions_list");
     await screen.findByRole("button", { name: "Connect to verified host" });

@@ -397,6 +397,7 @@ pub async fn connection_quick_connect(
     address: String,
     port: Option<u16>,
     replace: Option<String>,
+    windowed: Option<bool>,
 ) -> Result<bool> {
     quick_connect(
         connections.inner(),
@@ -405,6 +406,7 @@ pub async fn connection_quick_connect(
         address,
         port,
         replace,
+        windowed,
     )
     .await
 }
@@ -416,6 +418,7 @@ async fn quick_connect(
     pairing_address: String,
     port: Option<u16>,
     replace: Option<String>,
+    windowed: Option<bool>,
 ) -> Result<bool> {
     let mut address = endpoint(&pairing_address)?;
     let screens = tokio::time::timeout(
@@ -471,6 +474,9 @@ async fn quick_connect(
         audio: false,
         microphone: false,
         audio_options: Default::default(),
+        windowed: previous
+            .as_ref()
+            .map_or(windowed.unwrap_or(false), |old| old.windowed),
         video_profile: Default::default(),
         keyboard_mapping: Default::default(),
         internet: None,
@@ -661,6 +667,7 @@ pub fn setup(app: &mut tauri::App) {
                     address,
                     Some(port),
                     Some(id),
+                    None,
                 )
                 .await
                 {

@@ -1,7 +1,7 @@
 import { Localized } from "@/components/localized";
 import { Monitor } from "lucide-react";
 import type { MonitorOption } from "@/hooks/use-session";
-import { displayBounds } from "@/lib/display-layout";
+import { adjacentDisplay, displayBounds } from "@/lib/display-layout";
 
 export function DisplayLayout({
   displays,
@@ -39,6 +39,23 @@ export function DisplayLayout({
             aria-label={`Display ${index + 1} ${display.label}`}
             aria-pressed={selected === display.id}
             disabled={disabled.includes(display.id)}
+            title={
+              display.label + " · " + display.width + " × " + display.height
+            }
+            onKeyDown={(event) => {
+              const next = adjacentDisplay(
+                displays,
+                display,
+                event.key,
+                disabled,
+              );
+              if (!next) return;
+              event.preventDefault();
+              onSelect(next.id);
+              const buttons =
+                event.currentTarget.parentElement?.querySelectorAll("button");
+              buttons?.[displays.indexOf(next)]?.focus();
+            }}
             onClick={() => onSelect(display.id)}
             className={`absolute flex flex-col items-center justify-center overflow-hidden rounded-md border-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 ${
               selected === display.id
@@ -55,6 +72,9 @@ export function DisplayLayout({
           >
             <Monitor className="size-4" aria-hidden />
             <span className="font-semibold">{index + 1}</span>
+            <span className="text-[11px] tabular-nums">
+              {display.width} × {display.height}
+            </span>
             {assigned.includes(display.id) && (
               <span className="text-[10px]">
                 <Localized text={"Assigned"} />

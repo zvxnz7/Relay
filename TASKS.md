@@ -238,3 +238,10 @@ in explicitly authorized desktop sessions.
 - [done] Show measured sent and presented FPS alongside session controls.
 - [ ] Benchmark physical input-to-display latency and sustained frame pacing
       on two Windows PCs. Evaluate GPU surface sharing separately.
+
+## Viewer and device improvements
+
+- [done] Windowed and full-monitor viewing, numeric lookup IDs, trusted device
+  cards, physical arrow navigation and synthetic Windows resize validation.
+- [ ] Exercise interactive drags, focus transitions and multi-monitor
+      switching on a dedicated two-PC Windows setup.

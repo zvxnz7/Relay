@@ -1,3 +1,4 @@
+import { ViewerMode } from "@/components/viewer-mode";
 import { Localized } from "@/components/localized";
 import { ConfirmAction } from "@/components/confirm-action";
 import { useLocale } from "@/hooks/use-locale";
@@ -69,7 +70,7 @@ export function DevicesPage() {
   const showSetup =
     setup ??
     (devices.status !== "ready" || !devices.data.some((d) => d.trusted));
-  const { connecting, failure, connect } = useQuickConnect(adding);
+  const { connecting, failure, connect, mode } = useQuickConnect(adding);
   const addingOrConnecting = adding || Boolean(connecting);
   async function add() {
     if (!address.trim() || addingOrConnecting) return;
@@ -208,6 +209,10 @@ export function DevicesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {devices.status === "ready" &&
+              devices.data.some(
+                (d) => d.trusted && !d.internet && d.endpoint,
+              ) && <ViewerMode mode={mode} />}
             {devices.status === "loading" && (
               <p role="status" className="text-sm text-muted-foreground">
                 <Localized text={"Looking for devices…"} />
@@ -461,7 +466,7 @@ export function DevicesPage() {
                       <label className="block space-y-1">
                         <span>{t("Host device ID")}</span>
                         <Input
-                          placeholder="ABCD-1234-EF56"
+                          placeholder="123 456 789"
                           autoCapitalize="characters"
                           autoComplete="off"
                           value={deviceId}

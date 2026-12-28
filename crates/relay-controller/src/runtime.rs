@@ -29,12 +29,24 @@ fn normalize_device_id(value: &str) -> Result<String, std::io::Error> {
         .chars()
         .filter(|c| *c != '-' && !c.is_whitespace())
         .collect();
-    if !matches!(value.len(), 12 | 64) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !(value.len() == 9 && value.bytes().all(|b| b.is_ascii_digit())
+        || matches!(value.len(), 12 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
         return Err(std::io::Error::other(
-            "Enter the 12-character Relay ID or the full fingerprint",
+            "Enter the nine-digit Relay ID or the full fingerprint",
         ));
     }
     Ok(value.to_ascii_lowercase())
+}
+
+// Public lookup only. The pairing protocol still validates the full identity.
+fn matches_hint(id: &str, hint: &str) -> bool {
+    if hint.len() != 9 {
+        return id.starts_with(hint);
+    }
+    id.get(..12)
+        .and_then(|prefix| u64::from_str_radix(prefix, 16).ok())
+        .is_some_and(|n| format!("{:09}", n % 1_000_000_000) == hint)
 }
 
 fn resolve_device_id<'a>(
@@ -42,7 +54,7 @@ fn resolve_device_id<'a>(
     candidates: impl Iterator<Item = &'a str>,
 ) -> Result<String, std::io::Error> {
     let matches: std::collections::BTreeSet<_> =
-        candidates.filter(|id| id.starts_with(hint)).collect();
+        candidates.filter(|id| matches_hint(id, hint)).collect();
     match matches.len() {
         0 => Err(std::io::Error::other(
             "Host not found. Start Relay on the host or enter its IP and port.",
@@ -62,11 +74,22 @@ mod id_tests {
     fn short_ids_are_normalized_and_ambiguous_ids_are_rejected() {
         let short = normalize_device_id("ABCD-1234-EF56").unwrap();
         assert_eq!(short, "abcd1234ef56");
+        let numeric = normalize_device_id("262 104 406").unwrap();
+        assert!(super::matches_hint("000000000001", "000000001"));
+        assert!(!super::matches_hint("262104406abc", &numeric));
+        assert!(normalize_device_id("A23 456 789").is_err());
         let first = format!("{short}{}", "1".repeat(52));
         let second = format!("{short}{}", "2".repeat(52));
         assert_eq!(
             resolve_device_id(&short, [first.as_str(), first.as_str()].into_iter()).unwrap(),
             first
+        );
+        assert_eq!(
+            resolve_device_id(&numeric, [first.as_str()].into_iter()).unwrap(),
+            first
+        );
+        assert!(
+            resolve_device_id(&numeric, [first.as_str(), second.as_str()].into_iter()).is_err()
         );
         assert!(resolve_device_id(&short, [first.as_str(), second.as_str()].into_iter()).is_err());
         assert!(resolve_device_id("000000000000", [first.as_str()].into_iter()).is_err());
@@ -438,7 +461,7 @@ impl ControllerRuntime {
         .map_err(std::io::Error::other)?
         .map_err(std::io::Error::other)?;
         let id = connection.peer_device_id().to_owned();
-        if expected_id.is_some_and(|expected| !id.starts_with(expected)) {
+        if expected_id.is_some_and(|expected| !matches_hint(&id, expected)) {
             connection.close("Device ID mismatch");
             return Err(
                 std::io::Error::other("The host does not match the entered device ID").into(),

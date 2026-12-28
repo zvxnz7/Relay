@@ -629,6 +629,7 @@ pub async fn unattended_enable(
             audio: false,
             microphone: false,
             audio_options: Default::default(),
+            windowed: false,
             video_profile: Default::default(),
             keyboard_mapping: Default::default(),
             internet: None,

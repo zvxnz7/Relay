@@ -710,3 +710,11 @@ coalesce. Capture retains its configured rate. The viewer keeps a pinned
 network read across wakeups and stops reading under decoder backpressure.
 The existing timer still services window events, recovery and timeouts.
 No network message or trust decision changes.
+
+## D056 - Keep window input separate from monitor routing
+
+The local viewer stores its mode with the connection. Older records default
+to full monitor. A Windows windowed session consumes messages addressed to
+its foreground viewer, maps them through the fitted viewport and releases
+held input on focus loss. It never registers for monitor-wide suppression.
+The host still grants input through the authenticated version 8 handshake.

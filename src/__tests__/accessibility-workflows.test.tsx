@@ -196,6 +196,7 @@ describe("accessible shell and device workflows", () => {
       address: "127.0.0.1:51820",
       port: null,
       replace: null,
+      windowed: false,
     });
     expect(screen.queryByRole("alert")).toBeNull();
   });

@@ -274,18 +274,45 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
         }
     }
 }
-pub async fn view(
+pub(super) struct Viewer {
+    pub supported: u8,
+    pub windowed: bool,
+    pub input: Option<mpsc::Sender<Option<relay_input::InputKind>>>,
+}
+pub(super) async fn view(
     mut rx: quinn::RecvStream,
     display: &Display,
     size: Size,
     active: tokio::sync::watch::Sender<bool>,
     state: &Shared,
     clock: Option<tokio::sync::watch::Sender<Option<(MediaTime, Instant)>>>,
-    supported: u8,
+    viewer: Viewer,
 ) -> Result<()> {
+    let Viewer {
+        supported,
+        windowed,
+        input,
+    } = viewer;
+    #[cfg(not(windows))]
+    let _ = input;
     let size = coded(size)?;
     let mut config = RenderConfig::new(display.clone());
-    config.mode = WindowMode::Borderless;
+    config.mode = if windowed {
+        WindowMode::Windowed
+    } else {
+        WindowMode::Borderless
+    };
+    if windowed {
+        let scale = (display.bounds.width as f64 * 0.8 / size.width as f64)
+            .min(display.bounds.height as f64 * 0.8 / size.height as f64)
+            .min(1.0);
+        config.window_size = Some(Size::new(
+            (size.width as f64 * scale).max(1.) as u32,
+            (size.height as f64 * scale).max(1.) as u32,
+        )?);
+    }
+    #[cfg(windows)]
+    let mut events = relay_render::WindowInput::default();
     config.vsync = false;
     let mut renderer = NativeRenderer::open(config)?;
     let mut decoder: Option<Decoder> = None;
@@ -321,8 +348,14 @@ pub async fn view(
                     }
                 } => {}
                 _ = tick.tick() => {
+                    #[cfg(windows)]
+                    if let Some(sender)=input.as_ref().filter(|_| *active.borrow()) {
+                        if !renderer.poll_window(&mut events,size)? {return Ok(())}
+                        for event in events.drain(){sender.try_send(event).map_err(|_|InputStopped("Window input queue unavailable".into()))?;}
+                    } else if !renderer.poll()? {return Ok(())}
+                    #[cfg(not(windows))]
                     if !renderer.poll()? {return Ok(())}
-                    if renderer.client_bounds()? != display.bounds {return Err(super::DisplayChanged.into())}
+                    if !windowed && renderer.client_bounds()? != display.bounds {return Err(super::DisplayChanged.into())}
                     if last.elapsed() > if *active.borrow(){2*SECOND}else{30*SECOND}{return Err(super::Interrupted.into())}
                 }
             }
@@ -332,6 +365,13 @@ pub async fn view(
             let mut newest = None;
             while let Some(decoded) = decoder.receive(ZERO)? {
                 newest = Some(decoded.frame)
+            }
+            if newest.is_some() && windowed {
+                let bounds = renderer.client_bounds()?;
+                if bounds.width == 0 || bounds.height == 0 {
+                    last = Instant::now();
+                    newest = None;
+                }
             }
             if let Some(frame) = newest {
                 renderer.present(&frame, None)?;

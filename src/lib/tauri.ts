@@ -157,12 +157,14 @@ export const quickConnect = (
   address: string,
   port?: number,
   replace?: string,
+  windowed?: boolean,
 ) =>
   invoke<boolean>("connection_quick_connect", {
     peer,
     address,
     port: port ?? null,
     replace: replace ?? null,
+    windowed: windowed ?? null,
   });
 
 export interface HostStatus {

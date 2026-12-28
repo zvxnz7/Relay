@@ -39,6 +39,7 @@ async fn isolated_reconnect() -> Result<()> {
         microphone: false,
         audio_options: Default::default(),
         gamepad: false,
+        windowed: false,
         video_profile: Default::default(),
         keyboard_mapping: Default::default(),
         internet: None,
@@ -317,7 +318,7 @@ async fn isolated_host() -> Result<()> {
     };
     let result = timeout(30 * SECOND, async {
         tokio::select! {
-            r=video::view(c.video.1,&screen,size,active,&state,None,1)=>r,
+            r=video::view(c.video.1,&screen,size,active,&state,None,video::Viewer{supported:1,windowed:false,input:None})=>r,
             r=exercise=>r,
             r=status=>r,
         }

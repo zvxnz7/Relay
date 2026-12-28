@@ -479,7 +479,7 @@ impl Pool {
             audio: request.audio,
             microphone: request.microphone,
         });
-        if !request.host && request.control {
+        if !request.host && request.control && !request.windowed {
             if self.flow.as_ref().is_none_or(Flow::is_stopped) {
                 let flow = Flow::new().map_err(error)?;
                 flow.set_switch_shortcuts(self.shortcuts).map_err(error)?;
@@ -842,6 +842,7 @@ mod tests {
             microphone: false,
             audio_options: Default::default(),
             gamepad: false,
+            windowed: false,
             video_profile: Default::default(),
             keyboard_mapping: Default::default(),
             internet: None,

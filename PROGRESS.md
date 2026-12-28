@@ -746,3 +746,13 @@ transport (see docs/ROADMAP.md M1).
 - Bundled OpenH264 notification and reconfiguration tests and a synthetic
   NVIDIA NVENC round trip passed on Windows. The Rust workspace suite and
   strict Clippy passed. Two-PC latency and physical input remain unverified.
+
+### Windowed viewing and shorter IDs
+
+- Added remembered viewer mode, foreground-only Windows window input and
+  fitted pointer mapping. Full monitor keeps its existing routing path.
+- Added nine-digit lookup IDs with legacy support and ambiguity rejection,
+  dashboard cards and directional display selection.
+- A native Windows test presented synthetic frames before and after a resize.
+  Focus loss, emergency release and letterbox tests passed. Live keyboard
+  and mouse operation between physical computers remains unverified.

@@ -27,7 +27,7 @@ macro_rules! keys {
                 match self { $(Self::$name => ($scan, $extended, $evdev),)+ }
             }
             #[cfg(windows)]
-            pub(crate) fn from_scan(scan: u16, extended: bool) -> Option<Self> {
+            pub fn from_scan(scan: u16, extended: bool) -> Option<Self> {
                 Self::ALL.iter().copied().find(|k| {
                     let (s, e, _) = k.codes(); s == scan && e == extended && *k != Self::Pause
                 })

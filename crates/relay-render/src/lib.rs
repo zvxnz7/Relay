@@ -12,6 +12,8 @@ pub mod stream;
 
 pub use geometry::{ScaleMode, Viewport};
 pub use input::{ViewInputRouter, map_routing};
+#[cfg(windows)]
+pub use platform::WindowInput;
 pub use platform::{CursorView, NativeRenderer, RenderConfig, WindowMode};
 
 #[derive(Debug, thiserror::Error)]

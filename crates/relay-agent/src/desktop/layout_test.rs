@@ -157,6 +157,7 @@ fn request(host: bool, address: SocketAddr, peer: String, display: &Display) -> 
         microphone: false,
         audio_options: Default::default(),
         gamepad: false,
+        windowed: false,
         video_profile: Default::default(),
         keyboard_mapping: Default::default(),
         internet: None,
