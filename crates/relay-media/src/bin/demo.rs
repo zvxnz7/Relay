@@ -105,7 +105,10 @@ impl Resources {
         self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+            ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .without_tasks(),
         );
         let root = Pid::from_u32(std::process::id());
         let mut descendants = HashSet::from([root]);
