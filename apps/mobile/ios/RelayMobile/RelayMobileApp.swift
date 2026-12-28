@@ -157,8 +157,14 @@ private struct DesktopScreen: View {
     @State private var keys=false
     var body: some View {
         VStack(spacing:0) {
-            RemoteSurface(bridge:bridge,size:model.size,audio:model.audio,trackpad:model.trackpad,
-                input:model.input, release:model.releaseInput, failure:{ message in model.error=message; model.disconnect(); shown=false })
+            let session=model.sessionID ?? ""
+            RemoteSurface(bridge:bridge,session:session,size:model.size,audio:model.audio,trackpad:model.trackpad,
+                input:{ model.input($0,session:session) }, release:{ model.releaseInput(session:session) },
+                failure:{ message in
+                    guard model.sessionID == session else { return }
+                    model.error=message; model.disconnect(); shown=false
+                })
+                .id(session)
                 .background(.black)
             HStack {
                 Button { shown=false } label: { Image(systemName:"chevron.down") }
@@ -204,12 +210,13 @@ private struct DesktopScreen: View {
 private struct FilesView: View {
     @ObservedObject var model: MobileModel
     @State private var importing=false
+    @State private var importSession: String?
     var body: some View {
         NavigationStack {
             List {
                 if model.connected && model.files {
                     Section("Remote files") {
-                        Button("Send a file") { importing=true }
+                        Button("Send a file") { importSession=model.sessionID; importing=true }
                         Button("Browse shared libraries") { model.browseLibraries() }
                     }
                 } else {
@@ -227,9 +234,10 @@ private struct FilesView: View {
             .onAppear { model.refreshInbox() }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.data]) { result in
                 switch result {
-                case .success(let url): model.upload(url)
+                case .success(let url): if let session=importSession { model.upload(url,session:session) }
                 case .failure(let error): model.error=error.localizedDescription
                 }
+                importSession=nil
             }
             .sheet(isPresented:$model.showLibraries) {
                 NavigationStack {
@@ -332,7 +340,7 @@ private struct TerminalView: View {
             }
         }
         .navigationTitle("Terminal")
-        .onDisappear { if model.terminalActive { model.stopTerminal() } }
+        .onDisappear { model.stopTerminal() }
     }
     private func send() { model.terminalInput(command+"\r"); command="" }
 }

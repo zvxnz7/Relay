@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, watch};
+use uuid::Uuid;
 
 const CLIP: u64 = 4 * 1024 * 1024;
 
@@ -57,11 +58,13 @@ enum InputCommand {
 }
 
 pub struct Session {
+    id: Uuid,
     state: Shared,
     stop: watch::Sender<bool>,
     input: mpsc::Sender<InputCommand>,
     clipboard: mpsc::Sender<Snapshot>,
-    uploads: mpsc::Sender<String>,
+    uploads: mpsc::Sender<files::StagedFile>,
+    outbox: PathBuf,
     libraries: mpsc::Sender<LibraryRequest>,
 }
 
@@ -143,6 +146,7 @@ impl Session {
         let audio_enabled = negotiated.audio;
         let inbox = directory.join("inbox");
         let outbox = directory.join("outbox");
+        let staged_root = outbox.clone();
         let trusted_peer = peer.clone();
         let shared = state.clone();
         let conn = connection.clone();
@@ -302,13 +306,27 @@ impl Session {
             };
         });
         Ok(Self {
+            id: Uuid::new_v4(),
             state,
             stop,
             input,
             clipboard,
             uploads,
+            outbox: staged_root,
             libraries,
         })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// Reject commands queued for a previous connection.
+    pub fn check_id(&self, id: Uuid) -> Result<()> {
+        if self.id != id {
+            return Err("The remote session changed".into());
+        }
+        Ok(())
     }
 
     pub fn stop(&self) {
@@ -360,12 +378,12 @@ impl Session {
             .map_err(|_| "Clipboard queue unavailable".into())
     }
     pub fn upload(&self, name: String) -> Result<()> {
-        files::staged_name(&name)?;
         if !self.permits(|options| options.files) {
             return Err("Files are not authorized".into());
         }
+        let staged = files::StagedFile::new(&self.outbox, name)?;
         self.uploads
-            .try_send(name)
+            .try_send(staged)
             .map_err(|_| "File queue unavailable".into())
     }
     pub fn library(&self, request: LibraryRequest) -> Result<()> {

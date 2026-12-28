@@ -132,26 +132,60 @@ pub async fn receive_files(
     }
 }
 
-fn remove_staged(path: &Path, notify: &impl Fn(String)) {
-    if let Err(error) = std::fs::remove_file(path) {
-        notify(format!("Could not remove the staged copy: {error}"));
+/// Owns a platform-staged copy until the transfer finishes or is canceled.
+pub(crate) struct StagedFile {
+    name: String,
+    path: Option<PathBuf>,
+}
+
+impl StagedFile {
+    pub(crate) fn new(root: &Path, name: String) -> Result<Self> {
+        staged_name(&name)?;
+        Ok(Self {
+            path: Some(root.join(&name)),
+            name,
+        })
     }
 }
 
-pub async fn upload_files(
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            if let Err(error) = std::fs::remove_file(path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("Could not remove a staged mobile file: {error}");
+                }
+            }
+        }
+    }
+}
+
+fn remove_staged(staged: &mut StagedFile, notify: &impl Fn(String)) {
+    if let Some(path) = staged.path.as_ref() {
+        match std::fs::remove_file(path) {
+            Ok(()) => staged.path = None,
+            Err(error) => notify(format!("Could not remove the staged copy: {error}")),
+        }
+    }
+}
+
+pub(crate) async fn upload_files(
     mut tx: quinn::SendStream,
     mut ack: quinn::RecvStream,
-    mut commands: tokio::sync::mpsc::Receiver<String>,
+    mut commands: tokio::sync::mpsc::Receiver<StagedFile>,
     root: PathBuf,
     me: String,
     peer: String,
     notify: impl Fn(String) + Send + Sync,
 ) -> Result<()> {
-    while let Some(name) = commands.recv().await {
-        let staged = root.join(&name);
+    while let Some(staged) = commands.recv().await {
         let (root, me, peer) = (root.clone(), me.clone(), peer.clone());
-        let offer =
-            tokio::task::spawn_blocking(move || prepare(&root, &name, &me, &peer)).await??;
+        // The blocking hash operation retains the staged copy if the session stops.
+        let (mut staged, offer) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let offer = prepare(&root, &staged.name, &me, &peer)?;
+            Ok((staged, offer))
+        })
+        .await??;
         let id = offer.manifest.id;
         let size = offer.manifest.validate()?;
         wire::send(
@@ -178,7 +212,7 @@ pub async fn upload_files(
             }
             Reply::Declined { id: received } if received == id => {
                 drop(offer);
-                remove_staged(&staged, &notify);
+                remove_staged(&mut staged, &notify);
                 notify("Transfer declined".into());
                 continue;
             }
@@ -187,7 +221,7 @@ pub async fn upload_files(
         match wire::recv::<Reply>(&mut ack, 128).await? {
             Reply::Complete { id: received } if received == id => {
                 drop(offer);
-                remove_staged(&staged, &notify);
+                remove_staged(&mut staged, &notify);
                 notify("File sent".into());
             }
             _ => return Err("Transfer did not complete".into()),
@@ -278,6 +312,27 @@ pub async fn libraries(
 mod tests {
     use super::*;
     use relay_files::transfer::Item;
+
+    #[test]
+    fn staged_copies_are_removed_when_canceled() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("document.txt");
+        let other = root.path().join("other.txt");
+        std::fs::write(&file, b"staged").unwrap();
+        std::fs::write(&other, b"unrelated").unwrap();
+        let staged = StagedFile::new(root.path(), "document.txt".into()).unwrap();
+        assert!(StagedFile::new(root.path(), "../other.txt".into()).is_err());
+        drop(staged);
+        assert!(!file.exists());
+        assert!(other.exists());
+
+        std::fs::write(&file, b"first").unwrap();
+        let mut staged = StagedFile::new(root.path(), "document.txt".into()).unwrap();
+        remove_staged(&mut staged, &|message| panic!("{message}"));
+        std::fs::write(&file, b"replacement").unwrap();
+        drop(staged);
+        assert_eq!(std::fs::read(&file).unwrap(), b"replacement");
+    }
 
     #[test]
     fn rejects_unsafe_staged_names() {

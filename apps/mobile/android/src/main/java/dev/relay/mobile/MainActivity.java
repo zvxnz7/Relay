@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private static final int BG=0xff10151e,PANEL=0xff1a2330,TEXT=0xffe6edf7,MUTED=0xff9aaac0,BLUE=0xff387bea;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService work=Executors.newSingleThreadExecutor();
+    private final ExecutorService staging=Executors.newSingleThreadExecutor();
     private final ThreadPoolExecutor input=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(1024));
     private final Map<String,JSONObject> routes=new HashMap<>();
     private final ByteArrayOutputStream terminalBytes=new ByteArrayOutputStream();
@@ -46,10 +47,20 @@ public final class MainActivity extends Activity {
     private Discovery discovery;
     private ClipboardManager clipboard;
     private File directory,pendingSave;
-    private long handle;
-    private String screen="devices",selected="",selectedName="",address="",invitation="",relayUrl="",ticket="",token="",libraryId="";
+    private volatile long handle;
+    private long connectionAttempt,terminalAttempt,viewGeneration;
+    private String sessionId,pendingPickSession;
+    private boolean connecting,terminalStarting;
+     private String screen="devices",selected="",selectedName="",address="",invitation="",relayUrl="",ticket="",token="",libraryId="";
     private JSONObject selectedRoute;
     private boolean connected,control,clipEnabled,filesEnabled,audioEnabled,terminalActive,foreground,picking,trackpad;
+    private final Runnable pickerTimeout=() -> {
+        if(!foreground && picking) {
+            picking=false;
+            if(connected || connecting) disconnect();
+            if(terminalActive || terminalStarting) stopTerminal();
+        }
+    };
     private String clipHash="";
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener=this::pushClipboard;
     private interface Callback { void done(Object result) throws Exception; }
@@ -60,7 +71,8 @@ public final class MainActivity extends Activity {
         return o;
     }
     private Object quick(JSONObject c) throws Exception { return NativeBridge.command(handle,c); }
-    private void run(JSONObject c,Callback callback) {
+    private void run(JSONObject c,Callback callback) { run(c,callback,null); }
+    private void run(JSONObject c,Callback callback,java.util.function.Consumer<Exception> onFailure) {
         work.execute(() -> {
             try {
                 Object result=quick(c);
@@ -68,7 +80,10 @@ public final class MainActivity extends Activity {
                     if(isFinishing() || isDestroyed()) return;
                     try { if(callback!=null) callback.done(result); } catch(Exception e) { error(e.getMessage()); }
                 });
-            } catch(Exception e) { main.post(() -> error(e.getMessage())); }
+            } catch(Exception e) { main.post(() -> {
+                if(isFinishing() || isDestroyed()) return;
+                if(onFailure!=null) onFailure.accept(e); else error(e.getMessage());
+            }); }
         });
     }
     private void error(String text) {
@@ -118,28 +133,35 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); foreground=true;
+        main.removeCallbacks(pickerTimeout);
         if(discovery!=null) discovery.start();
         if(clipboard!=null) clipboard.addPrimaryClipChangedListener(clipListener);
     }
     @Override protected void onPause() {
         foreground=false;
+        if(remoteView!=null) remoteView.releaseInput();
+        releaseInput();
         if(clipboard!=null) clipboard.removePrimaryClipChangedListener(clipListener);
         if(discovery!=null) discovery.stop();
         super.onPause();
     }
     @Override protected void onStop() {
         if(!picking && handle!=0) {
-            if(connected) disconnect();
-            if(terminalActive) stopTerminal();
+            if(connected || connecting) disconnect();
+            if(terminalActive || terminalStarting) stopTerminal();
         } else if(picking) {
-            main.postDelayed(() -> { if(!foreground && picking) { picking=false; disconnect(); stopTerminal(); } },120000);
+            main.removeCallbacks(pickerTimeout);
+            main.postDelayed(pickerTimeout,120000);
         }
         super.onStop();
     }
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        connectionAttempt++; terminalAttempt++; viewGeneration++;
+        connected=false; connecting=false; terminalActive=false; terminalStarting=false; sessionId=null;
         if(remoteView!=null) remoteView.close();
         input.shutdownNow();
+        staging.shutdownNow();
         if(handle!=0) {
             long closing=handle; handle=0;
             work.execute(() -> NativeBridge.close(closing));
@@ -147,8 +169,8 @@ public final class MainActivity extends Activity {
         work.shutdown(); super.onDestroy();
     }
     private void show(String page) {
-        if(remoteView!=null) { remoteView.close(); remoteView=null; releaseInput(); }
-        if(screen.equals("terminal") && !page.equals("terminal") && terminalActive) stopTerminal();
+        if(remoteView!=null) { viewGeneration++; remoteView.close(); remoteView=null; releaseInput(); }
+        if(screen.equals("terminal") && !page.equals("terminal") && (terminalActive || terminalStarting)) stopTerminal();
         screen=page;
         root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         HorizontalScrollView nav=new HorizontalScrollView(this); nav.setHorizontalScrollBarEnabled(false);
@@ -242,9 +264,19 @@ public final class MainActivity extends Activity {
         });
         if(!selected.isEmpty()) button(body,"Forget selected device",false,() ->
             new AlertDialog.Builder(this).setMessage("Remove trust for "+selectedName+"?")
-                .setPositiveButton("Forget",(d,w) -> run(obj("kind","forget","id",selected),r -> {
-                    routes.remove(selected); selected=""; selectedName=""; connected=false; show("devices");
-                })).setNegativeButton("Cancel",null).show());
+                .setPositiveButton("Forget",(d,w) -> {
+                    String forgotten=selected;
+                    if(connected || connecting) disconnect();
+                    if(terminalActive || terminalStarting) stopTerminal();
+                    run(obj("kind","forget","id",forgotten),r -> {
+                        routes.remove(forgotten);
+                        if(selected.equals(forgotten)) {
+                            selected=""; selectedName=""; selectedRoute=null;
+                            control=false; clipEnabled=false; filesEnabled=false; audioEnabled=false;
+                        }
+                        show("devices");
+                    });
+                }).setNegativeButton("Cancel",null).show());
     }
     private void refreshDiscovery() {
         if(discoveredBox==null || discovery==null || !screen.equals("devices")) return;
@@ -254,7 +286,11 @@ public final class MainActivity extends Activity {
             button(discoveredBox,e.name+"  ·  "+e.address,false,() -> { address=e.address; show("devices"); });
     }
     private void choose(String id,String name,JSONObject route) {
-        if(connected && !selected.equals(id)) disconnect();
+        if(!selected.equals(id)) {
+            if(connected || connecting) disconnect();
+            if(terminalActive || terminalStarting) stopTerminal();
+            control=false; clipEnabled=false; filesEnabled=false; audioEnabled=false;
+        }
         selected=id; selectedName=name; selectedRoute=route==null?routes.get(id):route;
         show("desktop");
     }
@@ -271,12 +307,24 @@ public final class MainActivity extends Activity {
         check("Allow file exchange",filesEnabled,v -> filesEnabled=v);
         check("Play host audio",audioEnabled,v -> audioEnabled=v);
         button(body,"Connect securely",true,() -> {
+            if(connecting || connected || !foreground) return;
+            long attempt=++connectionAttempt; connecting=true;
             JSONObject options=obj("control",control,"clipboard",clipEnabled,"files",filesEnabled,"audio",audioEnabled);
             run(obj("kind","connect","id",selected,"route",route(),"options",options),r -> {
-                connected=true; clipHash=""; JSONObject s=(JSONObject)quick(obj("kind","status"));
-                control=s.optBoolean("control"); clipEnabled=s.optBoolean("clipboard");
-                filesEnabled=s.optBoolean("files"); audioEnabled=s.optBoolean("audio");
-                show("desktop"); if(clipEnabled) pushClipboard();
+                if(attempt!=connectionAttempt) return;
+                if(!foreground) { disconnect(); return; }
+                connecting=false;
+                try {
+                    sessionId=((JSONObject)r).getString("sessionId");
+                    JSONObject s=(JSONObject)quick(obj("kind","status"));
+                    if(!s.optBoolean("connected")) throw new IOException("Desktop connection closed");
+                    connected=true; clipHash="";
+                    control=s.optBoolean("control"); clipEnabled=s.optBoolean("clipboard");
+                    filesEnabled=s.optBoolean("files"); audioEnabled=s.optBoolean("audio");
+                    show("desktop"); if(clipEnabled) pushClipboard();
+                } catch(Exception failure) { disconnect(); throw failure; }
+            },failure -> {
+                if(attempt==connectionAttempt) { connecting=false; error(failure.getMessage()); }
             });
         });
     }
@@ -287,8 +335,11 @@ public final class MainActivity extends Activity {
     private void desktop() {
         try {
             JSONObject s=(JSONObject)quick(obj("kind","status"));
-            remoteView=new RemoteView(this,handle,s.getInt("width"),s.getInt("height"),s.optBoolean("audio"),this::sendInput,
-                message -> main.post(() -> { error(message); disconnect(); show("desktop"); }));
+            long generation=++viewGeneration;
+            remoteView=new RemoteView(this,handle,sessionId,s.getInt("width"),s.getInt("height"),s.optBoolean("audio"),this::sendInput,
+                message -> main.post(() -> {
+                    if(connected && generation==viewGeneration) { error(message); disconnect(); show("desktop"); }
+                }));
             remoteView.setTrackpad(trackpad);
             root.addView(remoteView,new LinearLayout.LayoutParams(-1,0,1));
             LinearLayout controls=new LinearLayout(this); controls.setPadding(dp(6),dp(4),dp(6),dp(4)); root.addView(controls);
@@ -303,22 +354,27 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(44),1); p.setMargins(dp(3),0,dp(3),0); parent.addView(b,p);
     }
     private void disconnect() {
-        connected=false;
-        if(remoteView!=null) { remoteView.close(); remoteView=null; }
-        run(obj("kind","disconnect"),null);
+        connectionAttempt++; connecting=false; connected=false; sessionId=null;
+        if(remoteView!=null) { viewGeneration++; remoteView.close(); remoteView=null; }
+        if(handle!=0) run(obj("kind","disconnect"),null);
+    }
+    private void inputFailure(String id,Exception failure) {
+        if(connected && id.equals(sessionId)) { error(failure.getMessage()); disconnect(); show("desktop"); }
     }
     private void releaseInput() {
-        if(!connected || !control || handle==0) return;
-        try { input.execute(() -> { try { quick(obj("kind","releaseInput")); } catch(Exception e) {
-            main.post(() -> { if(connected) { error(e.getMessage()); disconnect(); show("desktop"); } });
-        } }); } catch(RejectedExecutionException e) { disconnect(); }
+        String id=sessionId;
+        if(!connected || !control || handle==0 || id==null) return;
+        try { input.execute(() -> { try { quick(obj("kind","releaseInput","sessionId",id)); }
+            catch(Exception e) { main.post(() -> inputFailure(id,e)); }
+        }); } catch(RejectedExecutionException e) { disconnect(); }
     }
     private void sendInput(JSONObject event) {
-        if(!connected || !control || handle==0) return;
+        String id=sessionId;
+        if(!connected || !control || handle==0 || id==null) return;
         try {
-            input.execute(() -> { try { quick(obj("kind","input","input",event)); }
-                catch(Exception e) { main.post(() -> { error(e.getMessage()); disconnect(); show("desktop"); }); } });
-        } catch(RejectedExecutionException e) { error("Input queue full"); disconnect(); show("desktop"); }
+            input.execute(() -> { try { quick(obj("kind","input","sessionId",id,"input",event)); }
+                catch(Exception e) { main.post(() -> inputFailure(id,e)); } });
+        } catch(RejectedExecutionException e) { main.post(() -> inputFailure(id,new IOException("Input queue full"))); }
     }
     private void key(int usage,boolean down) { if(usage!=0) sendInput(obj("type","key","usage",usage,"down",down)); }
     @Override public boolean onKeyDown(int code,KeyEvent e) {
@@ -359,10 +415,10 @@ public final class MainActivity extends Activity {
         title("Files");
         if(!connected || !filesEnabled) { hint("Connect a desktop with file exchange enabled to browse its shared libraries."); return; }
         button(body,"Send a file",true,() -> {
-            picking=true; Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+            pendingPickSession=sessionId; picking=true; Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(i,PICK);
         });
-        button(body,"Browse shared libraries",false,() -> run(obj("kind","library","request",obj("kind","list")),null));
+        button(body,"Browse shared libraries",false,() -> libraryRequest(sessionId,obj("kind","list")));
         hint("Received files");
         File[] received=new File(directory,"inbox").listFiles();
         if(received==null || received.length==0) hint("No files received yet.");
@@ -370,13 +426,14 @@ public final class MainActivity extends Activity {
     }
     private void showLibrary(JSONObject event) throws Exception {
         String kind=event.optString("kind");
-        if(kind.equals("libraries") && screen.equals("files")) {
+        String eventSession=sessionId;
+        if(kind.equals("libraries") && screen.equals("files") && eventSession!=null) {
             JSONArray a=event.getJSONArray("libraries"); String[] names=new String[a.length()];
             for(int i=0;i<a.length();i++) names[i]=a.getJSONObject(i).getString("name");
             new AlertDialog.Builder(this).setTitle("Shared libraries").setItems(names,(d,i) -> {
-                try { browse(a.getJSONObject(i).getString("id"),"",0); } catch(Exception e) { error(e.getMessage()); }
+                try { browse(eventSession,a.getJSONObject(i).getString("id"),"",0); } catch(Exception e) { error(e.getMessage()); }
             }).show();
-        } else if(kind.equals("page") && screen.equals("files")) {
+        } else if(kind.equals("page") && screen.equals("files") && eventSession!=null) {
             JSONArray a=event.getJSONObject("page").getJSONArray("entries"); String[] names=new String[a.length()];
             for(int i=0;i<a.length();i++) {
                 JSONObject f=a.getJSONObject(i); names[i]=(f.optBoolean("directory")?"Folder · ":"File · ")+f.optString("path");
@@ -385,14 +442,14 @@ public final class MainActivity extends Activity {
             AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Shared files").setItems(names,(d,i) -> {
                 try {
                     JSONObject f=a.getJSONObject(i); String path=f.getString("path");
-                    if(f.getBoolean("directory")) browse(lib,path,0);
+                    if(f.getBoolean("directory")) browse(eventSession,lib,path,0);
                     else new AlertDialog.Builder(this).setMessage("Download "+path+"?")
-                        .setPositiveButton("Download",(dd,w) -> run(obj("kind","library","request",obj("kind","download","id",lib,"path",path)),null))
+                        .setPositiveButton("Download",(dd,w) -> libraryRequest(eventSession,obj("kind","download","id",lib,"path",path)))
                         .setNegativeButton("Cancel",null).show();
                 } catch(Exception e) { error(e.getMessage()); }
             });
             if(event.getJSONObject("page").optInt("total")>a.length())
-                dialog.setNeutralButton("Next page",(d,w) -> browse(lib,libraryPath,libraryOffset+a.length()));
+                dialog.setNeutralButton("Next page",(d,w) -> browse(eventSession,lib,libraryPath,libraryOffset+a.length()));
             dialog.show();
         } else if(kind.equals("libraryError")) error(event.optString("message"));
         else if(kind.equals("downloaded") || kind.equals("receivedFile")) { error("File received in Relay inbox"); if(screen.equals("files")) show("files"); }
@@ -400,9 +457,14 @@ public final class MainActivity extends Activity {
     }
     private String libraryPath="";
     private int libraryOffset;
-    private void browse(String id,String path,int offset) {
+    private void libraryRequest(String session,Object request) {
+        if(!connected || !filesEnabled || session==null || !session.equals(sessionId)) return;
+        run(obj("kind","library","sessionId",session,"request",request),null);
+    }
+    private void browse(String session,String id,String path,int offset) {
+        if(session==null || !session.equals(sessionId)) return;
         libraryId=id; libraryPath=path; libraryOffset=offset;
-        run(obj("kind","library","request",obj("kind","browse","id",id,"path",path,"offset",offset)),null);
+        libraryRequest(session,obj("kind","browse","id",id,"path",path,"offset",offset));
     }
     private void saveFile(File f) {
         pendingSave=f; picking=true;
@@ -411,9 +473,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data); picking=false;
+        String uploadSession=pendingPickSession;
+        if(request==PICK) pendingPickSession=null;
         if(result!=RESULT_OK || data==null || data.getData()==null) return;
         Uri uri=data.getData();
-        if(request==PICK) work.execute(() -> {
+        if(request==PICK && uploadSession!=null && uploadSession.equals(sessionId)) staging.execute(() -> {
             try {
                 String name=fileName(uri);
                 quick(obj("kind","validateFileName","name",name));
@@ -427,7 +491,7 @@ public final class MainActivity extends Activity {
                             copy(in,dest,1024L*1024*1024);
                         }
                     }
-                    quick(obj("kind","upload","name",name));
+                    quick(obj("kind","upload","sessionId",uploadSession,"name",name));
                 } catch(Exception failure) {
                     if(created) {
                         try { Files.deleteIfExists(out.toPath()); }
@@ -439,7 +503,7 @@ public final class MainActivity extends Activity {
         });
         if(request==SAVE && pendingSave!=null) {
             File source=pendingSave; pendingSave=null;
-            work.execute(() -> { try(InputStream in=new FileInputStream(source); OutputStream out=getContentResolver().openOutputStream(uri)) {
+            staging.execute(() -> { try(InputStream in=new FileInputStream(source); OutputStream out=getContentResolver().openOutputStream(uri)) {
                 copy(in,out,1024L*1024*1024);
             } catch(Exception e) { main.post(() -> error(e.getMessage())); } });
         }
@@ -479,9 +543,18 @@ public final class MainActivity extends Activity {
     }
     private void terminal() {
         title("Remote terminal"); hint("Host · "+selectedName+" · terminal output is shown as text.");
-        if(!terminalActive) button(body,"Start authorized terminal",true,() ->
-            run(obj("kind","terminalStart","id",selectedName.isEmpty()?"":selected,"route",route(),
-                "shell","default","rows",30,"cols",80),r -> { terminalActive=true; terminalBytes.reset(); show("terminal"); }));
+        if(!terminalActive) button(body,terminalStarting?"Starting terminal…":"Start authorized terminal",true,() -> {
+            if(terminalStarting || !foreground || selected.isEmpty()) return;
+            long attempt=++terminalAttempt; terminalStarting=true;
+            run(obj("kind","terminalStart","id",selected,"route",route(),
+                "shell","default","rows",30,"cols",80),r -> {
+                    if(attempt!=terminalAttempt) return;
+                    if(!foreground) { stopTerminal(); return; }
+                    terminalStarting=false; terminalActive=true; terminalBytes.reset(); show("terminal");
+                },failure -> {
+                    if(attempt==terminalAttempt) { terminalStarting=false; error(failure.getMessage()); }
+                });
+        });
         else {
             terminalText=label("",13,TEXT); terminalText.setTypeface(Typeface.MONOSPACE); body.addView(terminalText);
             EditText command=new EditText(this); command.setHint("Command"); command.setTextColor(TEXT); body.addView(command);
@@ -492,7 +565,7 @@ public final class MainActivity extends Activity {
         button(body,"Back to management",false,() -> show("manage"));
     }
     private void stopTerminal() {
-        terminalActive=false;
+        terminalAttempt++; terminalStarting=false; terminalActive=false;
         if(handle!=0) run(obj("kind","terminalStop"),null);
     }
     private final Runnable poll=new Runnable() {
@@ -501,7 +574,7 @@ public final class MainActivity extends Activity {
             if(foreground) try {
                 if(connected) {
                     JSONObject s=(JSONObject)quick(obj("kind","status"));
-                    if(!s.optBoolean("connected")) { connected=false; error(s.optString("detail")); show(screen); }
+                    if(!s.optBoolean("connected")) { disconnect(); error(s.optString("detail")); show(screen); }
                     else if(status!=null) status.setText(s.optString("detail"));
                     for(int i=0;i<8;i++) {
                         Object next=quick(obj("kind","poll")); if(!(next instanceof JSONObject)) break;
@@ -525,7 +598,7 @@ public final class MainActivity extends Activity {
         }
     };
     private void pushClipboard() {
-        if(!foreground || !connected || !clipEnabled || clipboard==null) return;
+        if(!foreground || !connected || !clipEnabled || clipboard==null || sessionId==null) return;
         try {
             ClipData clip=clipboard.getPrimaryClip();
             if(clip==null || clip.getItemCount()==0) return;
@@ -533,7 +606,7 @@ public final class MainActivity extends Activity {
             if(item.getText()!=null) {
                 String value=item.getText().toString(), hash="t:"+value.hashCode();
                 if(!hash.equals(clipHash) && value.getBytes(StandardCharsets.UTF_8).length<=4194304) {
-                    clipHash=hash; quick(obj("kind","clipboardText","text",value));
+                    clipHash=hash; quick(obj("kind","clipboardText","sessionId",sessionId,"text",value));
                 }
             } else if(item.getUri()!=null) {
                 BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inJustDecodeBounds=true;
@@ -547,7 +620,7 @@ public final class MainActivity extends Activity {
                 byte[] rgba=new byte[pixels.length*4];
                 for(int i=0;i<pixels.length;i++) { int p=pixels[i],n=i*4; rgba[n]=(byte)(p>>16); rgba[n+1]=(byte)(p>>8); rgba[n+2]=(byte)p; rgba[n+3]=(byte)(p>>24); }
                 String hash="i:"+java.util.Arrays.hashCode(rgba);
-                if(!hash.equals(clipHash)) { clipHash=hash; quick(obj("kind","clipboardImage","width",w,"height",h,"rgba",Base64.encodeToString(rgba,Base64.NO_WRAP))); }
+                if(!hash.equals(clipHash)) { clipHash=hash; quick(obj("kind","clipboardImage","sessionId",sessionId,"width",w,"height",h,"rgba",Base64.encodeToString(rgba,Base64.NO_WRAP))); }
             }
         } catch(Exception e) { error("Clipboard unavailable: "+e.getMessage()); }
     }
