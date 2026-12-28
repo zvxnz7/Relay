@@ -174,10 +174,10 @@ fn route_key(directory: &Path, port: u16) -> Result<SecretKey> {
     }
 }
 
-async fn endpoint(
+fn endpoint_builder(
     relay: Option<(RelayUrl, Option<String>)>,
     key: Option<SecretKey>,
-) -> Result<Endpoint> {
+) -> Result<iroh::endpoint::Builder> {
     let mode = match relay {
         None => RelayMode::Disabled,
         Some((url, token)) => {
@@ -203,9 +203,14 @@ async fn endpoint(
     Ok(builder
         .relay_mode(mode)
         .min_relay_protocol_version(RelayProtocolVersion::V3)
-        .alpns(vec![ALPN.to_vec()])
-        .bind()
-        .await?)
+        .alpns(vec![ALPN.to_vec()]))
+}
+
+async fn endpoint(
+    relay: Option<(RelayUrl, Option<String>)>,
+    key: Option<SecretKey>,
+) -> Result<Endpoint> {
+    Ok(endpoint_builder(relay, key)?.bind().await?)
 }
 
 fn loopback(addr: SocketAddr) -> Result<()> {
@@ -679,6 +684,9 @@ impl Assembler {
         (packet.len() <= MAX_PACKET).then_some(packet)
     }
 }
+
+#[cfg(all(test, feature = "relay-server-test"))]
+mod relay_server_tests;
 
 #[cfg(test)]
 mod tests {
