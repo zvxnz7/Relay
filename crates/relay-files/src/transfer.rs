@@ -743,10 +743,10 @@ impl Drop for IncomingFile {
         if self.cleanup_on_drop {
             // Windows denies removal while the exclusive staging handle is open.
             self.file.take();
-            if let Err(error) = self.dir.remove_file(&self.stage) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    eprintln!("Could not remove incomplete Relay transfer: {error}");
-                }
+            if let Err(error) = self.dir.remove_file(&self.stage)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("Could not remove incomplete Relay transfer: {error}");
             }
         }
     }
