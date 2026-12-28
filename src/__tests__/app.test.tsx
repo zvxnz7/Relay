@@ -453,6 +453,139 @@ describe("Relay application shell", () => {
       },
     });
   });
+  it("clears permissions and private route fields when the selected peer changes", async () => {
+    for (const [id, name, endpoint] of [
+      ["b", "Computer B", "127.0.0.1:51820"],
+      ["c", "Computer C", "127.0.0.2:51820"],
+    ] as const) {
+      fixtures.devices.push({
+        deviceId: id.repeat(64),
+        name,
+        endpoint,
+        os: "windows",
+        arch: "x86_64",
+        agentVersion: "1",
+        trusted: true,
+        state: "connected",
+      });
+    }
+    window.history.replaceState(null, "", "#/remote-desktop");
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("option", { name: "Computer B" });
+    await user.click(
+      await screen.findByRole("button", { name: "Display 1 Panel" }),
+    );
+    const peer = screen.getByLabelText("Paired computer");
+    await user.selectOptions(peer, "b".repeat(64));
+    const gamepad = screen.getByRole("switch", { name: "Gamepad forwarding" });
+    const microphone = screen.getByRole("switch", {
+      name: "Controller microphone",
+    });
+    const clipboard = screen.getByRole("switch", { name: "Shared clipboard" });
+    expect(gamepad).toHaveAccessibleDescription(/first compatible controller/);
+    await user.click(gamepad);
+    await user.click(microphone);
+    await user.click(clipboard);
+    const address = screen.getByLabelText("Host IP address and port");
+    await user.clear(address);
+    await user.type(address, "10.0.0.1:1234");
+    const internet = screen.getByRole("switch", {
+      name: "Use self-hosted internet connectivity",
+    });
+    await user.click(internet);
+    await user.type(
+      screen.getByLabelText("Host connection ticket"),
+      "relay1.private",
+    );
+    await user.type(
+      screen.getByLabelText("Relay access token (if required)"),
+      "private-token",
+    );
+    await user.selectOptions(peer, "c".repeat(64));
+    expect(gamepad).not.toBeChecked();
+    expect(microphone).not.toBeChecked();
+    expect(clipboard).not.toBeChecked();
+    expect(screen.getByLabelText("Host connection ticket")).toHaveValue("");
+    expect(
+      screen.getByLabelText("Relay access token (if required)"),
+    ).toHaveValue("");
+    expect(address).toHaveValue("127.0.0.2:51821");
+    await user.click(internet);
+    await user.click(
+      screen.getByRole("button", { name: "Connect to verified host" }),
+    );
+    expect(invoke).toHaveBeenCalledWith(
+      "session_start",
+      expect.objectContaining({
+        request: expect.objectContaining({
+          peer: "c".repeat(64),
+          gamepad: false,
+          microphone: false,
+          clipboard: false,
+        }),
+      }),
+    );
+    await user.selectOptions(peer, "b".repeat(64));
+    expect(gamepad).not.toBeChecked();
+  });
+
+  it("requires a fresh host decision for remembered or repeat access after changing peers", async () => {
+    fixtures.hostTrusted.push(
+      { deviceId: "b".repeat(64), name: "Controller B", os: "windows" },
+      { deviceId: "c".repeat(64), name: "Controller C", os: "windows" },
+    );
+    window.history.replaceState(null, "", "#/remote-desktop");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Share this PC" }),
+    );
+    await screen.findByRole("option", { name: "Controller B" });
+    const peer = screen.getByLabelText("Paired computer");
+    await user.selectOptions(peer, "b".repeat(64));
+    await user.click(
+      screen.getByRole("switch", { name: "Gamepad forwarding" }),
+    );
+    await user.click(
+      screen.getByRole("switch", { name: "Remember access on this computer" }),
+    );
+    await user.selectOptions(peer, "c".repeat(64));
+    expect(
+      screen.getByRole("switch", { name: "Gamepad forwarding" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Remember access on this computer" }),
+    ).not.toBeChecked();
+    const repeat = screen.getByRole("switch", {
+      name: "Allow repeat connections",
+    });
+    await user.click(repeat);
+    await user.selectOptions(peer, "b".repeat(64));
+    expect(
+      screen.getByRole("switch", { name: "Allow repeat connections" }),
+    ).not.toBeChecked();
+  });
+
+  it("announces gamepad consent in Polish", async () => {
+    window.localStorage.setItem("relay.locale.v1", "pl");
+    try {
+      window.history.replaceState(null, "", "#/remote-desktop");
+      render(<App />);
+      const gamepad = await screen.findByRole("switch", {
+        name: "Przekazywanie gamepada",
+      });
+      expect(gamepad).toHaveAccessibleDescription(
+        /bez blokowania lokalnych aplikacji/,
+      );
+      expect(
+        screen.getByText("Zmiana komputera zeruje uprawnienia."),
+      ).toBeVisible();
+    } finally {
+      window.localStorage.removeItem("relay.locale.v1");
+    }
+  });
+
   it("renders every navigation entry", () => {
     render(<App />);
     const labels = NAV_SECTIONS.flatMap((section) =>

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FilesPage } from "@/pages/files";
+import { LocaleContext } from "@/hooks/use-locale";
 
 interface TestSession {
   id: string;
@@ -83,13 +84,25 @@ vi.mock("@/hooks/use-session", () => ({
   useSession: () => ({ live: drag.sessions, error: "", run: drag.run }),
 }));
 
-async function renderFiles() {
-  const view = render(
+async function renderFiles(locale: "en" | "pl" = "en") {
+  const content = (
     <MemoryRouter>
       <FilesPage />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
-  const zone = screen.getByRole("region", { name: "Native file drop target" });
+  const view = render(
+    locale === "pl" ? (
+      <LocaleContext.Provider value={{ locale, setLocale: vi.fn() }}>
+        {content}
+      </LocaleContext.Provider>
+    ) : (
+      content
+    ),
+  );
+  const zone = screen.getByRole("region", {
+    name:
+      locale === "pl" ? "Obszar upuszczania plików" : "Native file drop target",
+  });
   vi.spyOn(zone, "getBoundingClientRect").mockReturnValue({
     x: 10,
     y: 20,
@@ -168,6 +181,30 @@ describe("native file drops", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The selected session changed or disconnected. Choose the destination again.",
     );
+  });
+
+  it("labels the confirmation and restores focus in Polish", async () => {
+    drag.sessions = [first, second];
+    const user = userEvent.setup();
+    const { zone } = await renderFiles("pl");
+    expect(
+      screen.getByRole("combobox", { name: "Sesja plików" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Ścieżka lokalnego pliku")).toBeVisible();
+    drop(["/tmp/private.txt"]);
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Wybierz miejsce docelowe plików",
+    });
+    const destination = within(dialog).getByRole("combobox", {
+      name: "Sesja docelowa",
+    });
+    await waitFor(() => expect(destination).toHaveFocus());
+    expect(
+      within(dialog).getByRole("button", { name: "Potwierdź i wyślij" }),
+    ).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Anuluj" }));
+    await waitFor(() => expect(zone).toHaveFocus());
+    expect(sends()).toHaveLength(0);
   });
 
   it("requires a fresh destination choice and confirmation for multiple sessions", async () => {

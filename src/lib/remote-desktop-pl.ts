@@ -1,8 +1,10 @@
 /** Polish interface text for desktop sessions and streaming profiles. */
 export const remoteDesktopPolish: Record<string, string> = {
   "Gamepad forwarding": "Przekazywanie gamepada",
-  "Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time.":
-    "Oba komputery muszą włączyć przekazywanie. Host wymaga istniejącego sterownika wirtualnego gamepada lub dostępu do uinput w Linuksie. Tylko jedna sesja może jednocześnie używać gamepada.",
+  "Permissions reset when you change computers.":
+    "Zmiana komputera zeruje uprawnienia.",
+  "The first compatible controller is read without blocking local apps. Both computers must enable forwarding. The host needs an existing virtual gamepad driver or Linux uinput access. Only one session can use a gamepad at a time. Disconnect or stop sharing to end forwarding.":
+    "Dane pierwszego zgodnego gamepada są odczytywane bez blokowania lokalnych aplikacji. Oba komputery muszą włączyć przekazywanie. Host wymaga istniejącego sterownika wirtualnego gamepada lub dostępu do uinput w Linuksie. Tylko jedna sesja może jednocześnie używać gamepada. Rozłącz sesję lub zatrzymaj udostępnianie, aby zakończyć przekazywanie.",
   "Keyboard letter mapping": "Mapowanie liter klawiatury",
   "Physical keys": "Klawisze fizyczne",
   "Map letter positions from the local layout to the host layout. Symbols and number keys follow the host layout.":
@@ -66,8 +68,8 @@ export const remoteDesktopPolish: Record<string, string> = {
     "Sesja zajmie wybrany fizyczny monitor.",
   "Reading layout…": "Odczytywanie układu…",
   "Display unavailable": "Ekran niedostępny",
-  "Both sides must enable each permission. During control, press Ctrl + Alt + Shift + F12 to end the session. Use only with a trusted computer.":
-    "Obie strony muszą włączyć każde uprawnienie. Podczas sterowania naciśnij Ctrl + Alt + Shift + F12, aby zakończyć sesję. Używaj tylko z zaufanym komputerem.",
+  "Both sides must enable each permission. With keyboard and mouse control enabled, press Ctrl + Alt + Shift + F12 to end the session. Use only with a trusted computer.":
+    "Obie strony muszą włączyć każde uprawnienie. Jeśli sterowanie klawiaturą i myszą jest włączone, naciśnij Ctrl + Alt + Shift + F12, aby zakończyć sesję. Używaj tylko z zaufanym komputerem.",
   "Allow this peer to view my screen":
     "Zezwól temu komputerowi na wyświetlanie mojego ekranu",
   "Connect to verified host": "Połącz ze zweryfikowanym hostem",
@@ -88,8 +90,8 @@ export const remoteDesktopPolish: Record<string, string> = {
   "receiver delay": "opóźnienie odbiornika",
   "Audio unavailable": "Dźwięk niedostępny",
   Off: "Wyłączone",
-  "Press Ctrl + Alt + Shift + F12 during control for emergency release.":
-    "Podczas sterowania naciśnij Ctrl + Alt + Shift + F12, aby awaryjnie zwolnić sterowanie.",
+  "With keyboard and mouse control enabled, press Ctrl + Alt + Shift + F12 to end the session.":
+    "Jeśli sterowanie klawiaturą i myszą jest włączone, naciśnij Ctrl + Alt + Shift + F12, aby zakończyć sesję.",
   "Select session": "Wybierz sesję",
   "Stop sharing and revoke access": "Zatrzymaj udostępnianie i cofnij dostęp",
   "Pause sharing": "Wstrzymaj udostępnianie",
