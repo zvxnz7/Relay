@@ -7,6 +7,109 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
+fn require_private_xvfb() {
+    use std::{
+        ffi::OsStr,
+        os::{
+            fd::AsRawFd,
+            linux::net::SocketAddrExt,
+            unix::{
+                ffi::OsStrExt,
+                net::{SocketAddr, UnixStream},
+            },
+        },
+        path::Path,
+    };
+
+    fn verify_peer(stream: &UnixStream, authority: &OsStr) -> i32 {
+        let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SO_PEERCRED is filled by the kernel for the connected Unix socket.
+        let result = unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                credentials.as_mut_ptr().cast(),
+                &mut length,
+            )
+        };
+        assert_eq!(result, 0, "could not verify X11 socket peer");
+        assert_eq!(length as usize, std::mem::size_of::<libc::ucred>());
+        let credentials = unsafe { credentials.assume_init() };
+        assert_eq!(
+            credentials.uid,
+            unsafe { libc::geteuid() },
+            "Xvfb must belong to this user"
+        );
+        assert!(credentials.pid > 0, "missing X11 server PID");
+        let proc = format!("/proc/{}", credentials.pid);
+        assert_eq!(
+            std::fs::read_to_string(format!("{proc}/comm"))
+                .unwrap()
+                .trim(),
+            "Xvfb"
+        );
+        let command = std::fs::read(format!("{proc}/cmdline")).unwrap();
+        let args: Vec<_> = command
+            .split(|&byte| byte == 0)
+            .filter(|arg| !arg.is_empty())
+            .collect();
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == b"-auth" && pair[1] == authority.as_bytes()),
+            "Xvfb must use the private XAUTHORITY"
+        );
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == [b"-nolisten".as_slice(), b"tcp".as_slice()]),
+            "Xvfb must disable TCP listening"
+        );
+        assert!(
+            !args
+                .windows(2)
+                .any(|pair| pair == [b"-listen".as_slice(), b"tcp".as_slice()]),
+            "Xvfb must not enable TCP listening"
+        );
+        credentials.pid
+    }
+
+    assert_eq!(std::env::var("RELAY_TEST_PRIVATE_XVFB").as_deref(), Ok("1"));
+    let display = std::env::var("DISPLAY").unwrap();
+    let display = display
+        .strip_prefix(':')
+        .expect("local X11 display required");
+    let (number, screen) = display
+        .split_once('.')
+        .map_or((display, None), |(n, s)| (n, Some(s)));
+    assert!(screen.is_none_or(|screen| screen == "0"));
+    let number: u16 = number.parse().unwrap();
+    assert!(number >= 250);
+    let authority = std::env::var_os("XAUTHORITY").expect("private XAUTHORITY required");
+    let path = Path::new(&authority);
+    assert!(path.starts_with("/tmp") && path.file_name() == Some(OsStr::new("Xauthority")));
+    assert!(authority.as_bytes().starts_with(b"/tmp/xvfb-run."));
+
+    let socket_name = format!("/tmp/.X11-unix/X{number}");
+    let filesystem = UnixStream::connect(&socket_name).expect("private X11 socket unavailable");
+    let pid = verify_peer(&filesystem, &authority);
+    // X11 clients may prefer the abstract socket. Verify it resolves to the same server.
+    let abstract_addr = SocketAddr::from_abstract_name(socket_name.as_bytes()).unwrap();
+    match UnixStream::connect_addr(&abstract_addr) {
+        Ok(stream) => assert_eq!(
+            verify_peer(&stream, &authority),
+            pid,
+            "X11 sockets have different servers"
+        ),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(error) => panic!("could not verify abstract X11 socket: {error}"),
+    }
+}
 fn config(size: Size) -> EncoderConfig {
     EncoderConfig {
         input_size: size,
@@ -210,6 +313,7 @@ fn x11_damage_tracks_window_updates() {
     if std::env::var("RELAY_TEST_X11_DAMAGE").as_deref() != Ok("1") {
         return;
     }
+    require_private_xvfb();
     let displays = enumerate_displays().unwrap();
     let mut capture = open_capture(&displays[0].id).unwrap();
     capture
@@ -282,21 +386,7 @@ fn x11_cursor_moves_without_leaving_ghosts_after_damage() {
         },
     };
 
-    // Never connect to X11 unless the caller explicitly selected a private xvfb-run.
-    assert_eq!(std::env::var("RELAY_TEST_PRIVATE_XVFB").as_deref(), Ok("1"));
-    let display = std::env::var("DISPLAY").unwrap();
-    let number: u32 = display
-        .strip_prefix(':')
-        .and_then(|v| v.split('.').next())
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(number >= 250);
-    assert!(
-        std::env::var("XAUTHORITY")
-            .unwrap()
-            .starts_with("/tmp/xvfb-run.")
-    );
+    require_private_xvfb();
 
     fn wait_frame(
         capture: &mut dyn CaptureSession,
