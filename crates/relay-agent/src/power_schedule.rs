@@ -4,6 +4,7 @@ use relay_pairing::TrustStore;
 use relay_protocol::management::{PowerAction, ScheduleStatus, ScheduledOperation};
 use std::{
     collections::BTreeMap,
+    future::Future,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -31,6 +32,7 @@ pub(crate) struct PowerScheduler(Arc<Inner>);
 pub(crate) struct Authorization {
     pub directory: PathBuf,
     pub peer: String,
+    pub certificate: Vec<u8>,
     pub trust: Arc<TrustStore>,
     pub shutdown: watch::Receiver<bool>,
 }
@@ -42,6 +44,31 @@ impl PowerScheduler {
         delay: u32,
         auth: Authorization,
     ) -> Result<ScheduledOperation, String> {
+        self.schedule_with(
+            action,
+            delay,
+            auth,
+            async move { tokio::time::sleep(Duration::from_secs(u64::from(delay))).await },
+            |action| async move { power(action).await.map_err(|error| error.to_string()) },
+        )
+    }
+
+    fn schedule_with<W, F, Fut>(
+        &self,
+        action: PowerAction,
+        delay: u32,
+        auth: Authorization,
+        wait: W,
+        execute: F,
+    ) -> Result<ScheduledOperation, String>
+    where
+        W: Future<Output = ()> + Send + 'static,
+        F: FnOnce(PowerAction) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        if *auth.shutdown.borrow() {
+            return Err("The agent is stopping".into());
+        }
         if !(10..=86_400).contains(&delay) {
             return Err("Power delay must be between 10 seconds and 24 hours".into());
         }
@@ -109,7 +136,7 @@ impl PowerScheduler {
                 biased;
                 _ = cancelled.changed() => None,
                 _ = shutdown.changed() => None,
-                _ = tokio::time::sleep(Duration::from_secs(u64::from(delay))) => Some(()),
+                _ = wait => Some(()),
             };
             let claimed = if outcome.is_some() && !*cancelled.borrow() && !*shutdown.borrow() {
                 scheduler
@@ -133,8 +160,9 @@ impl PowerScheduler {
                 (ScheduleStatus::Cancelled, None)
             } else {
                 let authorized = auth.trust.refresh().is_ok()
-                    && auth.trust.contains(&auth.peer)
-                    && GrantStore::new(auth.directory)
+                    && crate::trusted_certificate(&auth.trust, &auth.peer, &auth.certificate)
+                        .unwrap_or(false)
+                    && GrantStore::new(&auth.directory)
                         .get(&auth.peer)
                         .is_ok_and(|g| g.power);
                 if !authorized {
@@ -142,8 +170,10 @@ impl PowerScheduler {
                         ScheduleStatus::Revoked,
                         Some("Power authorization was revoked".into()),
                     )
+                } else if *shutdown.borrow() || *cancelled.borrow() {
+                    (ScheduleStatus::Cancelled, None)
                 } else {
-                    match power(action).await {
+                    match execute(action).await {
                         Ok(()) => (ScheduleStatus::Completed, None),
                         Err(error) => (
                             ScheduleStatus::Failed,
@@ -204,45 +234,198 @@ impl PowerScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use relay_identity::DeviceIdentity;
+    use relay_pairing::TrustedDevice;
+    use relay_protocol::{PROTOCOL_VERSION, management::Grants};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::oneshot;
+
+    struct Fixture {
+        directory: tempfile::TempDir,
+        trust: Arc<TrustStore>,
+        identity: DeviceIdentity,
+        shutdown: watch::Sender<bool>,
+    }
+
+    impl Fixture {
+        fn new() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+            let directory = tempfile::tempdir()?;
+            let trust = Arc::new(TrustStore::open(TrustStore::in_directory(
+                directory.path(),
+            ))?);
+            let identity = DeviceIdentity::generate()?;
+            trust.add(TrustedDevice {
+                device_id: identity.device_id().into(),
+                name: "Test controller".into(),
+                os: "test".into(),
+                tls_cert_pem: identity.cert_pem().into(),
+                endpoint_hint: None,
+                manual_endpoint: false,
+                paired_at_ms: 0,
+                protocol_version: PROTOCOL_VERSION,
+            })?;
+            GrantStore::new(directory.path()).set(
+                &trust,
+                identity.device_id(),
+                Grants {
+                    power: true,
+                    ..Default::default()
+                },
+            )?;
+            let (shutdown, _) = watch::channel(false);
+            Ok(Self {
+                directory,
+                trust,
+                identity,
+                shutdown,
+            })
+        }
+
+        fn auth(&self) -> Authorization {
+            Authorization {
+                directory: self.directory.path().to_owned(),
+                peer: self.identity.device_id().into(),
+                certificate: self.identity.cert_der().to_vec(),
+                trust: Arc::clone(&self.trust),
+                shutdown: self.shutdown.subscribe(),
+            }
+        }
+    }
+
+    fn pending_schedule(
+        scheduler: &PowerScheduler,
+        auth: Authorization,
+        delay: u32,
+    ) -> Result<ScheduledOperation, String> {
+        scheduler.schedule_with(
+            PowerAction::Sleep,
+            delay,
+            auth,
+            std::future::pending(),
+            |_| async { Err("Unexpected test execution".into()) },
+        )
+    }
 
     #[tokio::test]
     async fn schedules_are_bounded_and_only_the_owner_can_cancel()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let directory = tempfile::tempdir()?;
-        let trust = Arc::new(TrustStore::open(TrustStore::in_directory(
-            directory.path(),
-        ))?);
-        let (shutdown, rx) = watch::channel(false);
-        let auth = || Authorization {
-            directory: directory.path().to_owned(),
-            peer: "owner".into(),
-            trust: Arc::clone(&trust),
-            shutdown: rx.clone(),
-        };
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let fixture = Fixture::new()?;
+        let owner = fixture.identity.device_id();
         let scheduler = PowerScheduler::default();
-        assert!(scheduler.schedule(PowerAction::Sleep, 9, auth()).is_err());
-        assert!(
-            scheduler
-                .schedule(PowerAction::Sleep, 86_401, auth())
-                .is_err()
-        );
+        assert!(pending_schedule(&scheduler, fixture.auth(), 9).is_err());
+        assert!(pending_schedule(&scheduler, fixture.auth(), 86_401).is_err());
         let mut ids = Vec::new();
         for _ in 0..8 {
-            ids.push(scheduler.schedule(PowerAction::Sleep, 10, auth())?.id);
+            ids.push(pending_schedule(&scheduler, fixture.auth(), 10)?.id);
         }
-        assert!(scheduler.schedule(PowerAction::Sleep, 10, auth()).is_err());
+        assert!(pending_schedule(&scheduler, fixture.auth(), 10).is_err());
         assert!(scheduler.cancel("other", ids[0]).is_err());
         assert!(scheduler.list("other")?.is_empty());
         for id in ids {
-            scheduler.cancel("owner", id)?;
+            scheduler.cancel(owner, id)?;
         }
         assert!(
             scheduler
-                .list("owner")?
+                .list(owner)?
                 .iter()
                 .all(|op| op.status == ScheduleStatus::Cancelled)
         );
-        shutdown.send(true)?;
+        fixture.shutdown.send(true)?;
+        assert!(pending_schedule(&scheduler, fixture.auth(), 10).is_err());
+        Ok(())
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Change {
+        None,
+        Failure,
+        Grant,
+        Trust,
+        Certificate,
+        Cancel,
+        Shutdown,
+    }
+
+    #[tokio::test]
+    async fn execution_rechecks_pin_grant_and_shutdown_with_fake_executor()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        for change in [
+            Change::None,
+            Change::Failure,
+            Change::Grant,
+            Change::Trust,
+            Change::Certificate,
+            Change::Cancel,
+            Change::Shutdown,
+        ] {
+            let fixture = Fixture::new()?;
+            let owner = fixture.identity.device_id();
+            let scheduler = PowerScheduler::default();
+            let (gate, start) = oneshot::channel::<()>();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let executor_calls = Arc::clone(&calls);
+            let operation = scheduler.schedule_with(
+                PowerAction::Sleep,
+                10,
+                fixture.auth(),
+                async move {
+                    let _ = start.await;
+                },
+                move |action| async move {
+                    assert_eq!(action, PowerAction::Sleep);
+                    executor_calls.fetch_add(1, Ordering::SeqCst);
+                    if change == Change::Failure {
+                        Err("simulated failure".into())
+                    } else {
+                        Ok(())
+                    }
+                },
+            )?;
+            match change {
+                Change::Grant => {
+                    GrantStore::new(fixture.directory.path()).set(
+                        &fixture.trust,
+                        owner,
+                        Grants::default(),
+                    )?;
+                }
+                Change::Trust => {
+                    fixture.trust.remove(owner)?;
+                }
+                Change::Certificate => {
+                    let mut record = fixture.trust.get(owner).ok_or("Missing test peer")?;
+                    record.tls_cert_pem = DeviceIdentity::generate()?.cert_pem().into();
+                    fixture.trust.add(record)?;
+                }
+                Change::Cancel => scheduler.cancel(owner, operation.id)?,
+                Change::Shutdown => {
+                    fixture.shutdown.send(true)?;
+                }
+                _ => {}
+            }
+            let _ = gate.send(());
+            let status = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let status = scheduler.list(owner).unwrap()[0].status;
+                    if !matches!(status, ScheduleStatus::Pending | ScheduleStatus::Executing) {
+                        break status;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await?;
+            let expected = match change {
+                Change::None => ScheduleStatus::Completed,
+                Change::Failure => ScheduleStatus::Failed,
+                Change::Grant | Change::Trust | Change::Certificate => ScheduleStatus::Revoked,
+                Change::Cancel | Change::Shutdown => ScheduleStatus::Cancelled,
+            };
+            assert_eq!(status, expected);
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                usize::from(matches!(change, Change::None | Change::Failure))
+            );
+        }
         Ok(())
     }
 }

@@ -18,6 +18,7 @@ struct Sampler {
     networks: Networks,
     components: Components,
     nvml: Option<Nvml>,
+    last_nvml_attempt: Instant,
     last: Instant,
     cached: Option<MonitorSnapshot>,
 }
@@ -35,6 +36,7 @@ impl Monitor {
                 networks: Networks::new_with_refreshed_list(),
                 components: Components::new_with_refreshed_list(),
                 nvml: Nvml::init().ok(),
+                last_nvml_attempt: Instant::now(),
                 last: Instant::now(),
                 cached: None,
             });
@@ -50,6 +52,12 @@ impl Monitor {
                     .max(Duration::from_millis(250))
                     .saturating_sub(elapsed),
             );
+        }
+        // A driver may become available after the monitor starts.
+        if sampler.nvml.is_none() && sampler.last_nvml_attempt.elapsed() >= Duration::from_secs(30)
+        {
+            sampler.nvml = Nvml::init().ok();
+            sampler.last_nvml_attempt = Instant::now();
         }
         let elapsed = sampler.last.elapsed().as_secs_f64().max(0.001);
         sampler.system.refresh_cpu_usage();
@@ -299,6 +307,39 @@ mod tests {
         assert!(first.logical_cores > 0);
         assert_eq!(first, monitor.sample()?);
         Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires an NVIDIA GPU and the NVML driver"]
+    fn reads_live_nvml_gpu_counters() {
+        let nvml = Nvml::init().expect("NVML must be available");
+        let gpus = gpu_samples(Some(&nvml));
+        eprintln!("Live NVML samples: {gpus:?}");
+        assert!(!gpus.is_empty());
+        assert!(
+            gpus.iter()
+                .any(|gpu| gpu.memory_total.is_some_and(|n| n > 0))
+        );
+        for gpu in gpus {
+            assert!(gpu.utilization_percent.is_none_or(|n| n <= 100));
+            assert!(gpu.power_watts.is_none_or(|n| n.is_finite() && n >= 0.0));
+            if let (Some(used), Some(total)) = (gpu.memory_used, gpu.memory_total) {
+                assert!(used <= total);
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a supported GPU exposed in Linux DRM sysfs"]
+    fn reads_live_sysfs_gpu_counters() {
+        let gpus = sysfs_gpus(std::path::Path::new("/sys/class/drm"));
+        eprintln!("Live DRM samples: {gpus:?}");
+        assert!(!gpus.is_empty());
+        assert!(
+            gpus.iter()
+                .all(|gpu| gpu.utilization_percent.is_none_or(|n| n <= 100))
+        );
     }
 
     #[cfg(target_os = "linux")]
