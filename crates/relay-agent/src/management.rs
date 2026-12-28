@@ -275,7 +275,9 @@ pub(crate) async fn serve(
 ) -> Result<()> {
     let store = GrantStore::new(directory);
     trust.refresh()?;
-    if !trust.contains(peer) || !allowed(&store.get(peer)?, &request) {
+    if !crate::trusted_certificate(&trust, peer, session.peer_cert_der())?
+        || !allowed(&store.get(peer)?, &request)
+    {
         return finish_response(
             &mut session,
             Response::Error {
@@ -420,6 +422,7 @@ pub(crate) async fn serve(
             let auth = crate::power_schedule::Authorization {
                 directory: directory.to_owned(),
                 peer: peer.to_owned(),
+                certificate: session.peer_cert_der().to_vec(),
                 trust,
                 shutdown,
             };
@@ -473,6 +476,7 @@ async fn interactive_terminal(
 ) -> Result<()> {
     use crate::terminal::{Output, Terminal};
     let container_terminal = container.is_some();
+    let certificate = session.peer_cert_der().to_vec();
     let opened = tokio::task::spawn_blocking(move || match container {
         Some(container) => Terminal::open_container(&container, rows, cols),
         None => Terminal::open(shell, rows, cols),
@@ -531,7 +535,8 @@ async fn interactive_terminal(
                 _ = tick.tick() => {
                     trust.refresh()?;
                     let grants = store.get(&peer)?;
-                    if !trust.contains(&peer) || !grants.terminal || (container_terminal && !grants.admin_control) {
+                    if !crate::trusted_certificate(&trust, &peer, &certificate)?
+                        || !grants.terminal || (container_terminal && !grants.admin_control) {
                         return Err("Terminal authorization revoked".into());
                     }
                 }
@@ -573,6 +578,7 @@ async fn terminal(
     trust: Arc<TrustStore>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    let certificate = session.peer_cert_der().to_vec();
     let mut command = if cfg!(windows) {
         let mut command = Command::new("powershell.exe");
         command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"]);
@@ -643,7 +649,8 @@ async fn terminal(
             tokio::select! {
                 _ = tick.tick() => {
                     trust.refresh()?;
-                    if !trust.contains(&peer) || !store.get(&peer)?.terminal {
+                    if !crate::trusted_certificate(&trust, &peer, &certificate)?
+                        || !store.get(&peer)?.terminal {
                         return Err("Terminal authorization revoked".into());
                     }
                 }
