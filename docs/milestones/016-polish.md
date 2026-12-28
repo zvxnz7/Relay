@@ -2,7 +2,9 @@
 
 ## Delivered
 
-- Added English and Polish preferences for the application shell, navigation, onboarding, settings and most management pages. Application-owned strings use a local dictionary. User content is left unchanged.
+- Added English and Polish preferences for the application shell, navigation,
+  onboarding, settings, management pages and Remote Desktop controls.
+  Application-owned strings use a local dictionary. User content is left unchanged.
 - Added a keyboard skip link, accessible names for compact navigation and a compact sidebar for narrow windows. The desktop minimum size is 720 by 540 pixels.
 - Added local settings transfer for theme and language. The import is bounded to 4 KiB, validates every field and requires a review before applying it.
 - Added a manually generated diagnostic report with a narrow allowlist. It can be copied after review and is never uploaded automatically.
@@ -20,20 +22,29 @@ Use **Diagnostics → Create diagnostic report** to inspect a local report. It c
 
 Settings import accepts only the enumerated theme and locale values. It cannot grant permissions or establish trust. Diagnostic fields are selected individually instead of serializing backend responses. See the [dependency review](016-dependency-review.md) for the locked license inventory and release obligations.
 
-The npm advisory check reported zero findings on 2026-12-27. The baseline Windows Rust audit reported seven ZIP vulnerability advisories in zip 4.6.1 and unmaintained bincode and chrono. The integration branch upgrades the updater dependency to resolve the ZIP findings. Re-run the Rust audit on the final merged lockfile and separately on Linux before a release. The previous baseline is not a clean release audit.
+The npm advisory check reported zero findings on 2026-12-27. The updater
+upgrade resolves the baseline ZIP advisories. Final OSV checks for Windows,
+Linux, Android and iOS found no in-scope vulnerabilities. Bincode and Windows
+Chrono remain reported as unmaintained. See the dependency review for scope
+and release obligations.
 
 The updater requires a real release public key, endpoint and a signed release. The checked-in configuration does not provide those. Production installers, mobile release builds and stable artifacts were not created in this task.
 
 ## Validation
 
-- Frontend formatting, type checking, ESLint, all 41 Vitest tests and the production frontend build passed on Windows.
-- Rust formatting and strict workspace Clippy passed on Windows. Workspace tests were launched and were still compiling when this milestone was committed.
+- Frontend formatting, type checking, ESLint, Vitest and the production
+  frontend build passed on Windows. See PROGRESS.md for the integrated counts.
+- Rust formatting, strict workspace Clippy and workspace tests passed on Windows.
 - The frontend build warns about a JavaScript chunk over 500 kB. Vitest reports that canvas is unavailable in jsdom.
-- Private desktop launch and Linux desktop validation should be repeated on the integrated branch. No physical input was used for this milestone.
+- Linux desktop compilation and private headless streaming validation passed.
+  Desktop launch validation used a private Windows desktop without physical input.
 
 ## Limits
 
-Some dynamically supplied text, backend errors and the Remote Desktop page remain in English. Complete translation of these surfaces requires work in the streaming integration. The layout changes were covered by automated checks, with physical display and screen reader checks still needed. Settings transfer deliberately excludes device-specific state.
+Some dynamically supplied text and backend errors remain in English. The
+layout changes were covered by automated checks, with physical display and
+screen reader checks still needed. Settings transfer deliberately excludes
+device-specific state.
 
 ## Release notes
 

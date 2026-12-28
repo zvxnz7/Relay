@@ -27,13 +27,14 @@ signed release announcement. See the [user guide](USER_GUIDE.md) for setup.
   updates are available only in a configured release build.
 - Android and iOS controller source provides foreground access to paired hosts,
   including desktop input, clipboard text and images, individual file
-  transfers, monitoring and a basic terminal. Native builds and physical
-  devices still need validation. The phones do not host desktops.
+  transfers, monitoring and a basic terminal. Android native compilation
+  passed. iOS builds and physical devices still need validation. The phones do
+  not host desktops.
 
 ## Upgrading and security
 
-Desktop peers must use the same desktop protocol version, currently version 8.
-Update both ends together if older builds cannot negotiate a session. Existing
+Desktop peers use version 8 by default and negotiate version 9 for optional
+gamepad forwarding. Update both ends together if older builds cannot negotiate a session. Existing
 pairing identities and trust records remain usable. Legacy display assignments
 or monitors whose identities changed must be selected and saved again.
 Existing saved streaming requests default to automatic settings.

@@ -161,12 +161,12 @@ does not prove a native build or show exactly what a binary ships.
 
 The npm lock contains 548 package entries. The integrated lock resolves
 `tauri-plugin-updater` 2.14.1 and `zip` 9.7.3. The updater previously
-pulled the ZIP extraction advisories through version 2.12.0. The earlier
-Windows and Linux OSV checks after that update found no in-scope
-vulnerabilities. Those checks do not establish the advisory status of Android
-or iOS. Run fresh target-specific audits before distribution, including both
-mobile targets. Bincode 1.3.3 and Windows Chrono 0.4.46 were reported as
-unmaintained in the earlier audits.
+pulled the ZIP extraction advisories through version 2.12.0. OSV checks on
+2026-12-27 found no in-scope vulnerabilities for Windows, Linux, Android or
+iOS using the workspace's all-features target graphs. Bincode 1.3.3 and
+Windows Chrono 0.4.46 were reported as unmaintained. A Zbus advisory appeared
+in the lockfile but was outside the checked target graphs. Re-run the checks
+against the exact release features and lockfile before distribution.
 
 The mobile core directly uses Opus 0.4.0, Bincode 1.3.3 and the existing
 Relay identity, transport, file and clipboard crates. Opus resolves
@@ -176,9 +176,9 @@ the Rust crate notices. Android requires JDK 17, Gradle 8.9, Android SDK 35,
 NDK, CMake and the Rust Android targets. The native app targets arm64 and
 x86_64, with Android 10 as its minimum. iOS requires macOS, Xcode 16 or newer,
 XcodeGen and the appropriate Rust iOS target. Device signing and store
-distribution require separately provisioned credentials. Android JNI and
-iOS native linking, platform permission behavior and hardware decoders need
-native builds and device testing.
+distribution require separately provisioned credentials. Android JNI native
+compilation passed for arm64 and x86_64. iOS native linking, platform
+permission behavior and hardware decoders still need validation.
 
 The optional `native-ffmpeg` feature resolves `ffmpeg-sys-next` 9.1.1.
 It needs compatible FFmpeg development libraries and headers and the build
