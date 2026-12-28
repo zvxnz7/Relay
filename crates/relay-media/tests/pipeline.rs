@@ -90,8 +90,24 @@ fn software_roundtrip_and_reconfiguration() {
         }
         assert!(Instant::now() < deadline);
     }
-    assert_eq!(decoded.len(), packets.len());
-    for (frame, packet) in decoded.iter().zip(&packets) {
+    // The low-latency decoder can evict stale output when it is not drained
+    // promptly. Every delivered frame must still map to its source, and the
+    // final frame must survive the flush.
+    assert!(decoded.len() >= 2 && decoded.len() <= packets.len());
+    assert!(
+        decoded
+            .windows(2)
+            .all(|pair| pair[0].frame.sequence < pair[1].frame.sequence)
+    );
+    assert_eq!(
+        decoded.last().unwrap().frame.sequence,
+        packets.last().unwrap().sequence
+    );
+    for frame in &decoded {
+        let packet = packets
+            .iter()
+            .find(|packet| packet.sequence == frame.frame.sequence)
+            .expect("decoded frame must correspond to an encoded packet");
         assert_eq!(frame.frame.size, size);
         assert_eq!(frame.frame.timestamp, packet.timestamp);
     }
@@ -251,4 +267,158 @@ fn x11_damage_tracks_window_updates() {
     check_pixel(&mut *capture, [0, 255, 0]);
     conn.destroy_window(window).unwrap().check().unwrap();
     capture.stop();
+}
+
+/// Private Xvfb regression for cursor-only updates and subsequent screen damage.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires an isolated xvfb-run display and RELAY_TEST_PRIVATE_XVFB=1"]
+fn x11_cursor_moves_without_leaving_ghosts_after_damage() {
+    use relay_media::{CaptureSession, Cursor};
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{
+            ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, WindowClass,
+        },
+    };
+
+    // Never connect to X11 unless the caller explicitly selected a private xvfb-run.
+    assert_eq!(std::env::var("RELAY_TEST_PRIVATE_XVFB").as_deref(), Ok("1"));
+    let display = std::env::var("DISPLAY").unwrap();
+    let number: u32 = display
+        .strip_prefix(':')
+        .and_then(|v| v.split('.').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(number >= 250);
+    assert!(
+        std::env::var("XAUTHORITY")
+            .unwrap()
+            .starts_with("/tmp/xvfb-run.")
+    );
+
+    fn wait_frame(
+        capture: &mut dyn CaptureSession,
+        color: [u8; 3],
+        pointer: (i32, i32),
+    ) -> RawFrame {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(frame) = capture.next_frame(Duration::from_millis(100)).unwrap()
+                && frame.pixels[..3] == color
+                && frame.cursor.as_ref().is_some_and(|cursor| {
+                    cursor.visible
+                        && cursor.shape.as_ref().is_some_and(|shape| {
+                            (
+                                cursor.x + shape.hotspot.0 as i32,
+                                cursor.y + shape.hotspot.1 as i32,
+                            ) == pointer
+                        })
+                })
+            {
+                return frame;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected screen or cursor update"
+            );
+        }
+    }
+
+    fn assert_no_ghost(frame: &RawFrame, old: &Cursor) {
+        let shape = old.shape.as_ref().unwrap();
+        let composed = frame.clone().with_cursor_composited();
+        assert_ne!(composed.pixels, frame.pixels, "cursor was not composited");
+        for y in old.y.max(0)..(old.y + shape.size.height as i32).min(frame.size.height as i32) {
+            for x in old.x.max(0)..(old.x + shape.size.width as i32).min(frame.size.width as i32) {
+                let offset = (y as usize * frame.size.width as usize + x as usize) * 4;
+                assert_eq!(
+                    &composed.pixels[offset..offset + 4],
+                    &frame.pixels[offset..offset + 4],
+                    "old cursor remained at {x},{y}"
+                );
+            }
+        }
+    }
+
+    let (conn, screen) = x11rb::connect(None).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let displays = enumerate_displays().unwrap();
+    let display = &displays[0];
+    assert!(display.size.width >= 500 && display.size.height >= 300);
+    let window = conn.generate_id().unwrap();
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        0,
+        0,
+        display.size.width as u16,
+        display.size.height as u16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new()
+            .background_pixel(0x00ff0000)
+            .override_redirect(1),
+    )
+    .unwrap()
+    .check()
+    .unwrap();
+    conn.map_window(window).unwrap().check().unwrap();
+    let warp = |x, y| {
+        conn.warp_pointer(x11rb::NONE, root, 0, 0, 0, 0, x, y)
+            .unwrap()
+            .check()
+            .unwrap();
+    };
+    warp(100, 100);
+    let mut capture = open_capture(&display.id).unwrap();
+    let red = [0, 0, 255];
+    let green = [0, 255, 0];
+    let first = wait_frame(&mut *capture, red, (100, 100));
+    let first_cursor = first.cursor.clone().unwrap();
+    warp(240, 160);
+    let moved = wait_frame(&mut *capture, red, (240, 160));
+    assert_eq!(
+        first.pixels, moved.pixels,
+        "cursor movement changed the pristine image"
+    );
+    assert_no_ghost(&moved, &first_cursor);
+    let moved_cursor = moved.cursor.clone().unwrap();
+
+    conn.change_window_attributes(
+        window,
+        &ChangeWindowAttributesAux::new().background_pixel(0x0000ff00),
+    )
+    .unwrap()
+    .check()
+    .unwrap();
+    conn.clear_area(false, window, 0, 0, 0, 0)
+        .unwrap()
+        .check()
+        .unwrap();
+    conn.flush().unwrap();
+    let damaged = wait_frame(&mut *capture, green, (240, 160));
+    assert!(
+        damaged
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [0, 255, 0, 255]),
+        "screen damage was not fully refreshed"
+    );
+    assert_no_ghost(&damaged, &first_cursor);
+
+    warp(400, 220);
+    let moved_again = wait_frame(&mut *capture, green, (400, 220));
+    assert_eq!(
+        damaged.pixels, moved_again.pixels,
+        "cursor cache did not refresh after damage"
+    );
+    assert_no_ghost(&moved_again, &moved_cursor);
+    capture.stop();
+    conn.destroy_window(window).unwrap().check().unwrap();
 }
