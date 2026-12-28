@@ -2,6 +2,10 @@
 
 ## Set up one-click access
 
+For an already paired computer with a direct address, choose **Overview →
+Quick connect → Connect**. An existing viewer session offers **Open Remote
+Desktop** instead. Tunnel connections still use the advanced controls.
+
 Trusted computers appear first in **Devices**. When you already have a
 trusted computer, select **Add a computer** to open the pairing forms.
 If a connection fails, the error stays beside the computer. Choose **Retry**

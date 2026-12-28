@@ -93,12 +93,12 @@ const permissions = [
     "Send the controller's microphone to this host for playback. Both computers must enable this permission.",
   ],
 ] as const;
-function PairForm() {
+function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
   const { t } = useLocale();
   const permissionId = useId();
   const { run, busy, live } = useSession();
   const displays = useSessionDisplays();
-  const devices = useDevices();
+
   const hostStatus = useHost();
   const [params] = useSearchParams();
   const requested = params.get("device");
@@ -672,7 +672,7 @@ export function RemoteDesktopPage() {
           </Card>
         ))}
         {session ? (
-          <PairForm key={params.toString()} />
+          <PairForm devices={devices} key={params.toString()} />
         ) : !session && !error ? (
           t("Loading…")
         ) : null}

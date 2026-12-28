@@ -61,7 +61,10 @@ export function useSessionManager() {
     try {
       const current = await invoke<Session[]>("sessions_list");
       if (serial.current === id) {
-        setSessions(current);
+        // Keep the shell stable during idle polls, including an empty host list.
+        setSessions((previous) =>
+          previous?.length === 0 && current.length === 0 ? previous : current,
+        );
         setError("");
       }
     } catch (e) {
@@ -109,6 +112,7 @@ export function useSessionManager() {
     sessions: sessions ?? [],
     live,
     selectSession,
+    refresh,
     error: error || failure,
     busy,
     run,

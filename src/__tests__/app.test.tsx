@@ -81,6 +81,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       return Promise.resolve({
         error: { message: "Host has not granted this operation" },
       });
+    if (command === "connection_quick_connect") return Promise.resolve(true);
     if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
     if (command === "session_stop") return Promise.resolve();
     if (command === "devices_list") return Promise.resolve(fixtures.devices);
@@ -171,6 +172,36 @@ describe("Relay application shell", () => {
     ).toHaveAttribute("href", "#/remote-desktop");
   });
 
+  it("connects from Overview and refreshes the session immediately", async () => {
+    fixtures.devices.push({
+      deviceId: "b".repeat(64),
+      name: "Trusted PC",
+      os: "linux",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: true,
+      state: "connected",
+    });
+    window.history.replaceState(null, "", "#/overview");
+    const user = userEvent.setup();
+    render(<App />);
+    const button = await screen.findByRole("button", { name: "Connect" });
+    expect(screen.queryByText("Getting connected")).toBeNull();
+    vi.mocked(invoke).mockClear();
+    await user.click(button);
+    expect(invoke).toHaveBeenCalledWith("connection_quick_connect", {
+      peer: "b".repeat(64),
+      address: "127.0.0.1:51820",
+      port: null,
+      replace: null,
+    });
+    expect(invoke).toHaveBeenCalledWith("sessions_list");
+    await screen.findByRole("button", { name: "Connect to verified host" });
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([name]) => name === "devices_list"),
+    ).toHaveLength(1);
+  });
   it("shows real monitor responses and requires host permission for remote metrics", async () => {
     fixtures.devices.push({
       deviceId: "b".repeat(64),

@@ -151,6 +151,7 @@ const polish: Record<string, string> = {
   Edit: "Edytuj",
   Refresh: "Odśwież",
   Retry: "Ponów",
+  "Quick connect": "Szybkie połączenie",
   Connect: "Połącz",
   "Add a computer": "Dodaj komputer",
   "Hide setup": "Ukryj konfigurację",

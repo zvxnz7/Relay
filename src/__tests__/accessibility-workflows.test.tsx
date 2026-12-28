@@ -26,7 +26,13 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("@/hooks/use-session", async () => {
   const { createContext } = await import("react");
-  const session = { active: false, busy: false, error: "", run: vi.fn() };
+  const session = {
+    refresh: vi.fn(),
+    active: false,
+    busy: false,
+    error: "",
+    run: vi.fn(),
+  };
   return {
     SessionContext: createContext(null),
     useSessionManager: () => session,

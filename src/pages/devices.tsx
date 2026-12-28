@@ -2,7 +2,8 @@ import { Localized } from "@/components/localized";
 import { ConfirmAction } from "@/components/confirm-action";
 import { useLocale } from "@/hooks/use-locale";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useQuickConnect } from "@/hooks/use-quick-connect";
+import { Link } from "react-router-dom";
 import {
   Computer,
   Copy,
@@ -40,7 +41,6 @@ import {
   revokeController,
   enableUnattended,
   disableUnattended,
-  quickConnect,
   startHost,
   stopHost,
 } from "@/lib/tauri";
@@ -49,7 +49,7 @@ import {
 export function DevicesPage() {
   const { t, locale } = useLocale();
   const devices = useDevices();
-  const navigate = useNavigate();
+
   const host = useHost();
   const [address, setAddress] = useState("");
   const [bind, setBind] = useState("");
@@ -69,27 +69,10 @@ export function DevicesPage() {
   const showSetup =
     setup ??
     (devices.status !== "ready" || !devices.data.some((d) => d.trusted));
-  const [connecting, setConnecting] = useState("");
-  const [failure, setFailure] = useState<{ peer: string; message: string }>();
-  async function connect(peer: string, address: string) {
-    if (adding) return;
-    setAdding(true);
-    try {
-      setConnecting(peer);
-      setFailure(undefined);
-      const control = await quickConnect(peer, address);
-      if (!control) toast.info(t("This controller supports viewing only."));
-      navigate(`/remote-desktop?device=${peer}`);
-    } catch (error) {
-      setFailure({ peer, message: errorMessage(error) });
-    } finally {
-      setConnecting("");
-      setAdding(false);
-    }
-  }
-
+  const { connecting, failure, connect } = useQuickConnect(adding);
+  const addingOrConnecting = adding || Boolean(connecting);
   async function add() {
-    if (!address.trim() || adding) return;
+    if (!address.trim() || addingOrConnecting) return;
     setAdding(true);
     try {
       await addDevice(address.trim());
@@ -106,7 +89,7 @@ export function DevicesPage() {
   }
 
   async function addInternet() {
-    if (adding || !relayUrl.trim() || !ticket.trim()) return;
+    if (addingOrConnecting || !relayUrl.trim() || !ticket.trim()) return;
     setAdding(true);
     try {
       await addInternetDevice(
@@ -127,7 +110,7 @@ export function DevicesPage() {
   }
 
   async function redeem() {
-    if (adding || !invitation.trim()) return;
+    if (addingOrConnecting || !invitation.trim()) return;
     setAdding(true);
     try {
       await pairWithInvitation(
@@ -146,7 +129,7 @@ export function DevicesPage() {
   }
 
   async function pairById() {
-    if (adding || !validRelayId(deviceId)) return;
+    if (addingOrConnecting || !validRelayId(deviceId)) return;
     setAdding(true);
     try {
       await pairByDeviceId(deviceId.trim(), deviceAddress.trim() || undefined);
@@ -345,7 +328,7 @@ export function DevicesPage() {
                           {device.endpoint && !device.internet && (
                             <Button
                               size="sm"
-                              disabled={adding}
+                              disabled={addingOrConnecting}
                               onClick={() =>
                                 void connect(device.deviceId, device.endpoint!)
                               }
@@ -453,7 +436,7 @@ export function DevicesPage() {
                     </label>
                     <Button
                       type="submit"
-                      disabled={adding || !invitation.trim()}
+                      disabled={addingOrConnecting || !invitation.trim()}
                     >
                       <ShieldCheck /> <Localized text={"Pair computer"} />
                     </Button>
@@ -497,7 +480,7 @@ export function DevicesPage() {
                       </label>
                       <Button
                         type="submit"
-                        disabled={adding || !validRelayId(deviceId)}
+                        disabled={addingOrConnecting || !validRelayId(deviceId)}
                       >
                         <ShieldCheck /> {t("Pair by device ID")}
                       </Button>
@@ -535,7 +518,7 @@ export function DevicesPage() {
                     <Button
                       type="submit"
                       variant="outline"
-                      disabled={adding || !address.trim()}
+                      disabled={addingOrConnecting || !address.trim()}
                     >
                       <Link2 />
                       {adding ? (
@@ -583,7 +566,7 @@ export function DevicesPage() {
                     <Button
                       variant="outline"
                       disabled={
-                        adding ||
+                        addingOrConnecting ||
                         !relayUrl.trim().startsWith("https://") ||
                         !ticket.trim().startsWith("relay1.")
                       }

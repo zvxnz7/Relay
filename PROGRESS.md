@@ -728,3 +728,12 @@ transport (see docs/ROADMAP.md M1).
 - Added inline connection failures and retry actions. Verified retry targets
   the same computer in the Polish accessibility suite. All 71 frontend tests,
   both updater tests and the production frontend build passed.
+
+### Overview quick connect
+
+- Added direct connections to trusted PCs from Overview and refresh session
+  status immediately after connecting. Reuse empty session lists on idle polls.
+- Shared the device subscription between Remote Desktop and its setup form.
+  A regression test verifies one device fetch when navigating from Overview.
+- Windows development launch, frontend build and 72 frontend tests passed.
+  Physical two-PC latency and frame rate were not measured.

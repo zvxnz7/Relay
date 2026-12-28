@@ -1,3 +1,4 @@
+import { useQuickConnect } from "@/hooks/use-quick-connect";
 import { Localized } from "@/components/localized";
 import { useSession } from "@/hooks/use-session";
 import { useLocale } from "@/hooks/use-locale";
@@ -71,6 +72,11 @@ export function OverviewPage() {
   const { session, live } = useSession();
   const { t } = useLocale();
   const devices = useDevices();
+  const { connecting, failure, connect } = useQuickConnect();
+  const targets =
+    devices.status === "ready"
+      ? devices.data.filter((d) => d.trusted && d.endpoint && !d.internet)
+      : [];
   const count = live.filter((item) => item.phase === "connected").length;
   const paired =
     devices.status === "ready"
@@ -149,63 +155,132 @@ export function OverviewPage() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle>
-              <Localized text={"Getting connected"} />
-            </CardTitle>
-            <CardDescription>
-              <Localized
-                text={"Connect two computers you trust in three steps."}
-              />
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ol className="divide-y divide-border/60">
-              {[
-                {
-                  title: "Start the host",
-                  detail:
-                    "On the other computer, open Devices and create a pairing invitation.",
-                  to: "/devices",
-                  action: "Open Devices",
-                },
-                {
-                  title: "Pair both computers",
-                  detail:
-                    "Paste the invitation in Devices. Once paired, Relay remembers the trusted computer.",
-                  to: "/devices",
-                  action: "Review devices",
-                },
-                {
-                  title: "Share a desktop",
-                  detail:
-                    "Choose the display and permissions, then enable remembered access for one-click reconnection.",
-                  to: "/remote-desktop",
-                  action: "Open Remote Desktop",
-                },
-              ].map((step, index) => (
-                <li
-                  key={t(step.title)}
-                  className="flex items-center gap-3 py-2.5"
-                >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                    {index + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium">{t(step.title)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {t(step.detail)}
-                    </p>
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link to={step.to}>{t(step.action)}</Link>
-                  </Button>
-                </li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
+        {targets.length > 0 ? (
+          <Card className="lg:col-span-3 lg:row-start-1">
+            <CardHeader>
+              <CardTitle>{t("Quick connect")}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-border">
+                {targets.map((device) => {
+                  const active = live.some(
+                    (item) => !item.host && item.peer === device.deviceId,
+                  );
+                  const failed = failure?.peer === device.deviceId;
+                  return (
+                    <li
+                      key={device.deviceId}
+                      className="flex items-center gap-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {device.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {device.endpoint}
+                        </p>
+                        {failed && (
+                          <p
+                            role="alert"
+                            className="break-words text-sm text-destructive"
+                          >
+                            {failure.message}
+                          </p>
+                        )}
+                      </div>
+                      {active ? (
+                        <Button size="sm" asChild>
+                          <Link
+                            to={"/remote-desktop?device=" + device.deviceId}
+                          >
+                            {t("Open Remote Desktop")}
+                          </Link>
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={
+                            Boolean(connecting) || device.state === "connecting"
+                          }
+                          onClick={() =>
+                            void connect(device.deviceId, device.endpoint!)
+                          }
+                        >
+                          {t(
+                            connecting === device.deviceId ||
+                              device.state === "connecting"
+                              ? "Connecting…"
+                              : failed
+                                ? "Retry"
+                                : "Connect",
+                          )}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="lg:col-span-3">
+            <CardHeader>
+              <CardTitle>
+                <Localized text={"Getting connected"} />
+              </CardTitle>
+              <CardDescription>
+                <Localized
+                  text={"Connect two computers you trust in three steps."}
+                />
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ol className="divide-y divide-border/60">
+                {[
+                  {
+                    title: "Start the host",
+                    detail:
+                      "On the other computer, open Devices and create a pairing invitation.",
+                    to: "/devices",
+                    action: "Open Devices",
+                  },
+                  {
+                    title: "Pair both computers",
+                    detail:
+                      "Paste the invitation in Devices. Once paired, Relay remembers the trusted computer.",
+                    to: "/devices",
+                    action: "Review devices",
+                  },
+                  {
+                    title: "Share a desktop",
+                    detail:
+                      "Choose the display and permissions, then enable remembered access for one-click reconnection.",
+                    to: "/remote-desktop",
+                    action: "Open Remote Desktop",
+                  },
+                ].map((step, index) => (
+                  <li
+                    key={t(step.title)}
+                    className="flex items-center gap-3 py-2.5"
+                  >
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium">{t(step.title)}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {t(step.detail)}
+                      </p>
+                    </div>
+                    <Button asChild size="sm" variant="outline">
+                      <Link to={step.to}>{t(step.action)}</Link>
+                    </Button>
+                  </li>
+                ))}
+              </ol>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
