@@ -185,7 +185,8 @@ Prepare Relay v0.1 for practical everyday use.
 - [x] Controller crash recovery.
 - [x] Emergency input release.
 - [ ] Monitor disconnect handling. Physical validation remains.
-- [ ] Display resolution changes. Physical validation remains.
+- [ ] Display resolution changes. Private Linux Xvfb resize and authenticated
+      reconnection passed in both directions. Physical validation remains.
 - [x] Interrupted file transfer recovery.
 - [ ] Long-running session stability. A 60-second private Xvfb loopback passed.
 - [x] Multiple concurrent sessions.

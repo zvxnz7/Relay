@@ -52,6 +52,15 @@ encoded 60.12 fps at a 60 fps target and 71.89 fps at a 120 fps target. The
 latter run reported 41 queue drops and 62 skipped ticks. This synthetic result
 does not establish sustained high-refresh performance on physical hardware.
 
+The opt-in `python3 scripts/test-display-recovery-linux.py` test starts two
+authenticated desktop sessions on loopback inside a private Xvfb. It changes
+the virtual screen from 1280 × 720 to 960 × 540 and back, and checks that both
+sessions reconnect and video resumes. Five runs passed on Linux. Input,
+clipboard, files and audio are disabled. The test verifies the X socket belongs
+to the current user's Xvfb with the private authority and TCP disabled before
+changing its mode. Physical monitor
+disconnection and Windows resolution changes remain unverified.
+
 ## Limits and follow-up
 
 - Synthetic NVENC HEVC and AV1 encoding passed on the Windows test machine.

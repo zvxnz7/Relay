@@ -211,7 +211,7 @@ in explicitly authorized desktop sessions.
   peer-bound file-drop confirmation. See docs/milestones/015-gamepad.md.
 - [ ] Validate sustained GPU streaming, 4K and 120 fps, physical monitor
       handoff, cursor timing and native gamepads. Synthetic NVENC codec round
-      trips passed on Windows.
+      trips passed on Windows. Private Linux Xvfb resize and reconnect passed.
 
 ## Task 016 — Release polish
 

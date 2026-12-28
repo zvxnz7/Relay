@@ -16,6 +16,8 @@ mod keyboard_layout;
 #[cfg(test)]
 mod lan_test;
 mod layout;
+#[cfg(all(test, target_os = "linux"))]
+mod layout_test;
 pub mod libraries;
 mod resumable;
 #[cfg(test)]

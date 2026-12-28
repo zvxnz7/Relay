@@ -629,3 +629,12 @@ transport (see docs/ROADMAP.md M1).
 - After adding the opt-in GPU tests, final workspace formatting, checking,
   strict Clippy and tests passed with 261 passed and 21 ignored. The seven
   synthetic codec tests were run separately and passed.
+
+### Private Linux display recovery validation
+
+- Added an opt-in Xvfb test that changes the virtual resolution and restores
+  it while two authenticated desktop sessions reconnect and resume video.
+  Five runs passed at 1280 × 720 and 960 × 540. Input and other sharing
+  capabilities were disabled. Linux agent Clippy passed with warnings denied.
+- The test checks the X socket's process identity before resizing. Physical
+  monitor disconnects and Windows display changes remain unverified.
