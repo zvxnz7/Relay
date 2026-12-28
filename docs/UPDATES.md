@@ -36,6 +36,10 @@ headless agent.
    installation must be performed once on each machine. Later versions can
    be downloaded and installed from Settings.
 
+The release workflow finalizes the updater manifest after both builds finish.
+It checks each signature against the uploaded signature file and writes public
+GitHub release download URLs for the configured repository.
+
 The workflow builds only when manually requested. Keep the private signing
 key out of the repository.
 

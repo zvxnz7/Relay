@@ -101,3 +101,24 @@ jobs:
           node scripts/prepare-media-sources.mjs
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           gh release upload "$TAG" target/relay-media-sources/*.tar.gz
+
+  finalize-manifest:
+    if: github.event_name == 'workflow_dispatch'
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set public release download URLs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          test "$(gh release view "$TAG" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir manifest
+          gh release download "$TAG" --repo "$REPOSITORY" --dir manifest --pattern latest.json --pattern '*.sig'
+          node scripts/normalize-release-manifest.mjs manifest "$REPOSITORY" "$TAG"
+          gh release upload "$TAG" manifest/latest.json --repo "$REPOSITORY" --clobber
