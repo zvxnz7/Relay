@@ -158,8 +158,10 @@ export const quickConnect = (
   port?: number,
   replace?: string,
   windowed?: boolean,
+  control?: boolean,
 ) =>
   invoke<boolean>("connection_quick_connect", {
+    ...(control === undefined ? {} : { control }),
     peer,
     address,
     port: port ?? null,
@@ -198,8 +200,16 @@ export const startHost = (
     relayToken: relayToken || null,
   });
 export const stopHost = () => invoke<void>("host_stop");
-export const respondToPairing = (requestId: string, approve: boolean) =>
-  invoke<void>("host_pair_respond", { requestId, approve });
+export const respondToPairing = (
+  requestId: string,
+  approve: boolean,
+  allowAccess = false,
+) =>
+  invoke<void>("host_pair_respond", {
+    requestId,
+    approve,
+    ...(approve && allowAccess ? { allowAccess: true } : {}),
+  });
 export const revokeController = (deviceId: string) =>
   invoke<void>("host_revoke", { deviceId });
 

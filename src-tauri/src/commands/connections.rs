@@ -390,6 +390,7 @@ pub async fn connection_screens(
 /// Connect to a shared screen. A switch stops the old viewer before assigning
 /// the same physical display to the new authenticated session.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn connection_quick_connect(
     connections: State<'_, Connections>,
     sessions: State<'_, Session>,
@@ -398,6 +399,7 @@ pub async fn connection_quick_connect(
     port: Option<u16>,
     replace: Option<String>,
     windowed: Option<bool>,
+    control: Option<bool>,
 ) -> Result<bool> {
     quick_connect(
         connections.inner(),
@@ -406,7 +408,7 @@ pub async fn connection_quick_connect(
         address,
         port,
         replace,
-        windowed,
+        (windowed, control),
     )
     .await
 }
@@ -418,7 +420,7 @@ async fn quick_connect(
     pairing_address: String,
     port: Option<u16>,
     replace: Option<String>,
-    windowed: Option<bool>,
+    (windowed, control): (Option<bool>, Option<bool>),
 ) -> Result<bool> {
     let mut address = endpoint(&pairing_address)?;
     let screens = tokio::time::timeout(
@@ -457,9 +459,12 @@ async fn quick_connect(
     } else {
         (sessions.free_display()?, None)
     };
-    let control = relay_input::platform::capabilities()
-        .iter()
-        .any(|c| c.suppression);
+    let control = previous
+        .as_ref()
+        .map_or(control.unwrap_or(true), |old| old.control)
+        && relay_input::platform::capabilities()
+            .iter()
+            .any(|c| c.suppression);
     let request = Request {
         host: false,
         keep_available: false,
@@ -468,8 +473,8 @@ async fn quick_connect(
         display: display.clone(),
         control,
         gamepad: false,
-        clipboard: true,
-        files: true,
+        clipboard: previous.as_ref().is_none_or(|old| old.clipboard),
+        files: previous.as_ref().is_none_or(|old| old.files),
         clipboard_files: false,
         audio: false,
         microphone: false,
@@ -667,7 +672,7 @@ pub fn setup(app: &mut tauri::App) {
                     address,
                     Some(port),
                     Some(id),
-                    None,
+                    (None, None),
                 )
                 .await
                 {

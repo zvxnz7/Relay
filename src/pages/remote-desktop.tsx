@@ -1,3 +1,9 @@
+import {
+  canRouteInput,
+  readControl,
+  saveControl,
+} from "@/lib/control-preference";
+import { useAppInfo } from "@/hooks/use-app-info";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { ViewerMode } from "@/components/viewer-mode";
 import { useId, useState } from "react";
@@ -123,7 +129,12 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
   const [videoProfile, setVideoProfile] = useState<VideoProfile>("automatic");
   const [keyboardMapping, setKeyboardMapping] =
     useState<KeyboardMapping>("physical");
-  const [grants, setGrants] = useState(EMPTY_GRANTS);
+  const info = useAppInfo();
+  const [choices, setGrants] = useState(EMPTY_GRANTS);
+  const [controlChoice, setControlChoice] = useState<{
+    peer: string;
+    value: boolean;
+  }>();
   function resetPeerSettings() {
     setGrants(EMPTY_GRANTS);
     setKeepAvailable(false);
@@ -143,6 +154,19 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
     (!host && trusted.some((device) => device.deviceId === requested)
       ? (requested ?? "")
       : "");
+  const viewerControl = info.status === "ready" && canRouteInput(info.data.os);
+  const grants = {
+    ...choices,
+    control: host
+      ? choices.control
+      : Boolean(
+          peer &&
+          viewerControl &&
+          (controlChoice?.peer === peer
+            ? controlChoice.value
+            : (readControl(peer) ?? true)),
+        ),
+  };
   const remote =
     devices.status === "ready"
       ? devices.data.find((device) => device.deviceId === peer)
@@ -256,7 +280,9 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
             </select>
           </label>
           <p className="text-xs text-muted-foreground">
-            {t("Permissions reset when you change computers.")}
+            {t(
+              "Keyboard and mouse preferences are saved per viewer connection. Other permissions reset when you change computers.",
+            )}
           </p>
           {trusted.length === 0 && (
             <p className="text-xs text-muted-foreground">
@@ -422,13 +448,19 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
                   aria-describedby={permissionId + "-" + key}
                   checked={grants[key]}
                   disabled={
+                    (key === "control" && !host && (!viewerControl || !peer)) ||
                     (key === "clipboardFiles" &&
                       (!grants.clipboard || !grants.files)) ||
                     (key === "gamepad" &&
                       !grants.gamepad &&
                       live.some((s) => s.gamepad))
                   }
-                  onCheckedChange={(v) =>
+                  onCheckedChange={(v) => {
+                    if (key === "control" && !host) {
+                      saveControl(peer, v);
+                      setControlChoice({ peer, value: v });
+                      return;
+                    }
                     setGrants({
                       ...grants,
                       [key]: v,
@@ -437,8 +469,8 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
                         : {}),
                       ...(key === "audio" && v ? { microphone: false } : {}),
                       ...(key === "microphone" && v ? { audio: false } : {}),
-                    })
-                  }
+                    });
+                  }}
                 />
               </label>
             ))}

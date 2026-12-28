@@ -251,21 +251,21 @@ export function OverviewPage() {
                   {
                     title: "Start the host",
                     detail:
-                      "On the other computer, open Devices and create a pairing invitation.",
+                      "On the other PC, open Devices, start pairing and find its Relay ID.",
                     to: "/devices",
                     action: "Open Devices",
                   },
                   {
                     title: "Pair both computers",
                     detail:
-                      "Paste the invitation in Devices. Once paired, Relay remembers the trusted computer.",
+                      "Enter that ID in Devices and compare the codes. Choose Pair and allow access on the host and Connect here.",
                     to: "/devices",
                     action: "Review devices",
                   },
                   {
                     title: "Share a desktop",
                     detail:
-                      "Choose the display and permissions, then enable remembered access for one-click reconnection.",
+                      "Next time, click Connect here while Relay is running on the host. Change screens in Remote Desktop.",
                     to: "/remote-desktop",
                     action: "Open Remote Desktop",
                   },

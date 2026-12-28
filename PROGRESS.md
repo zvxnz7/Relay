@@ -756,3 +756,23 @@ transport (see docs/ROADMAP.md M1).
 - A native Windows test presented synthetic frames before and after a resize.
   Focus loss, emergency release and letterbox tests passed. Live keyboard
   and mouse operation between physical computers remains unverified.
+
+## One-time desktop approval and interactive latency
+
+- Added optional pair-and-share and confirm-and-connect actions. A local
+  completion event ties the host grant to the exact mutually confirmed
+  request after trust is recorded. Pair-only and denial remain available.
+- Windows viewer control defaults on for trusted peers and remembers a
+  view-only choice. Switching screens retains the current control setting.
+- Removed the second live capture limiter, added two flush ticks after
+  changes, and disabled output frame threading for FFmpeg BGRA output.
+- On this Windows machine a five-second synthetic 1080p60 H.264 NVENC run
+  with automatic decoding averaged 58.075 ms to decode before and 24.513 ms
+  after the output threading change. Encoded throughput was 57.99 and 57.88
+  FPS respectively. This bypasses live capture, transport and presentation.
+- Verified loopback pairing completion and reconnect plus synthetic NVENC
+  and OpenH264 round trips. Two-PC input latency and live FPS remain unverified.
+- Passed 274 workspace tests, 74 UI tests, two release checks, strict Clippy,
+  formatting, frontend build and synthetic H.264, HEVC and AV1 over QUIC
+  using development FFmpeg. The isolated Windows debug window responded.
+  React logged a client-rendered script warning during launch.

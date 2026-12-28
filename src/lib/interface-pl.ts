@@ -1,5 +1,32 @@
 /** Polish labels for device management and audio controls. */
 export const interfacePolish: Record<string, string> = {
+  "Keyboard and mouse preferences are saved per viewer connection. Other permissions reset when you change computers.":
+    "Ustawienia klawiatury i myszy są zapisywane dla każdego zdalnego komputera. Pozostałe uprawnienia są resetowane po zmianie komputera.",
+  "Start pairing, then enter this Relay ID on the other computer. Compare the codes once.":
+    "Włącz parowanie i wpisz ten identyfikator Relay na drugim komputerze. Porównaj kody tylko raz.",
+  "Pair and allow access lets this controller view and control all current screens, sync clipboard and transfer files whenever Relay runs until you disable access. Approve only pairs the devices.":
+    "Opcja Sparuj i zezwól na dostęp umożliwia podgląd i sterowanie wszystkimi obecnymi ekranami, synchronizację schowka oraz przesyłanie plików, gdy Relay działa, aż do cofnięcia dostępu. Zatwierdzenie tylko paruje urządzenia.",
+  "Codes match · Pair and allow access":
+    "Kody zgodne · Sparuj i zezwól na dostęp",
+  "Codes match · Connect": "Kody zgodne · Połącz",
+  "Waiting for the host to share a screen…":
+    "Oczekiwanie na udostępnienie ekranu…",
+  "Stop waiting": "Przerwij oczekiwanie",
+  "Unattended access enabled": "Włączono dostęp bez nadzoru",
+  "Advanced network settings": "Zaawansowane ustawienia sieci",
+  "Confirmation timed out.": "Minął czas na potwierdzenie.",
+  "Pairing ended. Check the code and try again.":
+    "Parowanie zakończone. Sprawdź kod i spróbuj ponownie.",
+  "Paired. Enable unattended access on the host, then click Connect.":
+    "Sparowano. Włącz dostęp bez nadzoru na hoście i kliknij Połącz.",
+  "Waiting for confirmation on the controller…":
+    "Oczekiwanie na potwierdzenie na komputerze sterującym…",
+  "On the other PC, open Devices, start pairing and find its Relay ID.":
+    "Na drugim komputerze otwórz Urządzenia, uruchom parowanie i odczytaj identyfikator Relay.",
+  "Enter that ID in Devices and compare the codes. Choose Pair and allow access on the host and Connect here.":
+    "Wpisz identyfikator w Urządzeniach i porównaj kody. Na hoście wybierz Sparuj i zezwól na dostęp, a tutaj Połącz.",
+  "Next time, click Connect here while Relay is running on the host. Change screens in Remote Desktop.":
+    "Następnym razem kliknij Połącz, gdy Relay działa na hoście. Ekrany zmienisz w Pulpicie zdalnym.",
   "Relay logo": "Logo Relay",
   "Container usage unavailable": "Użycie zasobów kontenera niedostępne",
   Container: "Kontener",

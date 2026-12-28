@@ -1,3 +1,4 @@
+import { readControl } from "@/lib/control-preference";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -19,14 +20,17 @@ export function useQuickConnect(adding = false) {
     try {
       setConnecting(peer);
       setFailure(undefined);
+      const preference = readControl(peer);
       const control = await quickConnect(
         peer,
         address,
         undefined,
         undefined,
         mode.windowed,
+        preference,
       );
-      if (!control) toast.info(t("This controller supports viewing only."));
+      if (!control && preference !== false)
+        toast.info(t("This controller supports viewing only."));
       void refresh();
       navigate(`/remote-desktop?device=${peer}`);
     } catch (error) {

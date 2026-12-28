@@ -19,6 +19,25 @@ The [mobile build guide](apps/mobile/README.md) covers native prerequisites and
 pairing. Android native compilation passed for arm64 and x86_64. iOS builds and
 physical-device behavior still need validation.
 
+## Connect two PCs on a LAN
+
+1. On the host, open **Devices → Start pairing service**. On the controller,
+   select the nearby computer or enter the host's Relay ID under **Devices**.
+2. Check that the codes match. On the host choose **Pair and allow access**
+   only for a trusted controller. This permits control of all current screens,
+   clipboard sync and file transfers whenever Relay is running. **Approve**
+   alone saves the pairing without sharing screens.
+3. On the controller choose **Codes match · Connect**. The two confirmations
+   can happen in either order while the code is valid. Next time, click
+   **Connect** in Overview. For an existing pairing, use **Devices → Trusted
+   controllers → Enable unattended access** once on the host.
+
+Disable unattended access on the host to stop sharing or revoke the pairing
+to remove trust. Windows viewers request keyboard and mouse control by
+default. Turn it off under **Remote Desktop** for a particular computer to
+remember view-only mode for Quick Connect. Press **Ctrl + Alt + Shift + F12**
+for emergency recovery.
+
 ## Product capabilities
 
 - Automatic network device discovery (mDNS) and secure pairing

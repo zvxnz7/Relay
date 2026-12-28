@@ -107,6 +107,7 @@ struct SessionContext {
     system: Arc<SystemInfo>,
     trust: Arc<TrustStore>,
     registry: Arc<PairingRegistry>,
+    paired: tokio::sync::broadcast::Sender<(String, String)>,
     display_name: String,
     started: Instant,
     shutdown: watch::Receiver<bool>,
@@ -135,6 +136,7 @@ pub struct AgentRuntime {
     system: Arc<SystemInfo>,
     trust: Arc<TrustStore>,
     registry: Arc<PairingRegistry>,
+    paired: tokio::sync::broadcast::Sender<(String, String)>,
     /// Dropped on shutdown; sends the mDNS goodbye packet.
     _advertiser: Option<DiscoveryService>,
     discovery_error: Option<String>,
@@ -206,7 +208,9 @@ impl AgentRuntime {
         };
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (paired, _) = tokio::sync::broadcast::channel(64);
         let context = SessionContext {
+            paired: paired.clone(),
             identity: Arc::clone(&identity),
             system: Arc::clone(&system),
             trust: Arc::clone(&trust),
@@ -237,6 +241,7 @@ impl AgentRuntime {
             system,
             trust,
             registry,
+            paired,
             _advertiser: advertiser,
             discovery_error,
             local_addr,
@@ -289,6 +294,11 @@ impl AgentRuntime {
     #[must_use]
     pub fn trust_store(&self) -> &TrustStore {
         &self.trust
+    }
+
+    /// Successful SAS pairings on this runtime, keyed by local request and peer.
+    pub fn subscribe_pairings(&self) -> tokio::sync::broadcast::Receiver<(String, String)> {
+        self.paired.subscribe()
     }
 
     /// The pending-pairing registry.
@@ -736,7 +746,7 @@ async fn pairing_session(
                     "pairing: polled registry"
                 );
                 match current.status {
-                    PairingStatus::Approved if current.controller_confirmed => {
+                    PairingStatus::Approved if context.registry.is_complete(&current) => {
                         let device = TrustedDevice {
                             device_id: controller.device_id.clone(),
                             name: controller.name.clone(),
@@ -748,6 +758,8 @@ async fn pairing_session(
                             protocol_version: PROTOCOL_VERSION,
                         };
                         context.trust.add(device)?;
+                        // No subscriber is expected for ordinary pair-only approvals.
+                        let _ = context.paired.send((pairing.request_id.clone(), controller.device_id.clone()));
                         let _ = context.registry.complete(&pairing.request_id);
                         let _ = session
                             .send(&Message::PairingApproved {

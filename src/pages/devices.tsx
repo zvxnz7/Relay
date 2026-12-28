@@ -2,7 +2,7 @@ import { ViewerMode } from "@/components/viewer-mode";
 import { Localized } from "@/components/localized";
 import { ConfirmAction } from "@/components/confirm-action";
 import { useLocale } from "@/hooks/use-locale";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuickConnect } from "@/hooks/use-quick-connect";
 import { Link } from "react-router-dom";
 import {
@@ -31,6 +31,9 @@ import { useHost } from "@/hooks/use-host";
 import { DeviceActions } from "@/components/device-actions";
 import { relayId, validRelayId } from "@/lib/device-id";
 import {
+  deviceConfirm,
+  fetchDevices,
+  sharedScreens,
   addDevice,
   addInternetDevice,
   createPairingInvitation,
@@ -71,7 +74,58 @@ export function DevicesPage() {
     setup ??
     (devices.status !== "ready" || !devices.data.some((d) => d.trusted));
   const { connecting, failure, connect, mode } = useQuickConnect(adding);
-  const addingOrConnecting = adding || Boolean(connecting);
+  const [approving, setApproving] = useState("");
+  const [waiting, setWaiting] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const addingOrConnecting = adding || Boolean(connecting || waiting);
+
+  async function pairAndConnect(peer: string, code: string) {
+    if (addingOrConnecting || pending.current) return;
+    const job = new AbortController();
+    pending.current = job;
+    setWaiting(peer);
+    try {
+      await deviceConfirm(peer);
+      const timeout = AbortSignal.timeout(120000);
+      let attempts = 0;
+      while (!job.signal.aborted && !timeout.aborted) {
+        const device = (await fetchDevices()).find((d) => d.deviceId === peer);
+        if (job.signal.aborted) return;
+        if (
+          !device ||
+          device.state === "failed" ||
+          (device.pairingCode && device.pairingCode !== code)
+        )
+          throw new Error(t("Pairing ended. Check the code and try again."));
+        if (device.trusted && device.endpoint && !device.internet) {
+          // The host may still be registering displays after mutual confirmation.
+          const screens = await sharedScreens(peer, device.endpoint);
+          if (job.signal.aborted) return;
+          if (timeout.aborted) break;
+          if (screens.length) {
+            await connect(peer, device.endpoint);
+            return;
+          }
+          if (++attempts >= 6)
+            throw new Error(
+              t(
+                "Paired. Enable unattended access on the host, then click Connect.",
+              ),
+            );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (!job.signal.aborted) throw new Error(t("Confirmation timed out."));
+    } catch (error) {
+      if (!job.signal.aborted) toast.error(errorMessage(error));
+    } finally {
+      if (pending.current === job) {
+        pending.current = null;
+        setWaiting("");
+      }
+    }
+  }
   async function add() {
     if (!address.trim() || addingOrConnecting) return;
     setAdding(true);
@@ -213,6 +267,20 @@ export function DevicesPage() {
               devices.data.some(
                 (d) => d.trusted && !d.internet && d.endpoint,
               ) && <ViewerMode mode={mode} />}
+            {waiting && (
+              <div className="flex items-center justify-between gap-2">
+                <p role="status">
+                  {t("Waiting for the host to share a screen…")}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => pending.current?.abort()}
+                >
+                  {t("Stop waiting")}
+                </Button>
+              </div>
+            )}
             {devices.status === "loading" && (
               <p role="status" className="text-sm text-muted-foreground">
                 <Localized text={"Looking for devices…"} />
@@ -293,8 +361,24 @@ export function DevicesPage() {
                     <div className="flex flex-wrap gap-2">
                       {device.pairingCode ? (
                         <>
+                          {!device.internet && (
+                            <Button
+                              size="sm"
+                              disabled={addingOrConnecting}
+                              onClick={() =>
+                                void pairAndConnect(
+                                  device.deviceId,
+                                  device.pairingCode!,
+                                )
+                              }
+                            >
+                              {t("Codes match · Connect")}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
+                            disabled={addingOrConnecting}
+                            variant="outline"
                             onClick={() =>
                               void devices.actions.confirmPairing(
                                 device.deviceId,
@@ -306,11 +390,13 @@ export function DevicesPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() =>
+                            onClick={() => {
+                              if (waiting === device.deviceId)
+                                pending.current?.abort();
                               void devices.actions.cancelPairing(
                                 device.deviceId,
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Localized text={"Cancel"} />
                           </Button>
@@ -401,51 +487,6 @@ export function DevicesPage() {
                   id="device-setup"
                   className="space-y-4"
                 >
-                  <form
-                    aria-label={t("Pair with an invitation")}
-                    className="space-y-2 rounded-lg border p-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void redeem();
-                    }}
-                  >
-                    <p className="font-medium">
-                      <Localized text={"Pair with an invitation"} />
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      <Localized
-                        text={
-                          "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device."
-                        }
-                      />
-                    </p>
-                    <label className="block space-y-1 text-sm">
-                      <span>{t("Pairing invitation")}</span>
-                      <Input
-                        placeholder="relay-invite1.…"
-                        type="password"
-                        autoComplete="off"
-                        value={invitation}
-                        onChange={(event) => setInvitation(event.target.value)}
-                      />
-                    </label>
-                    <label className="block space-y-1 text-sm">
-                      <span>{t("Optional host IP and port")}</span>
-                      <Input
-                        placeholder={t("Host IP:port if not discovered")}
-                        value={invitationAddress}
-                        onChange={(event) =>
-                          setInvitationAddress(event.target.value)
-                        }
-                      />
-                    </label>
-                    <Button
-                      type="submit"
-                      disabled={addingOrConnecting || !invitation.trim()}
-                    >
-                      <ShieldCheck /> <Localized text={"Pair computer"} />
-                    </Button>
-                  </form>
                   <details className="space-y-2 text-sm" open>
                     <summary className="cursor-pointer">
                       <Localized text={"Pair using a device ID"} />
@@ -491,6 +532,51 @@ export function DevicesPage() {
                       </Button>
                     </form>
                   </details>
+                  <form
+                    aria-label={t("Pair with an invitation")}
+                    className="space-y-2 rounded-lg border p-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void redeem();
+                    }}
+                  >
+                    <p className="font-medium">
+                      <Localized text={"Pair with an invitation"} />
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      <Localized
+                        text={
+                          "Paste an invitation created on the host. Invitations expire after 24 hours. Pairing stays saved until you forget or revoke the device."
+                        }
+                      />
+                    </p>
+                    <label className="block space-y-1 text-sm">
+                      <span>{t("Pairing invitation")}</span>
+                      <Input
+                        placeholder="relay-invite1.…"
+                        type="password"
+                        autoComplete="off"
+                        value={invitation}
+                        onChange={(event) => setInvitation(event.target.value)}
+                      />
+                    </label>
+                    <label className="block space-y-1 text-sm">
+                      <span>{t("Optional host IP and port")}</span>
+                      <Input
+                        placeholder={t("Host IP:port if not discovered")}
+                        value={invitationAddress}
+                        onChange={(event) =>
+                          setInvitationAddress(event.target.value)
+                        }
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      disabled={addingOrConnecting || !invitation.trim()}
+                    >
+                      <ShieldCheck /> <Localized text={"Pair computer"} />
+                    </Button>
+                  </form>
                   {host.status === "ready" &&
                     host.data.controllerDiscoveryError && (
                       <p
@@ -598,7 +684,7 @@ export function DevicesPage() {
             <CardDescription>
               <Localized
                 text={
-                  "Pair a controller once, then enable unattended access for it."
+                  "Start pairing, then enter this Relay ID on the other computer. Compare the codes once."
                 }
               />
             </CardDescription>
@@ -616,46 +702,82 @@ export function DevicesPage() {
             )}
             {host.status === "ready" && (
               <>
-                <div className="space-y-2 rounded-lg border p-3">
-                  <p className="font-medium">
-                    <Localized text={"Pairing invitation"} />
+                {approving && (
+                  <p role="status">
+                    {t("Waiting for confirmation on the controller…")}
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t(
-                      "Create a one-use invitation valid for 24 hours. This starts the pairing service if needed. Share it privately with the controller. Creating another revokes the previous one.",
-                    )}
-                  </p>
-                  {issued && (
-                    <>
-                      <Input
-                        aria-label={t("Generated pairing invitation")}
-                        readOnly
-                        value={issued[0]}
-                        onFocus={(event) => event.target.select()}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        <Localized text={"Expires"} />{" "}
-                        {new Date(issued[1]).toLocaleString(locale)}
+                )}
+                {host.data.pending
+                  .filter((request) => request.requestId !== approving)
+                  .map((request) => (
+                    <div
+                      key={request.requestId}
+                      className="space-y-2 rounded-lg border p-3"
+                    >
+                      <p className="font-medium">
+                        {t("Pairing request from")} {request.controllerName}
                       </p>
-                    </>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void issue()}
-                    >
-                      {t(issued ? "Replace invitation" : "Create invitation")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => void revokeInvite()}
-                    >
-                      <Localized text={"Revoke invitation"} />
-                    </Button>
-                  </div>
-                </div>
+                      <p className="break-all font-mono text-xs text-muted-foreground">
+                        {request.controllerId}
+                      </p>
+                      <p>
+                        <Localized
+                          text={"Compare this code on the controller."}
+                        />
+                      </p>
+                      <p className="font-mono text-xl font-semibold">
+                        {request.code}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          "Pair and allow access lets this controller view and control all current screens, sync clipboard and transfer files whenever Relay runs until you disable access. Approve only pairs the devices.",
+                        )}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          disabled={
+                            !!approving ||
+                            host.data.trusted.some(
+                              (device) => device.unattended,
+                            )
+                          }
+                          onClick={async () => {
+                            setApproving(request.requestId);
+                            const enabled = await host.run(() =>
+                              respondToPairing(request.requestId, true, true),
+                            );
+                            setApproving("");
+                            if (enabled)
+                              toast.success(t("Unattended access enabled"));
+                          }}
+                        >
+                          {t("Codes match · Pair and allow access")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            void host.run(() =>
+                              respondToPairing(request.requestId, true),
+                            )
+                          }
+                        >
+                          <Localized text={"Codes match · Approve"} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void host.run(() =>
+                              respondToPairing(request.requestId, false),
+                            )
+                          }
+                        >
+                          <Localized text={"Deny"} />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={host.data.active ? "secondary" : "outline"}>
                     {t(host.data.active ? "Pairing active" : "Stopped")}
@@ -751,39 +873,46 @@ export function DevicesPage() {
                   </Button>
                 ) : (
                   <>
-                    <label className="block space-y-1 text-sm">
-                      <span>{t("Host listen address")}</span>
-                      <Input
-                        placeholder={t("0.0.0.0:51820 (default)")}
-                        value={bind}
-                        onChange={(event) => setBind(event.target.value)}
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span>
-                        <Localized text={"Self-hosted relay URL (optional)"} />
-                      </span>
-                      <Input
-                        value={hostRelay}
-                        onChange={(e) => setHostRelay(e.target.value)}
-                        placeholder="https://relay.example.com"
-                      />
-                    </label>
-                    {hostRelay && (
+                    <details className="space-y-2">
+                      <summary className="cursor-pointer text-muted-foreground">
+                        {t("Advanced network settings")}
+                      </summary>
+                      <label className="block space-y-1 text-sm">
+                        <span>{t("Host listen address")}</span>
+                        <Input
+                          placeholder={t("0.0.0.0:51820 (default)")}
+                          value={bind}
+                          onChange={(event) => setBind(event.target.value)}
+                        />
+                      </label>
                       <label className="block space-y-1">
                         <span>
                           <Localized
-                            text={"Relay access token (if required)"}
+                            text={"Self-hosted relay URL (optional)"}
                           />
                         </span>
                         <Input
-                          type="password"
-                          autoComplete="off"
-                          value={hostToken}
-                          onChange={(e) => setHostToken(e.target.value)}
+                          value={hostRelay}
+                          onChange={(e) => setHostRelay(e.target.value)}
+                          placeholder="https://relay.example.com"
                         />
                       </label>
-                    )}
+                      {hostRelay && (
+                        <label className="block space-y-1">
+                          <span>
+                            <Localized
+                              text={"Relay access token (if required)"}
+                            />
+                          </span>
+                          <Input
+                            type="password"
+                            autoComplete="off"
+                            value={hostToken}
+                            onChange={(e) => setHostToken(e.target.value)}
+                          />
+                        </label>
+                      )}
+                    </details>
                     <Button
                       disabled={Boolean(
                         hostRelay.trim() &&
@@ -804,50 +933,46 @@ export function DevicesPage() {
                     </Button>
                   </>
                 )}
-                {host.data.pending.map((request) => (
-                  <div
-                    key={request.requestId}
-                    className="space-y-2 rounded-lg border p-3"
-                  >
-                    <p className="font-medium">
-                      {t("Pairing request from")} {request.controllerName}
-                    </p>
-                    <p className="break-all font-mono text-xs text-muted-foreground">
-                      {request.controllerId}
-                    </p>
-                    <p>
-                      <Localized
-                        text={"Compare this code on the controller."}
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="font-medium">
+                    <Localized text={"Pairing invitation"} />
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Create a one-use invitation valid for 24 hours. This starts the pairing service if needed. Share it privately with the controller. Creating another revokes the previous one.",
+                    )}
+                  </p>
+                  {issued && (
+                    <>
+                      <Input
+                        aria-label={t("Generated pairing invitation")}
+                        readOnly
+                        value={issued[0]}
+                        onFocus={(event) => event.target.select()}
                       />
-                    </p>
-                    <p className="font-mono text-xl font-semibold">
-                      {request.code}
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          void host.run(() =>
-                            respondToPairing(request.requestId, true),
-                          )
-                        }
-                      >
-                        <Localized text={"Codes match · Approve"} />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          void host.run(() =>
-                            respondToPairing(request.requestId, false),
-                          )
-                        }
-                      >
-                        <Localized text={"Deny"} />
-                      </Button>
-                    </div>
+                      <p className="text-xs text-muted-foreground">
+                        <Localized text={"Expires"} />{" "}
+                        {new Date(issued[1]).toLocaleString(locale)}
+                      </p>
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void issue()}
+                    >
+                      {t(issued ? "Replace invitation" : "Create invitation")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => void revokeInvite()}
+                    >
+                      <Localized text={"Revoke invitation"} />
+                    </Button>
                   </div>
-                ))}
+                </div>
                 {host.data.trusted.length > 0 && (
                   <p className="font-medium">
                     <Localized text={"Trusted controllers"} />

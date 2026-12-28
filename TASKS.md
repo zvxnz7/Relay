@@ -245,3 +245,10 @@ in explicitly authorized desktop sessions.
   cards, physical arrow navigation and synthetic Windows resize validation.
 - [ ] Exercise interactive drags, focus transitions and multi-monitor
       switching on a dedicated two-PC Windows setup.
+
+## Pairing and interactive latency
+
+- [done] Combine explicit pairing and persistent desktop approval, remember
+  Windows viewer control preferences and reduce decoder buffering.
+- [ ] Measure input-to-display latency and motion FPS on two Windows machines
+      across several resolutions and network conditions.

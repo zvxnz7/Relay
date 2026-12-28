@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -81,6 +81,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       return Promise.resolve({
         error: { message: "Host has not granted this operation" },
       });
+    if (command === "connection_screens")
+      return Promise.resolve([{ port: 51821, label: "Main" }]);
     if (command === "connection_quick_connect") return Promise.resolve(true);
     if (command === "sessions_list") return Promise.resolve(fixtures.sessions);
     if (command === "session_stop") return Promise.resolve();
@@ -435,7 +437,7 @@ describe("Relay application shell", () => {
     expect(screen.getByText("16 MiB")).toBeVisible();
   });
 
-  it("requires a trusted computer and a selected display and defaults to view only", async () => {
+  it("defaults Windows viewers to control and remembers view only per trusted computer", async () => {
     fixtures.devices.push({
       deviceId: "b".repeat(64),
       name: "Trusted PC",
@@ -463,6 +465,19 @@ describe("Relay application shell", () => {
     expect(screen.getByLabelText("Host IP address and port")).toHaveValue(
       "127.0.0.1:51821",
     );
+    const control = screen.getByRole("switch", { name: "Keyboard and mouse" });
+    expect(control).toBeChecked();
+    await user.click(control);
+    expect(localStorage.getItem("relay.viewer.control." + "b".repeat(64))).toBe(
+      "false",
+    );
+    await user.selectOptions(screen.getByLabelText("Paired computer"), "");
+    await user.selectOptions(
+      screen.getByLabelText("Paired computer"),
+      "b".repeat(64),
+    );
+    expect(control).not.toBeChecked();
+    localStorage.removeItem("relay.viewer.control." + "b".repeat(64));
     const gamepad = screen.getByRole("switch", { name: "Gamepad forwarding" });
     await user.click(gamepad);
     expect(gamepad).toHaveAttribute("data-state", "checked");
@@ -621,7 +636,7 @@ describe("Relay application shell", () => {
         /bez blokowania lokalnych aplikacji/,
       );
       expect(
-        screen.getByText("Zmiana komputera zeruje uprawnienia."),
+        screen.getByText(/Pozostałe uprawnienia są resetowane/),
       ).toBeVisible();
     } finally {
       window.localStorage.removeItem("relay.locale.v1");
@@ -694,6 +709,53 @@ describe("Relay application shell", () => {
       requestId: "request",
       approve: true,
     });
+    await user.click(
+      screen.getByRole("button", { name: /Pair and allow access/ }),
+    );
+    expect(invoke).toHaveBeenCalledWith("host_pair_respond", {
+      requestId: "request",
+      approve: true,
+      allowAccess: true,
+    });
+  });
+
+  it("connects once after the selected peer is trusted and shares a screen", async () => {
+    const peer = "b".repeat(64);
+    fixtures.devices.push({
+      deviceId: peer,
+      name: "Test Host",
+      os: "windows",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "127.0.0.1:51820",
+      trusted: false,
+      state: "pairing",
+      pairingCode: "123456",
+    });
+    window.history.replaceState(null, "", "#/devices");
+    const user = userEvent.setup();
+    render(<App />);
+    vi.mocked(invoke).mockClear();
+    await user.click(
+      await screen.findByRole("button", { name: /Codes match · Connect/ }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "connection_quick_connect",
+      expect.anything(),
+    );
+    Object.assign(fixtures.devices[0]!, {
+      trusted: true,
+      state: "connected",
+      pairingCode: null,
+    });
+    await waitFor(
+      () =>
+        expect(invoke).toHaveBeenCalledWith(
+          "connection_quick_connect",
+          expect.objectContaining({ peer, address: "127.0.0.1:51820" }),
+        ),
+      { timeout: 3000 },
+    );
   });
 
   it("creates and revokes an invitation and pairs from a pasted invitation", async () => {

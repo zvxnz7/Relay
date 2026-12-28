@@ -567,6 +567,7 @@ async fn device_id_pairing_checks_the_host_and_persists_trust() {
         find_device(&runtime, &id).filter(|view| view.pairing_code.is_some())
     })
     .await;
+    let mut completions = agent.subscribe_pairings();
     let requests = agent.pairing_registry().list();
     assert_eq!(requests.len(), 1);
     assert_eq!(
@@ -577,6 +578,10 @@ async fn device_id_pairing_checks_the_host_and_persists_trust() {
         .pairing_registry()
         .set_status(&requests[0].request_id, PairingStatus::Approved)
         .unwrap();
+    assert!(matches!(
+        completions.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
     assert!(runtime.send(&id, DeviceCommand::ConfirmPairing));
     wait_for(Duration::from_secs(30), "trusted connection", || {
         find_device(&runtime, &id)
@@ -584,6 +589,13 @@ async fn device_id_pairing_checks_the_host_and_persists_trust() {
     })
     .await;
     assert!(agent.trust_store().contains(runtime.device_id()));
+    assert_eq!(
+        completions.try_recv().unwrap(),
+        (
+            requests[0].request_id.clone(),
+            runtime.device_id().to_owned()
+        )
+    );
     assert!(runtime.pair_by_id(&id, None).await.is_err());
     let controller_id = runtime.device_id().to_owned();
     runtime.shutdown().await;

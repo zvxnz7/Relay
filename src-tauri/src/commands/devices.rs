@@ -701,12 +701,25 @@ pub async fn host_pair_respond(
     state: tauri::State<'_, DevicesState>,
     request_id: String,
     approve: bool,
+    allow_access: Option<bool>,
+    connections: tauri::State<'_, super::connections::Connections>,
+    sessions: tauri::State<'_, super::session::Session>,
 ) -> Result<()> {
     let host = state.host.lock().await;
     let runtime = host
         .runtime
         .as_ref()
         .ok_or_else(|| controller_error("Start the host first"))?;
+    let mut completed = if approve && allow_access == Some(true) {
+        if connections.has_any_host()? {
+            return Err(controller_error(
+                "Already sharing screens. Choose pair only instead.",
+            ));
+        }
+        Some(runtime.subscribe_pairings())
+    } else {
+        None
+    };
     let status = if approve {
         PairingStatus::Approved
     } else {
@@ -715,7 +728,23 @@ pub async fn host_pair_respond(
     runtime
         .pairing_registry()
         .set_status(&request_id, status)
-        .map_err(controller_error)
+        .map_err(controller_error)?;
+    drop(host);
+    let Some(ref mut events) = completed else {
+        return Ok(());
+    };
+    // Only the agent that completed this exact two-sided approval can trigger access.
+    let peer = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        loop {
+            let (id, peer) = events.recv().await.map_err(controller_error)?;
+            if id == request_id {
+                return Result::Ok(peer);
+            }
+        }
+    })
+    .await
+    .map_err(|_| controller_error("Confirmation timed out. No access granted."))??;
+    unattended_enable(state, connections, sessions, peer).await
 }
 
 /// Revoke an inbound controller's trust. Active desktop sessions observe this change.
