@@ -231,20 +231,30 @@ final class MobileModel: ObservableObject {
     }
     func upload(_ url: URL) {
         guard connected && files else { error="Connect with file exchange enabled first"; return }
+        guard let bridge else { error="Relay is unavailable"; return }
         let scoped=url.startAccessingSecurityScopedResource()
         let root=directory.appendingPathComponent("outbox",isDirectory:true)
         worker.async { [weak self] in
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
-                guard size <= 1_073_741_824 else { throw RelayError("File exceeds 1 GiB") }
-                try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+                let values=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+                guard values.isRegularFile == true, values.isSymbolicLink != true else { throw RelayError("Select a regular file") }
+                guard let size=values.fileSize, size <= 1_073_741_824 else { throw RelayError("File exceeds 1 GiB or its size is unavailable") }
                 let name=url.lastPathComponent
-                guard !name.isEmpty, name != ".", name != "..", name.utf8.count <= 150 else { throw RelayError("Invalid filename") }
+                _ = try bridge.call(["kind":"validateFileName","name":name])
+                try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
                 let destination=root.appendingPathComponent(name)
                 guard !FileManager.default.fileExists(atPath:destination.path) else { throw RelayError("File already exists in outbox") }
-                try FileManager.default.copyItem(at:url,to:destination)
-                DispatchQueue.main.async { self?.run(["kind":"upload","name":name]) }
+                do {
+                    try FileManager.default.copyItem(at:url,to:destination)
+                    _ = try bridge.call(["kind":"upload","name":name])
+                } catch {
+                    if FileManager.default.fileExists(atPath:destination.path) {
+                        do { try FileManager.default.removeItem(at:destination) }
+                        catch let cleanup { throw RelayError("\(error.localizedDescription); could not remove staged copy: \(cleanup.localizedDescription)") }
+                    }
+                    throw error
+                }
             } catch { DispatchQueue.main.async { self?.error=error.localizedDescription } }
         }
     }

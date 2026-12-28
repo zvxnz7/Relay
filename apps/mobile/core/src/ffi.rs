@@ -177,6 +177,9 @@ enum Command {
         height: u32,
         rgba: String,
     },
+    ValidateFileName {
+        name: String,
+    },
     Upload {
         name: String,
     },
@@ -243,6 +246,7 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
             | Command::TerminalPoll
             | Command::ClipboardText { .. }
             | Command::ClipboardImage { .. }
+            | Command::ValidateFileName { .. }
             | Command::Upload { .. }
             | Command::Library { .. }
     ) {
@@ -417,6 +421,10 @@ fn dispatch(m: &Mobile, command: Command) -> Result<Value> {
                     }],
                 })
             })?;
+            Ok(Value::Null)
+        }
+        Command::ValidateFileName { name } => {
+            crate::files::staged_name(&name)?;
             Ok(Value::Null)
         }
         Command::Upload { name } => {

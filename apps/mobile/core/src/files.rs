@@ -49,11 +49,17 @@ fn share(root: &Path, peer: &str, read: bool) -> Result<AuthorizedShare> {
     Ok(shares.open(id, peer)?)
 }
 
-fn prepare(root: &Path, name: &str, me: &str, peer: &str) -> Result<PreparedTransfer> {
+/// Validate a single portable filename before a platform picker stages any bytes.
+pub(crate) fn staged_name(name: &str) -> Result<RelPath> {
     let path = RelPath::new(name)?;
-    if !path.parent().is_root() || name.len() > 150 {
+    if path.is_root() || !path.parent().is_root() || name.len() > 150 {
         return Err("Select one file from the outbox".into());
     }
+    Ok(path)
+}
+
+fn prepare(root: &Path, name: &str, me: &str, peer: &str) -> Result<PreparedTransfer> {
+    let path = staged_name(name)?;
     let file = root.join(name);
     let meta = file.symlink_metadata()?;
     if !meta.is_file() || meta.len() > LIMIT {
@@ -266,4 +272,64 @@ pub async fn libraries(
         notify(event);
     }
     Err("Library browsing stopped".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relay_files::transfer::Item;
+
+    #[test]
+    fn rejects_unsafe_staged_names() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "../secret",
+            "a/b",
+            r"a\b",
+            "C:secret",
+            "NUL.txt",
+            ".relay-part-hidden",
+            "trailing.",
+            "trailing ",
+            "a\0b",
+        ] {
+            assert!(staged_name(name).is_err(), "{name:?}");
+        }
+        assert!(staged_name(&"x".repeat(151)).is_err());
+        assert!(staged_name("résumé.txt").is_ok());
+    }
+
+    #[test]
+    fn incoming_targets_are_scoped_and_bound_to_the_peer() {
+        let root = tempfile::tempdir().unwrap();
+        let mut manifest = Manifest {
+            id: Uuid::new_v4(),
+            source_device: "trusted-peer".into(),
+            items: vec![Item {
+                path: RelPath::new("document.txt").unwrap(),
+                kind: Kind::File {
+                    size: 1,
+                    hash: [0; 32],
+                },
+                modified_ms: None,
+            }],
+        };
+        let (_, path, size) = target(root.path(), "trusted-peer", &manifest).unwrap();
+        assert_eq!(
+            path,
+            root.path().join(format!("{}-document.txt", manifest.id))
+        );
+        assert_eq!(size, 1);
+        assert!(target(root.path(), "another-peer", &manifest).is_err());
+        manifest.items[0].path = RelPath::new("subdir/document.txt").unwrap();
+        assert!(target(root.path(), "trusted-peer", &manifest).is_err());
+        manifest.items[0].path = RelPath::new("document.txt").unwrap();
+        manifest.items[0].kind = Kind::File {
+            size: LIMIT + 1,
+            hash: [0; 32],
+        };
+        assert!(target(root.path(), "trusted-peer", &manifest).is_err());
+    }
 }

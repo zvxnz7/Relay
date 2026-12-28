@@ -275,6 +275,16 @@ impl Controller {
         Ok(())
     }
 
+    /// Recheck both the current authorization and the certificate pinned for this connection.
+    pub(crate) fn verify_trust(&self, id: &str, cert_der: &[u8]) -> Result<()> {
+        self.trust.refresh()?;
+        let device = self.trust.get(id).ok_or("Device trust was revoked")?;
+        if cert_der_from_pem(&device.tls_cert_pem)? != cert_der {
+            return Err("Device certificate changed; pair again".into());
+        }
+        Ok(())
+    }
+
     /// Establishes a connection only after refreshing the local trust store and pinning the certificate.
     pub async fn trusted(
         &self,
@@ -300,6 +310,11 @@ impl Controller {
             return Err("Pinned identity mismatch".into());
         }
         self.hello(&mut connection).await?;
+        // A revocation or pin change may occur while the network handshake is in flight.
+        if let Err(error) = self.verify_trust(id, &der) {
+            connection.close("Device trust changed");
+            return Err(error);
+        }
         Ok((connection, tunnel))
     }
 

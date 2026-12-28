@@ -24,6 +24,8 @@ import android.view.KeyEvent;
 import android.widget.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -413,11 +415,26 @@ public final class MainActivity extends Activity {
         Uri uri=data.getData();
         if(request==PICK) work.execute(() -> {
             try {
-                String name=fileName(uri); File out=new File(new File(directory,"outbox"),name);
-                if(!name.equals(out.getName()) || name.length()>120 || name.equals(".") || name.equals("..")) throw new IOException("Invalid file name");
-                if(out.exists()) throw new IOException("A file with this name is already in the outbox");
-                try(InputStream in=getContentResolver().openInputStream(uri); OutputStream dest=new FileOutputStream(out)) { copy(in,dest,1024L*1024*1024); }
-                quick(obj("kind","upload","name",name));
+                String name=fileName(uri);
+                quick(obj("kind","validateFileName","name",name));
+                File out=new File(new File(directory,"outbox"),name);
+                boolean created=false;
+                try {
+                    try(InputStream in=getContentResolver().openInputStream(uri)) {
+                        if(in==null) throw new IOException("File is unavailable");
+                        try(OutputStream dest=Files.newOutputStream(out.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)) {
+                            created=true;
+                            copy(in,dest,1024L*1024*1024);
+                        }
+                    }
+                    quick(obj("kind","upload","name",name));
+                } catch(Exception failure) {
+                    if(created) {
+                        try { Files.deleteIfExists(out.toPath()); }
+                        catch(IOException cleanup) { throw new IOException(failure.getMessage()+"; could not remove staged copy: "+cleanup.getMessage(),failure); }
+                    }
+                    throw failure;
+                }
             } catch(Exception e) { main.post(() -> error(e.getMessage())); }
         });
         if(request==SAVE && pendingSave!=null) {
