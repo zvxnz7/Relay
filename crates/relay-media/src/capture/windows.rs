@@ -1,6 +1,6 @@
 use super::{
-    CaptureRateLimiter, CaptureSession, CaptureStatistics, Display, DisplayId, cursor_refresh_due,
-    rotate_bgra,
+    CaptureRateLimiter, CaptureSession, CaptureStatistics, DeferredFrame, Display, DisplayId,
+    can_reuse_pixels, rotate_bgra,
 };
 use crate::{
     Cursor, CursorShape, CursorShapeKind, MediaError, MediaTime, RawFrame, Rect, Result, Size,
@@ -135,8 +135,16 @@ struct Duplication {
     rotation: u8,
     cursor: Option<Cursor>,
     last_pixels: Option<(Size, Bytes)>,
-    cursor_pending: bool,
+    deferred: DeferredFrame<AcquiredFrame>,
+    frame_held: bool,
     last_protected: bool,
+}
+
+/// DXGI permits only one acquired frame at a time. Its resource and metadata
+/// remain valid until ReleaseFrame, including while it waits for a pacing slot.
+struct AcquiredFrame {
+    info: DXGI_OUTDUPL_FRAME_INFO,
+    resource: Option<IDXGIResource>,
 }
 
 struct Surface {
@@ -193,10 +201,76 @@ impl Duplication {
                 rotation,
                 cursor: None,
                 last_pixels: None,
-                cursor_pending: false,
+                deferred: DeferredFrame::new(),
+                frame_held: false,
                 last_protected: false,
             })
         }
+    }
+
+    /// Acquire at most one frame. A paced frame remains acquired until it can
+    /// be delivered, so an idle desktop cannot strand its final update.
+    fn acquire_frame(
+        &mut self,
+        timeout: Duration,
+        limiter: &mut Option<CaptureRateLimiter>,
+        stats: &mut CaptureStatistics,
+        frequency: i64,
+    ) -> Result<Option<AcquiredFrame>> {
+        if self.deferred.is_pending() {
+            let mut now = 0;
+            unsafe { QueryPerformanceCounter(&mut now) }
+                .map_err(|e| capture_error("query deferred capture clock", e))?;
+            let wait = self
+                .deferred
+                .wait(limiter.as_ref(), qpc_micros(now, frequency));
+            if !wait.is_zero() && !timeout.is_zero() {
+                std::thread::sleep(wait.min(timeout));
+                unsafe { QueryPerformanceCounter(&mut now) }
+                    .map_err(|e| capture_error("query deferred capture clock", e))?;
+            }
+            return Ok(self.deferred.take_due(limiter, qpc_micros(now, frequency)));
+        }
+        if self.frame_held {
+            return Err(MediaError::Capture(
+                "a desktop frame is already acquired".into(),
+            ));
+        }
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut resource = None;
+        let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+        match unsafe {
+            self.duplication
+                .AcquireNextFrame(ms, &mut info, &mut resource)
+        } {
+            Ok(()) => self.frame_held = true,
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+            Err(e) => return Err(capture_error("acquire desktop frame", e)),
+        }
+        stats.updates += 1;
+        let frame = AcquiredFrame { info, resource };
+        match accept_update(info, limiter, frequency) {
+            Ok(true) => Ok(Some(frame)),
+            Ok(false) => {
+                stats.rate_limited += 1;
+                self.deferred.hold(frame);
+                Ok(None)
+            }
+            Err(error) => {
+                // Even a clock failure must release the native acquisition.
+                let _ = self.release_frame();
+                Err(error)
+            }
+        }
+    }
+
+    fn release_frame(&mut self) -> Result<()> {
+        if !self.frame_held {
+            return Err(MediaError::Capture("no desktop frame is acquired".into()));
+        }
+        self.frame_held = false;
+        unsafe { self.duplication.ReleaseFrame() }
+            .map_err(|e| capture_error("release desktop frame", e))
     }
 
     fn read(
@@ -206,96 +280,20 @@ impl Duplication {
         stats: &mut CaptureStatistics,
         frequency: i64,
     ) -> Result<Option<Surface>> {
-        unsafe {
-            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-            let mut resource = None;
-            let timeout = if self.cursor_pending {
-                timeout.min(Duration::from_millis(1))
-            } else {
-                timeout
-            };
-            let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
-            match self
-                .duplication
-                .AcquireNextFrame(ms, &mut info, &mut resource)
-            {
-                Ok(()) => {}
-                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                    return self.pending_cursor(limiter, frequency);
-                }
-                Err(e) => return Err(capture_error("acquire desktop frame", e)),
-            }
-            stats.updates += 1;
-            let accepted = accept_update(info, limiter, frequency);
-            if !matches!(accepted, Ok(true)) {
-                stats.rate_limited += 1;
-                let metadata = self.update_cursor_only(info);
-                self.cursor_pending |= info.LastMouseUpdateTime != 0;
-                let release = self
-                    .duplication
-                    .ReleaseFrame()
-                    .map_err(|e| capture_error("release paced desktop frame", e));
-                accepted?;
-                metadata?;
-                release?;
-                return Ok(None);
-            }
-            // ReleaseFrame must run even when texture copy or metadata extraction fails.
-            let acquired = Instant::now();
-            let result = self.copy_frame(info, resource).map(|mut frame| {
-                frame.latency = acquired.elapsed();
-                frame
-            });
-            self.cursor_pending = false;
-            let release = self
-                .duplication
-                .ReleaseFrame()
-                .map_err(|e| capture_error("release desktop frame", e));
-            match (result, release) {
-                (Err(e), _) | (_, Err(e)) => Err(e),
-                (Ok(frame), Ok(())) => Ok(Some(frame)),
-            }
-        }
-    }
-
-    fn pending_cursor(
-        &mut self,
-        limiter: &mut Option<CaptureRateLimiter>,
-        frequency: i64,
-    ) -> Result<Option<Surface>> {
-        if !self.cursor_pending || self.last_pixels.is_none() {
+        let Some(frame) = self.acquire_frame(timeout, limiter, stats, frequency)? else {
             return Ok(None);
+        };
+        // Release even when texture copy or metadata extraction fails.
+        let acquired = Instant::now();
+        let result = unsafe { self.copy_frame(frame.info, frame.resource) }.map(|mut frame| {
+            frame.latency = acquired.elapsed();
+            frame
+        });
+        let release = self.release_frame();
+        match (result, release) {
+            (Err(e), _) | (_, Err(e)) => Err(e),
+            (Ok(frame), Ok(())) => Ok(Some(frame)),
         }
-        let mut now = 0;
-        unsafe { QueryPerformanceCounter(&mut now) }
-            .map_err(|e| capture_error("query cursor clock", e))?;
-        if !cursor_refresh_due(
-            &mut self.cursor_pending,
-            true,
-            limiter,
-            qpc_micros(now, frequency),
-        ) {
-            return Ok(None);
-        }
-        let (size, pixels) = self.last_pixels.as_ref().expect("cached desktop").clone();
-        Ok(Some(Surface {
-            size,
-            pixels,
-            cursor: self.cursor.clone(),
-            dirty: Vec::new(),
-            latency: Duration::ZERO,
-            present_time: 0,
-            accumulated: 1,
-            protected: self.last_protected,
-        }))
-    }
-
-    fn update_cursor_only(&mut self, mut info: DXGI_OUTDUPL_FRAME_INFO) -> Result<()> {
-        if info.LastMouseUpdateTime != 0 {
-            info.TotalMetadataBufferSize = 0;
-            self.metadata(info)?;
-        }
-        Ok(())
     }
 
     fn metadata(&mut self, info: DXGI_OUTDUPL_FRAME_INFO) -> Result<(Option<Cursor>, Vec<Rect>)> {
@@ -396,7 +394,13 @@ impl Duplication {
             let cached = self
                 .last_pixels
                 .as_ref()
-                .filter(|_| info.LastPresentTime == 0)
+                .filter(|_| {
+                    can_reuse_pixels(
+                        info.LastPresentTime,
+                        self.last_protected,
+                        info.ProtectedContentMaskedOut.as_bool(),
+                    )
+                })
                 .cloned();
             if cached.is_none() {
                 self.last_protected = info.ProtectedContentMaskedOut.as_bool();
@@ -483,6 +487,15 @@ impl Duplication {
                 accumulated: info.AccumulatedFrames,
                 protected: self.last_protected,
             })
+        }
+    }
+}
+
+impl Drop for Duplication {
+    fn drop(&mut self) {
+        // Stopping while a frame is deferred must release it as well.
+        if self.frame_held {
+            let _ = self.release_frame();
         }
     }
 }
@@ -657,7 +670,6 @@ pub struct GpuCaptureSession {
     frequency: i64,
     last_timestamp: Option<MediaTime>,
     sequence: u64,
-    dropped: u32,
     stopped: bool,
     limiter: Option<CaptureRateLimiter>,
     stats: CaptureStatistics,
@@ -688,7 +700,6 @@ impl GpuCaptureSession {
             frequency,
             last_timestamp: None,
             sequence: 0,
-            dropped: 0,
             stopped: false,
             limiter: None,
             stats: CaptureStatistics::default(),
@@ -729,35 +740,30 @@ impl GpuCaptureSession {
 
     fn acquire(&mut self, timeout: Duration) -> Result<Option<GpuFrame>> {
         let inner = self.inner.as_mut().expect("initialized duplication");
+        // Do not advance the pacing clock or discard a deferred acquisition
+        // while all three output textures are leased to consumers.
+        if inner.deferred.is_pending()
+            && self.pool.len() >= 3
+            && self
+                .pool
+                .iter()
+                .all(|texture| Arc::strong_count(texture) > 1)
+        {
+            std::thread::sleep(timeout.min(Duration::from_millis(10)));
+            return Ok(None);
+        }
+        let Some(frame) =
+            inner.acquire_frame(timeout, &mut self.limiter, &mut self.stats, self.frequency)?
+        else {
+            return Ok(None);
+        };
+        let info = frame.info;
         unsafe {
-            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-            let mut resource = None;
-            match inner.duplication.AcquireNextFrame(
-                timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32,
-                &mut info,
-                &mut resource,
-            ) {
-                Ok(()) => {}
-                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
-                Err(e) => return Err(capture_error("acquire GPU desktop frame", e)),
-            }
-            self.stats.updates += 1;
-            let accepted = accept_update(info, &mut self.limiter, self.frequency);
-            if !matches!(accepted, Ok(true)) {
-                self.stats.rate_limited += 1;
-                let metadata = inner.update_cursor_only(info);
-                let release = inner
-                    .duplication
-                    .ReleaseFrame()
-                    .map_err(|e| capture_error("release paced GPU frame", e));
-                accepted?;
-                metadata?;
-                release?;
-                return Ok(None);
-            }
             let started = Instant::now();
             let copied = (|| {
-                let source: ID3D11Texture2D = resource
+                let source: ID3D11Texture2D = frame
+                    .resource
+                    .as_ref()
                     .ok_or_else(|| MediaError::Capture("DXGI returned no desktop resource".into()))?
                     .cast()
                     .map_err(|e| capture_error("query desktop texture", e))?;
@@ -808,7 +814,6 @@ impl GpuCaptureSession {
                     self.pool.push(texture.clone());
                     texture
                 } else {
-                    self.dropped = self.dropped.saturating_add(1);
                     self.stats.pool_dropped += 1;
                     return Ok(None);
                 };
@@ -837,11 +842,7 @@ impl GpuCaptureSession {
                         .map_or(time, |t| time.max(t.0.saturating_add(1))),
                 );
                 self.last_timestamp = Some(timestamp);
-                let skipped = info
-                    .AccumulatedFrames
-                    .saturating_sub(1)
-                    .saturating_add(self.dropped);
-                self.dropped = 0;
+                let skipped = info.AccumulatedFrames.saturating_sub(1);
                 let sequence = self.sequence;
                 self.sequence += 1;
                 Ok(Some(GpuFrame {
@@ -857,10 +858,13 @@ impl GpuCaptureSession {
                     protected_content_masked: info.ProtectedContentMaskedOut.as_bool(),
                 }))
             })();
-            let release = inner
-                .duplication
-                .ReleaseFrame()
-                .map_err(|e| capture_error("release GPU desktop frame", e));
+            if matches!(copied, Ok(None)) {
+                // A full texture pool is temporary. Keep the final native
+                // frame until a lease is available instead of losing it.
+                inner.deferred.hold(frame);
+                return Ok(None);
+            }
+            let release = inner.release_frame();
             match (copied, release) {
                 (Err(e), _) | (_, Err(e)) => Err(e),
                 (Ok(frame), Ok(())) => Ok(frame),

@@ -28,6 +28,7 @@ pub struct Display {
 pub struct CaptureStatistics {
     pub updates: u64,
     pub rate_limited: u64,
+    /// Number of acquisitions delayed while all GPU output textures were leased.
     pub pool_dropped: u64,
 }
 
@@ -66,9 +67,15 @@ impl CaptureRateLimiter {
         })
     }
 
+    pub(crate) fn wait_micros(&self, now: u64) -> u64 {
+        self.next
+            .unwrap_or(now)
+            .saturating_sub(now.saturating_add((self.period / 8).min(1000)))
+    }
+
     pub(crate) fn accept(&mut self, now: u64) -> bool {
         let due = self.next.unwrap_or(now);
-        if now.saturating_add((self.period / 8).min(1000)) < due {
+        if self.wait_micros(now) != 0 {
             return false;
         }
         self.next = Some(if now > due.saturating_add(self.period) {
@@ -80,20 +87,51 @@ impl CaptureRateLimiter {
     }
 }
 
-/// A pointer update dropped by pacing still needs to appear if the pointer
-/// stops moving before the next desktop update arrives.
+/// Retain one native acquisition until it can be delivered. A pacing timeout
+/// must not discard the final update of an otherwise idle desktop.
 #[cfg(any(windows, test))]
-pub(crate) fn cursor_refresh_due(
-    pending: &mut bool,
-    has_image: bool,
-    limiter: &mut Option<CaptureRateLimiter>,
-    now: u64,
-) -> bool {
-    if !*pending || !has_image || limiter.as_mut().is_some_and(|limit| !limit.accept(now)) {
-        return false;
+pub(crate) struct DeferredFrame<T>(Option<T>);
+
+#[cfg(any(windows, test))]
+impl<T> DeferredFrame<T> {
+    pub(crate) fn new() -> Self {
+        Self(None)
     }
-    *pending = false;
-    true
+
+    pub(crate) fn is_pending(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn hold(&mut self, frame: T) {
+        assert!(self.0.is_none(), "a native frame is already held");
+        self.0 = Some(frame);
+    }
+
+    pub(crate) fn wait(&self, limiter: Option<&CaptureRateLimiter>, now: u64) -> Duration {
+        if self.is_pending() {
+            Duration::from_micros(limiter.map_or(0, |limit| limit.wait_micros(now)))
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    pub(crate) fn take_due(
+        &mut self,
+        limiter: &mut Option<CaptureRateLimiter>,
+        now: u64,
+    ) -> Option<T> {
+        if !self.is_pending() || limiter.as_mut().is_some_and(|limit| !limit.accept(now)) {
+            return None;
+        }
+        self.0.take()
+    }
+}
+
+/// Reuse a CPU image for a cursor-only update only when its protection state
+/// agrees with the current DXGI frame.
+#[cfg(any(windows, test))]
+pub(crate) fn can_reuse_pixels(present_time: i64, cached_protected: bool, protected: bool) -> bool {
+    present_time == 0 && cached_protected == protected
 }
 
 pub fn enumerate_displays() -> Result<Vec<Display>> {
@@ -213,25 +251,41 @@ mod tests {
     }
 
     #[test]
-    fn paced_cursor_updates_are_delivered_when_motion_stops() {
+    fn deferred_frame_survives_timeouts_and_is_delivered_once() {
         let mut limiter = Some(CaptureRateLimiter::new(60).unwrap());
         assert!(limiter.as_mut().unwrap().accept(0));
-        let mut pending = true;
-        assert!(!cursor_refresh_due(&mut pending, true, &mut limiter, 8_000));
-        assert!(pending);
-        assert!(!cursor_refresh_due(
-            &mut pending,
-            false,
-            &mut limiter,
-            16_667
-        ));
-        assert!(cursor_refresh_due(&mut pending, true, &mut limiter, 16_667));
-        assert!(!pending);
-        assert!(!cursor_refresh_due(
-            &mut pending,
-            true,
-            &mut limiter,
-            33_334
-        ));
+        let mut deferred = DeferredFrame::new();
+        deferred.hold("last desktop and cursor");
+        assert_eq!(
+            deferred.wait(limiter.as_ref(), 8_000),
+            Duration::from_micros(7_666)
+        );
+        assert_eq!(deferred.take_due(&mut limiter, 8_000), None);
+        assert!(deferred.is_pending());
+        assert_eq!(deferred.take_due(&mut limiter, 15_665), None);
+        assert_eq!(
+            deferred.take_due(&mut limiter, 15_666),
+            Some("last desktop and cursor")
+        );
+        assert!(!deferred.is_pending());
+        assert_eq!(deferred.take_due(&mut limiter, 33_334), None);
+    }
+
+    #[test]
+    fn protected_state_changes_invalidate_cached_pixels() {
+        assert!(can_reuse_pixels(0, false, false));
+        assert!(can_reuse_pixels(0, true, true));
+        assert!(!can_reuse_pixels(0, false, true));
+        assert!(!can_reuse_pixels(0, true, false));
+        assert!(!can_reuse_pixels(1, false, false));
+    }
+
+    #[test]
+    fn deferred_frame_without_pacing_is_immediately_available() {
+        let mut deferred = DeferredFrame::new();
+        let mut limiter = None;
+        deferred.hold(7);
+        assert_eq!(deferred.wait(None, 0), Duration::ZERO);
+        assert_eq!(deferred.take_due(&mut limiter, 0), Some(7));
     }
 }
