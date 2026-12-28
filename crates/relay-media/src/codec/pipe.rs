@@ -46,6 +46,34 @@ pub(super) enum OutputFormat {
     Bgra(Size),
 }
 
+enum OutputSender {
+    Compressed(mpsc::SyncSender<Output>),
+    Decoded(Arc<LatestQueue<Output>>),
+}
+
+enum OutputReceiver {
+    Compressed(mpsc::Receiver<Output>),
+    Decoded(Arc<LatestQueue<Output>>),
+}
+
+impl OutputSender {
+    fn send(&self, output: Output) -> Result<()> {
+        match self {
+            Self::Decoded(queue) => queue.push(output).map(|_| ()),
+            Self::Compressed(sender) => sender.try_send(output).map_err(|error| match error {
+                mpsc::TrySendError::Full(_) => MediaError::Backpressure,
+                mpsc::TrySendError::Disconnected(_) => MediaError::Closed,
+            }),
+        }
+    }
+
+    fn close(&self) {
+        if let Self::Decoded(queue) = self {
+            queue.close();
+        }
+    }
+}
+
 struct PendingState {
     items: VecDeque<Metadata>,
     stopped: bool,
@@ -121,7 +149,7 @@ impl SharedError {
 
 pub(super) struct Pipe {
     input: Arc<LatestQueue<Job>>,
-    output: mpsc::Receiver<Output>,
+    output: OutputReceiver,
     child: Arc<Mutex<Child>>,
     pending: Arc<Pending>,
     error: Arc<SharedError>,
@@ -161,7 +189,22 @@ impl Pipe {
         });
         let error = Arc::new(SharedError::default());
         let finished = Arc::new(AtomicBool::new(false));
-        let (tx, output) = mpsc::sync_channel(8);
+        // Decoded pictures have no downstream reference dependencies. Keep
+        // only the newest one so a slow renderer cannot retain eight 4K
+        // surfaces or replay a backlog. Compressed packets stay ordered.
+        let (tx, output) = match format {
+            OutputFormat::Bgra(_) => {
+                let queue = Arc::new(LatestQueue::new(1)?);
+                (
+                    OutputSender::Decoded(Arc::clone(&queue)),
+                    OutputReceiver::Decoded(queue),
+                )
+            }
+            OutputFormat::FragmentedMp4(_) => {
+                let (tx, rx) = mpsc::sync_channel(8);
+                (OutputSender::Compressed(tx), OutputReceiver::Compressed(rx))
+            }
+        };
         let mut threads = Vec::new();
         {
             let error = Arc::clone(&error);
@@ -302,22 +345,7 @@ impl Pipe {
                             timestamp: meta.timestamp,
                             latency: meta.submitted.elapsed(),
                         };
-                        match tx.try_send(output) {
-                            Ok(()) => {}
-                            // A late decoded picture can be skipped. Never discard an
-                            // encoded packet that subsequent pictures may reference.
-                            Err(mpsc::TrySendError::Full(_))
-                                if matches!(format, OutputFormat::Bgra(_)) =>
-                            {
-                                continue;
-                            }
-                            Err(mpsc::TrySendError::Full(_)) => {
-                                return Err(MediaError::Backpressure);
-                            }
-                            Err(mpsc::TrySendError::Disconnected(_)) => {
-                                return Err(MediaError::Closed);
-                            }
-                        }
+                        tx.send(output)?;
                     }
                     let status = child.lock().expect("child mutex poisoned").wait()?;
                     if !status.success() {
@@ -336,6 +364,7 @@ impl Pipe {
                     pending.stop();
                     let _ = child.lock().expect("child mutex poisoned").kill();
                 }
+                tx.close();
                 finished.store(true, Ordering::Release);
             }));
         }
@@ -367,7 +396,10 @@ impl Pipe {
     }
     pub fn receive(&self, timeout: Duration) -> Result<Option<Output>> {
         self.error.check()?;
-        let value = self.output.recv_timeout(timeout).ok();
+        let value = match &self.output {
+            OutputReceiver::Compressed(rx) => rx.recv_timeout(timeout).ok(),
+            OutputReceiver::Decoded(queue) => queue.pop_timeout(timeout),
+        };
         self.error.check()?;
         Ok(value)
     }
@@ -388,5 +420,45 @@ impl Drop for Pipe {
             let _ = thread.join();
         }
         let _ = self.child.lock().expect("child mutex poisoned").wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn output(sequence: u64) -> Output {
+        Output {
+            bytes: vec![sequence as u8],
+            sequence,
+            timestamp: MediaTime(sequence),
+            latency: Duration::ZERO,
+            keyframe: false,
+            avc: None,
+        }
+    }
+
+    #[test]
+    fn decoded_output_replaces_stale_frames() {
+        let queue = Arc::new(LatestQueue::new(1).unwrap());
+        let sender = OutputSender::Decoded(Arc::clone(&queue));
+        sender.send(output(1)).unwrap();
+        sender.send(output(2)).unwrap();
+        sender.send(output(3)).unwrap();
+        sender.close();
+        assert_eq!(queue.pop_timeout(Duration::ZERO).unwrap().sequence, 3);
+        assert!(queue.pop_timeout(Duration::ZERO).is_none());
+    }
+
+    #[test]
+    fn compressed_output_rejects_overflow_without_eviction() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let sender = OutputSender::Compressed(tx);
+        sender.send(output(1)).unwrap();
+        assert!(matches!(
+            sender.send(output(2)),
+            Err(MediaError::Backpressure)
+        ));
+        assert_eq!(rx.recv().unwrap().sequence, 1);
     }
 }

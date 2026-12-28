@@ -263,34 +263,82 @@ impl Session {
         let stride = (usize::from(width) * bpp).div_ceil(usize::from(format.scanline_pad))
             * usize::from(format.scanline_pad)
             / 8;
-        if reply.data.len() < stride * usize::from(height) {
-            return Err(xerr("truncated image"));
-        }
-        let mut out = vec![0; self.display.size.bgra_len()?];
         let little = setup.image_byte_order == xproto::ImageOrder::LSB_FIRST;
-        for row in 0..usize::from(height) {
-            for col in 0..usize::from(width) {
-                let offset = row * stride + col * (bpp / 8);
-                let source = &reply.data[offset..offset + bpp / 8];
-                let value = if little {
-                    source
-                        .iter()
-                        .enumerate()
-                        .fold(0u32, |v, (i, b)| v | (u32::from(*b) << (8 * i)))
-                } else {
-                    source.iter().fold(0u32, |v, b| (v << 8) | u32::from(*b))
-                };
-                let dst = (row * usize::from(width) + col) * 4;
-                out[dst..dst + 4].copy_from_slice(&[
-                    channel(value, visual.blue_mask),
-                    channel(value, visual.green_mask),
-                    channel(value, visual.red_mask),
-                    255,
-                ]);
+        normalize_image(
+            reply.data,
+            self.display.size,
+            stride,
+            bpp,
+            little,
+            [visual.blue_mask, visual.green_mask, visual.red_mask],
+        )
+    }
+}
+
+/// Convert an X11 ZPixmap to tightly packed, opaque BGRA. The usual 32-bit
+/// TrueColor layout already has the desired byte order, so reuse the X11
+/// reply allocation instead of allocating and converting another full image.
+fn normalize_image(
+    mut data: Vec<u8>,
+    size: Size,
+    stride: usize,
+    bpp: usize,
+    little: bool,
+    masks: [u32; 3],
+) -> Result<Vec<u8>> {
+    let output_len = size.bgra_len()?;
+    let bytes_per_pixel = match bpp {
+        16 | 24 | 32 => bpp / 8,
+        _ => return Err(xerr("unsupported root pixel format")),
+    };
+    let width = size.width as usize;
+    let height = size.height as usize;
+    let row_bytes = width * bytes_per_pixel;
+    let input_len = stride
+        .checked_mul(height)
+        .ok_or_else(|| xerr("image size overflow"))?;
+    if stride < row_bytes || data.len() < input_len {
+        return Err(xerr("truncated image"));
+    }
+
+    if bpp == 32 && little && masks == [0x0000_00ff, 0x0000_ff00, 0x00ff_0000] {
+        let packed_stride = width * 4;
+        if stride != packed_stride {
+            for row in 1..height {
+                let start = row * stride;
+                data.copy_within(start..start + packed_stride, row * packed_stride);
             }
         }
-        Ok(out)
+        data.truncate(output_len);
+        for pixel in data.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        return Ok(data);
     }
+
+    let mut out = vec![0; output_len];
+    for row in 0..height {
+        for col in 0..width {
+            let offset = row * stride + col * bytes_per_pixel;
+            let source = &data[offset..offset + bytes_per_pixel];
+            let value = if little {
+                source
+                    .iter()
+                    .enumerate()
+                    .fold(0u32, |v, (i, b)| v | (u32::from(*b) << (8 * i)))
+            } else {
+                source.iter().fold(0u32, |v, b| (v << 8) | u32::from(*b))
+            };
+            let dst = (row * width + col) * 4;
+            out[dst..dst + 4].copy_from_slice(&[
+                channel(value, masks[0]),
+                channel(value, masks[1]),
+                channel(value, masks[2]),
+                255,
+            ]);
+        }
+    }
+    Ok(out)
 }
 
 fn channel(value: u32, mask: u32) -> u8 {
@@ -383,10 +431,68 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn scales_visual_masks() {
         assert_eq!(channel(0xf800, 0xf800), 255);
         assert_eq!(channel(0x07e0, 0x07e0), 255);
         assert_eq!(channel(0, 0), 0);
+    }
+
+    #[test]
+    fn packed_bgra_reuses_reply_and_makes_alpha_opaque() {
+        let pixels = vec![1, 2, 3, 0, 4, 5, 6, 42];
+        let allocation = pixels.as_ptr();
+        let normalized = normalize_image(
+            pixels,
+            Size::new(2, 1).unwrap(),
+            8,
+            32,
+            true,
+            [0xff, 0xff00, 0xff0000],
+        )
+        .unwrap();
+        assert_eq!(normalized.as_ptr(), allocation);
+        assert_eq!(normalized, [1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn packed_bgra_removes_row_padding_in_place() {
+        let pixels = vec![1, 2, 3, 0, 7, 7, 7, 7, 4, 5, 6, 0, 8, 8, 8, 8];
+        let allocation = pixels.as_ptr();
+        let normalized = normalize_image(
+            pixels,
+            Size::new(1, 2).unwrap(),
+            8,
+            32,
+            true,
+            [0xff, 0xff00, 0xff0000],
+        )
+        .unwrap();
+        assert_eq!(normalized.as_ptr(), allocation);
+        assert_eq!(normalized, [1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn converts_other_visuals_and_rejects_truncated_rows() {
+        let size = Size::new(1, 1).unwrap();
+        assert_eq!(
+            normalize_image(vec![0x1f, 0xf8], size, 2, 16, true, [0x1f, 0x7e0, 0xf800]).unwrap(),
+            [255, 0, 255, 255]
+        );
+        assert_eq!(
+            normalize_image(
+                vec![0x12, 0x34, 0x56],
+                size,
+                3,
+                24,
+                false,
+                [0xff, 0xff00, 0xff0000]
+            )
+            .unwrap(),
+            [0x56, 0x34, 0x12, 255]
+        );
+        assert!(normalize_image(vec![0; 3], size, 4, 32, true, [0xff, 0xff00, 0xff0000]).is_err());
+        assert!(normalize_image(vec![0; 4], size, 3, 32, true, [0xff, 0xff00, 0xff0000]).is_err());
     }
 }
