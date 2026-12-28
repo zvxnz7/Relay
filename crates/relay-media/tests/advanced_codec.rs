@@ -8,8 +8,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn roundtrip(codec: VideoCodec, backend: DecoderBackend) {
-    let size = Size::new(128, 96).unwrap();
+fn roundtrip(codec: VideoCodec, backend: DecoderBackend, hardware: bool) {
+    let size = if hardware {
+        Size::new(640, 360).unwrap()
+    } else {
+        Size::new(128, 96).unwrap()
+    };
     let config = EncoderConfig {
         input_size: size,
         output_size: size,
@@ -17,7 +21,12 @@ fn roundtrip(codec: VideoCodec, backend: DecoderBackend) {
         bitrate: 1_000_000,
         choice: EncoderChoice::Explicit(EncoderKind::X264),
     };
-    let mut encoder = AdvancedEncoder::software(config, codec).unwrap();
+    let mut encoder = if hardware {
+        AdvancedEncoder::hardware(config, codec).unwrap()
+    } else {
+        AdvancedEncoder::software(config, codec).unwrap()
+    };
+    eprintln!("Using {}", encoder.name());
     let mut packets = Vec::new();
     for sequence in 0..8 {
         let pixels = vec![(sequence * 13 + 50) as u8; size.bgra_len().unwrap()];
@@ -89,23 +98,35 @@ fn roundtrip(codec: VideoCodec, backend: DecoderBackend) {
 #[test]
 #[ignore = "requires FFmpeg with libx265"]
 fn hevc_roundtrip() {
-    roundtrip(VideoCodec::Hevc, DecoderBackend::Software);
+    roundtrip(VideoCodec::Hevc, DecoderBackend::Software, false);
 }
 
 #[test]
 #[ignore = "requires FFmpeg with libaom-av1"]
 fn av1_roundtrip() {
-    roundtrip(VideoCodec::Av1, DecoderBackend::Software);
+    roundtrip(VideoCodec::Av1, DecoderBackend::Software, false);
 }
 
 #[test]
 #[ignore = "requires FFmpeg with libx265 and automatic decoding"]
 fn hevc_auto_decoder_roundtrip() {
-    roundtrip(VideoCodec::Hevc, DecoderBackend::Auto);
+    roundtrip(VideoCodec::Hevc, DecoderBackend::Auto, false);
 }
 
 #[test]
 #[ignore = "requires FFmpeg with libaom-av1 and automatic decoding"]
 fn av1_auto_decoder_roundtrip() {
-    roundtrip(VideoCodec::Av1, DecoderBackend::Auto);
+    roundtrip(VideoCodec::Av1, DecoderBackend::Auto, false);
+}
+
+#[test]
+#[ignore = "requires FFmpeg and a supported HEVC hardware encoder"]
+fn hevc_hardware_roundtrip() {
+    roundtrip(VideoCodec::Hevc, DecoderBackend::Software, true);
+}
+
+#[test]
+#[ignore = "requires FFmpeg and a supported AV1 hardware encoder"]
+fn av1_hardware_roundtrip() {
+    roundtrip(VideoCodec::Av1, DecoderBackend::Software, true);
 }

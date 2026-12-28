@@ -120,6 +120,33 @@ fn software_roundtrip_and_reconfiguration() {
 }
 
 #[test]
+#[ignore = "requires FFmpeg and an accessible NVENC encoder"]
+fn nvenc_synthetic_roundtrip() {
+    let size = Size::new(640, 360).unwrap();
+    let mut config = config(size);
+    config.choice = EncoderChoice::Explicit(EncoderKind::Nvenc);
+    let mut encoder = Encoder::new(config).unwrap();
+    assert_eq!(encoder.kind(), EncoderKind::Nvenc);
+    encoder.submit(frame(size, 0)).unwrap();
+    let packets = finish_encoder(&mut encoder);
+    assert_eq!(packets.len(), 1);
+    assert!(packets[0].keyframe);
+    let mut decoder =
+        Decoder::new(packets[0].config.clone().unwrap(), DecoderBackend::Software).unwrap();
+    decoder.submit(&packets[0]).unwrap();
+    decoder.finish();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(decoded) = decoder.receive(Duration::from_millis(100)).unwrap() {
+            assert_eq!(decoded.frame.size, size);
+            assert_eq!(decoded.frame.timestamp, packets[0].timestamp);
+            break;
+        }
+        assert!(!decoder.is_finished() && Instant::now() < deadline);
+    }
+}
+
+#[test]
 #[ignore = "requires an interactive desktop and a native display"]
 fn native_capture_lifecycle() {
     let displays = enumerate_displays().unwrap();
