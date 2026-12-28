@@ -813,6 +813,9 @@ fn decoder_pipe(config: &CodecConfig, backend: DecoderBackend, codec: VideoCodec
         "passthrough",
         "-pix_fmt",
         "bgra",
+        // FFmpeg output frame threading otherwise holds completed pictures.
+        "-threads:v",
+        "1",
         "-flush_packets",
         "1",
         "-f",

@@ -192,14 +192,15 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
     let mut encoder =
         tokio::task::spawn_blocking(move || VideoEncoder::select(config, supported)).await??;
     let mut capture = relay_media::open_capture(&display.id)?;
-    capture.set_frame_rate_limit(fps)?;
+    // The interval owns pacing. A second DXGI limiter can defer fresh frames by a tick.
     let mut tick = interval(Duration::from_secs_f64(1.0 / f64::from(fps)));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut latest = None;
     let mut seq = 0;
     let mut last_packet = Instant::now();
     let mut adaptive = super::adaptive::AdaptiveRate::new(target);
-    let mut last_submit: Option<Instant> = None;
+    let mut tail = 0;
+    let mut last_submit = Instant::now();
     let mut last_sample = Instant::now();
     let mut rate = FrameRate::new();
     update(state, |s| {
@@ -241,17 +242,14 @@ pub async fn publish(mut tx: quinn::SendStream, context: Publish<'_>) -> Result<
             } else {
                 false
             };
-            // Repeat static frames occasionally to flush parsers and preserve liveness.
-            let heartbeat =
-                last_submit.is_none_or(|last| last.elapsed() >= Duration::from_millis(125));
-            if (changed || heartbeat)
+            if should_submit(changed, &mut tail, last_submit.elapsed())
                 && let Some(frame) = &mut latest
             {
                 seq += 1;
                 frame.sequence = seq;
                 frame.timestamp = MediaTime::from_duration(start.elapsed());
                 encoder.submit(frame.clone())?;
-                last_submit = Some(Instant::now());
+                last_submit = Instant::now();
             }
         }
         while let Some(frame) = encoder.receive()? {
@@ -416,9 +414,43 @@ fn accept_codec(selected: &mut Option<VideoCodec>, supported: u8, codec: VideoCo
     Ok(())
 }
 
+// Flush the last interaction through both codec parsers before going idle.
+fn should_submit(changed: bool, tail: &mut u8, elapsed: Duration) -> bool {
+    if changed {
+        *tail = 2;
+    } else if *tail > 0 {
+        *tail -= 1;
+    } else {
+        return elapsed >= Duration::from_millis(125);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flushes_bursts_then_returns_to_idle() {
+        let mut tail = 0;
+        for changed in [true, false, true, false, false] {
+            assert!(super::should_submit(
+                changed,
+                &mut tail,
+                std::time::Duration::ZERO
+            ));
+        }
+        assert!(!super::should_submit(
+            false,
+            &mut tail,
+            std::time::Duration::from_millis(124)
+        ));
+        assert!(super::should_submit(
+            false,
+            &mut tail,
+            std::time::Duration::from_millis(125)
+        ));
+    }
+
     #[test]
     fn frame_rate_uses_elapsed_time_and_resets() {
         let mut rate = FrameRate::new();
