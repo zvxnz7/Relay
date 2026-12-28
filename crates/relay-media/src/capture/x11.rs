@@ -92,6 +92,33 @@ pub(super) fn enumerate() -> Result<Vec<Display>> {
     Ok(displays)
 }
 
+/// Retain a pristine image only during a cursor-only interval. A freshly
+/// damaged image can then be composited in place by the caller.
+#[derive(Default)]
+struct FrameCache {
+    initialized: bool,
+    cursor_image: Option<RawFrame>,
+}
+
+impl FrameCache {
+    fn needs_initial_image(&self) -> bool {
+        !self.initialized
+    }
+
+    fn screen_updated(&mut self) {
+        self.initialized = true;
+        self.cursor_image = None;
+    }
+
+    fn cursor_image(&self) -> Option<RawFrame> {
+        self.cursor_image.clone()
+    }
+
+    fn remember_cursor_image(&mut self, frame: &RawFrame) {
+        self.cursor_image = Some(frame.clone());
+    }
+}
+
 pub(super) struct Session {
     conn: RustConnection,
     root: u32,
@@ -99,7 +126,7 @@ pub(super) struct Session {
     display: Display,
     started: Instant,
     sequence: u64,
-    cached: Option<RawFrame>,
+    cache: FrameCache,
     cursor: Option<Cursor>,
     stopped: bool,
 }
@@ -156,7 +183,7 @@ impl Session {
             display,
             started: Instant::now(),
             sequence: 0,
-            cached: None,
+            cache: FrameCache::default(),
             cursor: None,
             stopped: false,
         };
@@ -217,6 +244,18 @@ impl Session {
             shape,
         });
         Ok(shape_changed || previous != Some((x, y, visible)))
+    }
+
+    fn read_frame(&self) -> Result<RawFrame> {
+        let acquired = Instant::now();
+        let mut frame = RawFrame::new(
+            self.display.size,
+            self.sequence,
+            MediaTime::default(),
+            self.image()?,
+        )?;
+        frame.capture_latency = Some(acquired.elapsed());
+        Ok(frame)
     }
 
     fn image(&self) -> Result<Vec<u8>> {
@@ -356,7 +395,7 @@ impl CaptureSession for Session {
             return Err(MediaError::Closed);
         }
         let deadline = Instant::now() + timeout;
-        let mut changed = self.cached.is_none();
+        let mut changed = self.cache.needs_initial_image();
         let mut shape_changed = false;
         loop {
             while let Some(event) = self.conn.poll_for_event().map_err(xerr)? {
@@ -383,23 +422,22 @@ impl CaptureSession for Session {
             let cursor_changed = self.update_cursor(shape_changed)?;
             if changed || cursor_changed {
                 let mut frame = if changed {
-                    let acquired = Instant::now();
-                    let mut frame = RawFrame::new(
-                        self.display.size,
-                        self.sequence,
-                        MediaTime::default(),
-                        self.image()?,
-                    )?;
-                    frame.capture_latency = Some(acquired.elapsed());
+                    let frame = self.read_frame()?;
+                    self.cache.screen_updated();
+                    frame
+                } else if let Some(frame) = self.cache.cursor_image() {
                     frame
                 } else {
-                    self.cached.clone().ok_or_else(|| xerr("no cached image"))?
+                    // A cursor-only update needs a pristine image for future
+                    // cursor moves. Acquire it once, then reuse it until damage.
+                    let frame = self.read_frame()?;
+                    self.cache.remember_cursor_image(&frame);
+                    frame
                 };
                 frame.sequence = self.sequence;
                 frame.timestamp = MediaTime::from_duration(self.started.elapsed());
                 frame.cursor = self.cursor.clone();
                 self.sequence += 1;
-                self.cached = Some(frame.clone());
                 self.conn.flush().map_err(xerr)?;
                 return Ok(Some(frame));
             }
@@ -417,7 +455,7 @@ impl CaptureSession for Session {
             self.stopped = true;
             let _ = damage::destroy(&self.conn, self.damage);
             let _ = self.conn.flush();
-            self.cached = None;
+            self.cache = FrameCache::default();
         }
     }
 }
@@ -431,6 +469,27 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retains_only_cursor_interval_images() {
+        let size = Size::new(2, 2).unwrap();
+        let frame = || RawFrame::new(size, 0, MediaTime(0), vec![0; 16]).unwrap();
+        let mut cache = FrameCache::default();
+        assert!(cache.needs_initial_image());
+        cache.screen_updated();
+        assert!(!cache.needs_initial_image());
+        assert!(cache.cursor_image().is_none());
+        assert!(frame().pixels.try_into_mut().is_ok());
+
+        let cursor_frame = frame();
+        let address = cursor_frame.pixels.as_ptr();
+        cache.remember_cursor_image(&cursor_frame);
+        drop(cursor_frame);
+        assert_eq!(cache.cursor_image().unwrap().pixels.as_ptr(), address);
+        cache.screen_updated();
+        assert!(cache.cursor_image().is_none());
+        assert!(frame().pixels.try_into_mut().is_ok());
+    }
 
     #[test]
     fn scales_visual_masks() {
