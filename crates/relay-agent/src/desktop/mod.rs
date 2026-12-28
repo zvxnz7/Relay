@@ -15,6 +15,7 @@ mod input;
 mod keyboard_layout;
 #[cfg(test)]
 mod lan_test;
+mod layout;
 pub mod libraries;
 mod resumable;
 #[cfg(test)]
@@ -51,6 +52,11 @@ const GAMEPAD_PROTOCOL_VERSION: u16 = 9;
 #[derive(Debug, thiserror::Error)]
 #[error("Connection interrupted. Local input restored.")]
 struct Interrupted;
+
+/// A changed display requires fresh geometry and released input before reconnecting.
+#[derive(Debug, thiserror::Error)]
+#[error("Display layout changed. Local input restored.")]
+struct DisplayChanged;
 
 /// Local input failures, especially emergency release, must never reconnect.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +113,12 @@ pub struct Status {
     pub frames: u64,
     pub host: bool,
     pub display: String,
+    /// Local capture identity used to prevent duplicate assignments after a mode change.
+    #[serde(skip)]
+    pub display_id: String,
+    /// Stable local monitor identity, never sent to the webview or peer.
+    #[serde(skip)]
+    pub display_key: Option<String>,
     pub peer: String,
     pub internet_ticket: Option<String>,
     pub path: Option<relay_connectivity::PathStats>,
@@ -308,6 +320,7 @@ impl Desktop {
         let clipboard_outgoing = outgoing.clone();
         let (library, library_commands) = mpsc::channel(8);
         let id = self.identity.take().ok_or("A session is already running")?;
+        let display_key = relay_media::display_persistence_key(&display).ok();
         let state = Arc::new(Mutex::new(Status {
             phase: "connecting".into(),
             detail: "Establishing authenticated connection".into(),
@@ -315,6 +328,8 @@ impl Desktop {
             host: req.host,
             peer: req.peer.clone(),
             display: display.name.clone(),
+            display_id: display.id.0.clone(),
+            display_key: display_key.clone(),
             ..Default::default()
         }));
         let shared = state.clone();
@@ -336,7 +351,7 @@ impl Desktop {
                                 biased;
                                 _=rx=>Ok(()),
                                 result=watch_trust(trust_directory, &trust_peer)=>result,
-                                result=run(id,req,display,displays,Workers {
+                                result=run(id,req,display,displays,display_key,Workers {
                                     files, clipboard_outgoing, library: library_commands, flow,
                                     directory: library_directory,
                                     hosted: None,
@@ -529,18 +544,21 @@ fn retryable(
         Some(quinn::ConnectionError::TimedOut | quinn::ConnectionError::Reset) => true,
         Some(quinn::ConnectionError::ApplicationClosed(close)) => close.error_code == 2u32.into(),
         Some(_) => false,
-        None => error.is::<Interrupted>(),
+        None => error.is::<Interrupted>() || error.is::<DisplayChanged>(),
     }
 }
 
 async fn run(
     id: DeviceIdentity,
     req: Request,
-    display: Display,
-    displays: Vec<Display>,
+    mut display: Display,
+    mut displays: Vec<Display>,
+    display_key: Option<String>,
     mut workers: Workers,
     state: &Shared,
 ) -> Result<()> {
+    let original = display.clone();
+    let mut refresh_layout = false;
     let mut deadline = None;
     let mut delay = Duration::from_millis(250);
     let mut last_error = None;
@@ -554,11 +572,58 @@ async fn run(
             )
             .into());
         }
+        if refresh_layout {
+            let current = tokio::task::spawn_blocking(relay_media::enumerate_displays).await?;
+            let resolved = current
+                .as_ref()
+                .map_err(|e| (e.to_string(), false))
+                .and_then(|current| {
+                    layout::resolve_with(&original, display_key.as_deref(), current, |display| {
+                        relay_media::display_persistence_key(display).ok()
+                    })
+                    .map_err(|e| {
+                        let requires_selection = matches!(
+                            e,
+                            layout::ResolveError::Ambiguous | layout::ResolveError::Unstable
+                        );
+                        (e.to_string(), requires_selection)
+                    })
+                });
+            match (current, resolved) {
+                (Ok(current), Ok(selected)) => {
+                    update(state, |s| {
+                        s.display_id = selected.id.0.clone();
+                        s.display = selected.name.clone();
+                    });
+                    display = selected;
+                    displays = current;
+                }
+                (_, Err((message, true))) => {
+                    return Err(message.into());
+                }
+                (_, Err((message, false)))
+                    if deadline.is_some() || (req.host && req.keep_available) =>
+                {
+                    last_error = Some(message.clone());
+                    update(state, |s| {
+                        s.phase = "connecting".into();
+                        s.detail = format!("{message}. Local input restored. Waiting.");
+                    });
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(4 * SECOND);
+                    continue;
+                }
+                (_, Err((message, _))) => return Err(message.into()),
+                (Err(error), Ok(_)) => return Err(error.into()),
+            }
+        }
+        refresh_layout = true;
         match run_once(
             &id,
             &req,
             &display,
             &displays,
+            display_key.as_deref(),
             &mut workers,
             state,
             remaining,
@@ -648,6 +713,7 @@ async fn run_once(
     req: &Request,
     display: &Display,
     displays: &[Display],
+    display_key: Option<&str>,
     workers: &mut Workers,
     state: &Shared,
     reconnect_remaining: Option<Duration>,
@@ -821,7 +887,34 @@ async fn run_once(
             .await
         }
     };
+    // A changed layout invalidates both capture dimensions and input routing.
+    // End this transport first so every input lease is released before a new
+    // offer and routing map are built on the next authenticated connection.
+    let layout_watch = async {
+        let mut tick = tokio::time::interval(SECOND);
+        loop {
+            tick.tick().await;
+            let current = tokio::task::spawn_blocking(relay_media::enumerate_displays).await;
+            let unchanged = current
+                .ok()
+                .and_then(|result| result.ok())
+                .is_some_and(|current| {
+                    layout::same_layout(displays, &current)
+                        && layout::still_selected(display, display_key, &current)
+                });
+            if !unchanged {
+                return Err::<(), Box<dyn std::error::Error + Send + Sync>>(DisplayChanged.into());
+            }
+        }
+    };
+    let capture_failed = std::sync::atomic::AtomicBool::new(false);
     let result = tokio::select! {
+        biased;
+        // A local emergency stop takes precedence over a simultaneous layout change.
+        r=input::drive(channels.control,input::Context {
+            local:display, displays:displays.to_vec(), source, req, enabled:control, gamepad, ready, flow:workers.flow.clone(),
+        }, &capture_failed)=>r,
+        r=layout_watch=>r,
         _=async {
             let mut tick = tokio::time::interval(SECOND);
             loop {
@@ -835,9 +928,6 @@ async fn run_once(
             }
         } => unreachable!(),
         r=video=>r,
-        r=input::drive(channels.control,input::Context {
-            local:display, displays:displays.to_vec(), source, req, enabled:control, gamepad, ready, flow:workers.flow.clone(),
-        })=>r,
         r=exchange::clipboard(channels.clipboard,clip,clipboard_files,workers.clipboard_outgoing.clone(),id.device_id(),&req.peer,state)=>r,
         r=resumable::drive(channels.files,channels.receipts,&mut workers.files,resumable::Session {
             enabled: exchange, clipboard_files, me: id.device_id(), peer: &req.peer, state,
@@ -848,11 +938,36 @@ async fn run_once(
             host, directory:workers.directory.clone(), me:id.device_id(), peer:&req.peer, state,
         })=>r,
     };
+    // Native capture, presentation or injection can fail before the periodic
+    // layout check observes a mode change. Retry only when the layout changed.
+    let flow_stopped =
+        !host && control && workers.flow.as_ref().is_some_and(FlowHandle::is_stopped);
+    let result = if capture_failed.load(std::sync::atomic::Ordering::Acquire) || flow_stopped {
+        Err(InputStopped("Local input stopped. Session ended.".into()).into())
+    } else {
+        result
+    };
+    let result = match result {
+        Err(error)
+            if (error.is::<relay_media::MediaError>()
+                || error.is::<relay_render::RenderError>()
+                || error.is::<relay_input::InputError>())
+                && !layout::unchanged_now(displays, display, display_key) =>
+        {
+            Err(DisplayChanged.into())
+        }
+        other => other,
+    };
     let reason = channels.connection.close_reason();
-    let peer_ended = matches!(
-        reason,
-        Some(quinn::ConnectionError::ApplicationClosed(ref close)) if close.error_code == 0u32.into()
-    );
+    let input_stopped = result
+        .as_ref()
+        .err()
+        .is_some_and(|error| error.is::<InputStopped>());
+    let peer_ended = !input_stopped
+        && matches!(
+            reason,
+            Some(quinn::ConnectionError::ApplicationClosed(ref close)) if close.error_code == 0u32.into()
+        );
     let interrupted = result
         .as_ref()
         .err()

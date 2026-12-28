@@ -259,8 +259,13 @@ async fn interruption_reconnects_to_the_same_pinned_peer() -> Result<()> {
 }
 
 #[test]
-fn only_transport_interruptions_are_retried() {
+fn only_recoverable_interruptions_are_retried() {
     assert!(retryable(None, &Interrupted));
+    assert!(retryable(None, &DisplayChanged));
+    assert!(!retryable(
+        Some(&quinn::ConnectionError::LocallyClosed),
+        &DisplayChanged
+    ));
     assert!(retryable(
         Some(&quinn::ConnectionError::TimedOut),
         &Interrupted

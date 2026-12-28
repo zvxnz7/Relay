@@ -150,6 +150,13 @@ fn running(status: &Status) -> bool {
     matches!(status.phase.as_str(), "connecting" | "connected")
 }
 
+/// A session may retain its original UI ID after its monitor gets a new
+/// runtime capture ID. Compare stable identities as well as current IDs.
+fn display_conflicts(status: &Status, display_id: &str, display_key: Option<&str>) -> bool {
+    status.display_id == display_id
+        || display_key.is_some_and(|key| status.display_key.as_deref() == Some(key))
+}
+
 /// Bind a file send to the peer the user selected, even if a session ID was reused.
 fn check_file_target(status: &Status, expected_peer: &str) -> Result<()> {
     if expected_peer.is_empty() || status.peer != expected_peer {
@@ -261,6 +268,18 @@ impl Pool {
             format!("view:{}", request.display)
         };
         if active.iter().any(|s| s.id == id) {
+            return Err(error("This display already has a session"));
+        }
+        let displays = relay_media::enumerate_displays().map_err(error)?;
+        let selected = displays
+            .iter()
+            .find(|display| display.id.0 == request.display)
+            .ok_or_else(|| error("Display disconnected"))?;
+        let key = relay_media::display_persistence_key(selected).ok();
+        if active
+            .iter()
+            .any(|session| display_conflicts(&session.status, &request.display, key.as_deref()))
+        {
             return Err(error("This display already has a session"));
         }
         self.desktops
@@ -632,6 +651,27 @@ mod tests {
         request.peer = "controller".into();
         request.clipboard = true;
         assert!(pool.validate_host_shares(&[&existing], &request).is_err());
+    }
+
+    #[test]
+    fn display_assignments_remain_exclusive_after_runtime_id_changes() {
+        let status = Status {
+            display_id: "new-runtime-id".into(),
+            display_key: Some("monitor-key".into()),
+            ..Default::default()
+        };
+        assert!(display_conflicts(&status, "new-runtime-id", None));
+        assert!(display_conflicts(
+            &status,
+            "another-runtime-id",
+            Some("monitor-key")
+        ));
+        assert!(!display_conflicts(
+            &status,
+            "another-runtime-id",
+            Some("other-monitor")
+        ));
+        assert!(!display_conflicts(&status, "another-runtime-id", None));
     }
 
     #[test]

@@ -632,6 +632,11 @@ impl X11Capture {
             release: self.delivered.take(),
         })
     }
+    /// Report why capture ended, including a reason recorded before stop().
+    pub fn end_reason(&self) -> Option<CaptureEnd> {
+        (self.shared.reason.load(Ordering::Acquire) != 0).then(|| self.shared.end_reason())
+    }
+
     pub fn stop(&mut self) -> Option<Arc<RemoteTarget>> {
         self.shared.end(1);
         if let Some(worker) = self.worker.take() {
