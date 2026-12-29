@@ -362,6 +362,7 @@ pub(super) async fn view(
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last = Instant::now();
     let mut pending = None;
+    let mut newest = None;
     loop {
         let next = read_frame(&mut rx, size);
         tokio::pin!(next);
@@ -386,6 +387,7 @@ pub(super) async fn view(
                         std::future::pending::<()>().await;
                     }
                 } => {}
+                _ = tokio::time::sleep(Duration::from_millis(1)), if newest.is_some() => {}
                 _ = tick.tick() => {
                     #[cfg(windows)]
                     if let Some(sender)=input.as_ref().filter(|_| *active.borrow()) {
@@ -401,7 +403,6 @@ pub(super) async fn view(
             let Some(decoder) = &mut decoder else {
                 continue;
             };
-            let mut newest = None;
             while let Some(decoded) = decoder.receive(ZERO)? {
                 newest = Some(decoded)
             }
@@ -412,9 +413,12 @@ pub(super) async fn view(
                     newest = None;
                 }
             }
-            if let Some(decoded) = newest {
-                let frame = decoded.frame;
-                let presentation = renderer.present(&frame, None)?;
+            // Only raw frames may be replaced. Keep reading the ordered
+            // stream and servicing controls when the compositor is busy.
+            if let Some(decoded) = newest.as_ref()
+                && let Some(presentation) = renderer.try_present(&decoded.frame)?
+            {
+                let frame = &decoded.frame;
                 last = Instant::now();
                 if let Some(clock) = &clock {
                     clock.send_replace(Some((frame.timestamp, last)));
@@ -433,6 +437,7 @@ pub(super) async fn view(
                         s.detail = format!("Viewing · {}", selected.map_or("video", |c| c.name()));
                     }
                 });
+                newest = None;
             }
             // Only advance to the next read once this packet has been
             // accepted, preserving dependencies under decoder backpressure.

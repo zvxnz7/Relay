@@ -57,31 +57,39 @@ pub(super) fn avcc_from_moov(moov: &[u8]) -> Result<VideoRecord> {
         if data[0] != 1 {
             continue;
         }
-        let length_size = usize::from(data[4] & 3) + 1;
-        let mut pos = 6;
-        let mut sets = Vec::new();
-        let sps_count = data[5] & 31;
-        for _ in 0..sps_count {
-            append_parameter_set(data, &mut pos, &mut sets)?;
-        }
-        let pps_count = *data
-            .get(pos)
-            .ok_or_else(|| MediaError::Codec("truncated avcC PPS count".into()))?;
-        pos += 1;
-        for _ in 0..pps_count {
-            append_parameter_set(data, &mut pos, &mut sets)?;
-        }
-        if sps_count == 0 || pps_count == 0 {
-            return Err(MediaError::Codec("H.264 stream lacks SPS or PPS".into()));
-        }
-        return Ok(VideoRecord {
-            length_size,
-            parameter_sets: sets.into(),
-        });
+        return avcc_record(data);
     }
     Err(MediaError::Codec(
         "fragmented MP4 has no H.264 configuration".into(),
     ))
+}
+
+/// MPEG-4 AVC configuration record shared by MP4 and the local FLV pipe.
+pub(super) fn avcc_record(data: &[u8]) -> Result<VideoRecord> {
+    if data.len() < 7 || data[0] != 1 {
+        return Err(MediaError::Codec("invalid AVC configuration".into()));
+    }
+    let length_size = usize::from(data[4] & 3) + 1;
+    let mut pos = 6;
+    let mut sets = Vec::new();
+    let sps_count = data[5] & 31;
+    for _ in 0..sps_count {
+        append_parameter_set(data, &mut pos, &mut sets)?;
+    }
+    let pps_count = *data
+        .get(pos)
+        .ok_or_else(|| MediaError::Codec("truncated avcC PPS count".into()))?;
+    pos += 1;
+    for _ in 0..pps_count {
+        append_parameter_set(data, &mut pos, &mut sets)?;
+    }
+    if sps_count == 0 || pps_count == 0 {
+        return Err(MediaError::Codec("H.264 stream lacks SPS or PPS".into()));
+    }
+    Ok(VideoRecord {
+        length_size,
+        parameter_sets: sets.into(),
+    })
 }
 
 fn append_parameter_set(data: &[u8], pos: &mut usize, output: &mut Vec<u8>) -> Result<()> {

@@ -1,4 +1,5 @@
 mod advanced;
+mod flv;
 mod mp4;
 pub use advanced::{AdvancedEncoder, decoder_codecs};
 #[cfg(feature = "native-ffmpeg")]
@@ -474,18 +475,29 @@ fn encoder_pipe(config: &EncoderConfig, kind: EncoderKind) -> Result<Pipe> {
         "-an",
     ]);
     add_encoder(&mut command, kind, config, config.input_size);
-    command.args([
-        "-fps_mode",
-        "passthrough",
-        "-movflags",
-        "+empty_moov+default_base_moof+frag_every_frame",
-        "-flush_packets",
-        "1",
-        "-f",
-        "mp4",
-        "pipe:1",
-    ]);
-    Pipe::spawn(command, OutputFormat::FragmentedMp4(VideoCodec::H264))
+    command.args(["-fps_mode", "passthrough", "-flush_packets", "1"]);
+    // MOV flushes the previous fragment when the next packet arrives, even
+    // with frag_every_frame. A video-only FLV tag emits immediately, so an
+    // isolated desktop update need not wait for another capture tick.
+    if flv::available()? {
+        command.args([
+            "-flvflags",
+            "no_metadata+no_sequence_end+no_duration_filesize",
+            "-f",
+            "flv",
+            "pipe:1",
+        ]);
+        Pipe::spawn(command, OutputFormat::FlvAvc)
+    } else {
+        command.args([
+            "-movflags",
+            "+empty_moov+default_base_moof+frag_every_frame",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ]);
+        Pipe::spawn(command, OutputFormat::FragmentedMp4(VideoCodec::H264))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

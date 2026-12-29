@@ -42,6 +42,7 @@ pub(super) struct Output {
 
 #[derive(Clone, Copy)]
 pub(super) enum OutputFormat {
+    FlvAvc,
     FragmentedMp4(VideoCodec),
     Bgra(Size),
 }
@@ -203,7 +204,7 @@ impl Pipe {
                     OutputReceiver::Decoded(queue),
                 )
             }
-            OutputFormat::FragmentedMp4(_) => {
+            OutputFormat::FlvAvc | OutputFormat::FragmentedMp4(_) => {
                 let (tx, rx) = mpsc::sync_channel(8);
                 (OutputSender::Compressed(tx), OutputReceiver::Compressed(rx))
             }
@@ -264,8 +265,19 @@ impl Pipe {
                 let mut avc = None;
                 let mut fragment_key = None;
                 let result = (|| -> Result<()> {
+                    if matches!(format, OutputFormat::FlvAvc) {
+                        super::flv::read_header(&mut stdout)?;
+                    }
                     loop {
                         let packet = match format {
+                            OutputFormat::FlvAvc => {
+                                let Some((bytes, keyframe)) =
+                                    super::flv::read_sample(&mut stdout, &mut avc)?
+                                else {
+                                    break;
+                                };
+                                (bytes, keyframe, avc.clone())
+                            }
                             OutputFormat::FragmentedMp4(codec) => {
                                 let Some((kind, payload)) = mp4::read_box(&mut stdout)? else {
                                     break;
@@ -381,7 +393,7 @@ impl Pipe {
             error,
             finished,
             threads,
-            drop_stale: matches!(format, OutputFormat::FragmentedMp4(_)),
+            drop_stale: !matches!(format, OutputFormat::Bgra(_)),
         })
     }
 

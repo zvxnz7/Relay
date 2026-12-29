@@ -202,6 +202,11 @@ impl NativeRenderer {
         self.config.scaling = mode;
     }
 
+    /// X11 does not use a waitable swap chain.
+    pub fn try_present(&mut self, frame: &RawFrame) -> Result<Option<Presentation>> {
+        self.present(frame, None).map(Some)
+    }
+
     pub fn present(
         &mut self,
         frame: &RawFrame,

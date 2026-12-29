@@ -50,7 +50,10 @@ hardware H.264 first to reduce latency. Otherwise it checks advertised AV1
 and HEVC hardware before falling back to H.264. Hardware probes use the
 requested dimensions and rate. The viewer adds an H.264 access unit
 delimiter on its local Annex B decoder pipe to avoid waiting for another
-frame. This does not change the wire format or replay history.
+frame. Where FFmpeg supports video-only FLV output without metadata,
+the H.264 host reads complete AVC tags as soon as the encoder emits them.
+Minimal builds retain fragmented MP4. Both paths yield the same Annex B
+access units. This does not change the wire format or replay history.
 Each video packet identifies its codec and carries bounded configuration and
 picture data. A codec change within a session is rejected. The foreground
 path uses FFmpeg executables. The optional native codec and GPU engines
@@ -72,7 +75,10 @@ an authenticated desktop session Windows requests a 1 ms timer period and
 releases it when the session ends. This can increase power use. Matching
 BGRA frames with no layers upload directly to the D3D11 back buffer. Scaled
 and layered views still use the GPU blitter. Desktop capture and the bundled
-FFmpeg process still exchange pixels via system memory.
+FFmpeg process still exchange pixels via system memory. The Windows viewer
+checks the DXGI frame latency handle before uploading. If busy, it keeps
+one decoded frame and retries on wake or after 1 ms. New decoded frames
+replace that pending frame. Compressed frames still enter the decoder in order.
 
 Session diagnostics smooth local encode, decode and presentation submission
 times separately. The synthetic timing test uses the same monotonic clock

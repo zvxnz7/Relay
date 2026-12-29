@@ -259,6 +259,24 @@ fn software_roundtrip(kind: EncoderKind) {
 }
 
 #[test]
+#[ignore = "requires FFmpeg with NVENC and video-only FLV support"]
+fn nvenc_emits_a_single_frame_without_finishing() {
+    let size = Size::new(640, 360).unwrap();
+    let mut config = config(size);
+    config.choice = EncoderChoice::Explicit(EncoderKind::Nvenc);
+    let mut encoder = Encoder::new(config).unwrap();
+    encoder.submit(frame(size, 1)).unwrap();
+    let packet = encoder
+        .receive(Duration::from_secs(5))
+        .unwrap()
+        .expect("encoder held the only frame until a second submission");
+    assert_eq!(packet.sequence, 1);
+    assert!(packet.keyframe);
+    assert!(packet.config.is_some());
+    assert!(finish_encoder(&mut encoder).is_empty());
+}
+
+#[test]
 #[ignore = "requires FFmpeg and an accessible NVENC encoder"]
 fn nvenc_synthetic_roundtrip() {
     let size = Size::new(640, 360).unwrap();

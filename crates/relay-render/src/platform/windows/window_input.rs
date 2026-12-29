@@ -262,7 +262,15 @@ mod tests {
             vec![120; exact.bgra_len().unwrap()],
         )
         .unwrap();
-        renderer.present(&native, None).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while renderer.try_present(&native).unwrap().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no free presentation slot"
+            );
+            assert!(renderer.poll_window(&mut input, source).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         // Direct submission must leave the scaled-frame upload texture intact.
         assert_eq!(
             renderer

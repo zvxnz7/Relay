@@ -16,7 +16,7 @@ use windows::{
     Win32::{
         Foundation::{
             CloseHandle, HANDLE, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT,
-            WAIT_OBJECT_0, WPARAM,
+            WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
         },
         Graphics::{
             Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN},
@@ -463,16 +463,19 @@ impl Presenter {
         Ok(layers)
     }
 
-    fn wait_for_slot(&self) -> Result<()> {
+    fn wait_for_slot(&self, blocking: bool) -> Result<bool> {
         unsafe {
             if let Some(wait) = self.wait {
-                let status = WaitForSingleObject(wait, 1000);
+                let status = WaitForSingleObject(wait, if blocking { 1000 } else { 0 });
+                if status == WAIT_TIMEOUT && !blocking {
+                    return Ok(false);
+                }
                 if status != WAIT_OBJECT_0 {
                     return Err(native("wait for frame latency", format!("{status:?}")));
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     // A native-sized BGRA frame with no layers already matches the flip
@@ -481,7 +484,6 @@ impl Presenter {
         if frame.size != self.size || frame.pixels.len() != self.size.bgra_len()? {
             return Err(RenderError::Invalid("invalid direct BGRA upload".into()));
         }
-        self.wait_for_slot()?;
         let back = self
             .back
             .as_ref()
@@ -511,7 +513,6 @@ impl Presenter {
         vsync: bool,
     ) -> Result<()> {
         unsafe {
-            self.wait_for_slot()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             input.0.GetDesc(&mut desc);
             let texture_size = Size::new(desc.Width, desc.Height)?;
@@ -726,27 +727,44 @@ impl NativeRenderer {
         frame: &RawFrame,
         cursor: Option<CursorView<'_>>,
     ) -> Result<Presentation> {
+        self.submit_bgra(frame, cursor, true)?
+            .ok_or_else(|| native("present frame", "timed out"))
+    }
+
+    /// A busy swap chain must not stall input dispatch or decoding. The
+    /// caller retains the newest decoded frame and retries on a later wake.
+    pub fn try_present(&mut self, frame: &RawFrame) -> Result<Option<Presentation>> {
+        self.submit_bgra(frame, None, false)
+    }
+
+    fn submit_bgra(
+        &mut self,
+        frame: &RawFrame,
+        cursor: Option<CursorView<'_>>,
+        blocking: bool,
+    ) -> Result<Option<Presentation>> {
         let started = Instant::now();
         let size = self.ensure(None)?;
         let viewport = Viewport::new(frame.size, size, self.config.scaling)?;
         let presenter = self.presenter.as_mut().unwrap();
+        if !presenter.wait_for_slot(blocking)? {
+            return Ok(None);
+        }
         if frame.size == size && cursor.is_none() && self.overlay.is_none() {
             presenter.present_bgra(frame, self.config.vsync)?;
-            return Ok(Presentation {
-                submit_latency: started.elapsed(),
-            });
+        } else {
+            let texture = presenter.upload(frame)?;
+            presenter.present(
+                (&texture, 0),
+                viewport,
+                cursor,
+                self.overlay.as_deref(),
+                self.config.vsync,
+            )?;
         }
-        let texture = presenter.upload(frame)?;
-        presenter.present(
-            (&texture, 0),
-            viewport,
-            cursor,
-            self.overlay.as_deref(),
-            self.config.vsync,
-        )?;
-        Ok(Presentation {
+        Ok(Some(Presentation {
             submit_latency: started.elapsed(),
-        })
+        }))
     }
 
     #[cfg(feature = "native-ffmpeg")]
@@ -760,7 +778,9 @@ impl NativeRenderer {
         let device = unsafe { texture.GetDevice() }.map_err(|e| native("get decoder device", e))?;
         let size = self.ensure(Some(device))?;
         let viewport = Viewport::new(frame.size, size, self.config.scaling)?;
-        self.presenter.as_mut().unwrap().present(
+        let presenter = self.presenter.as_mut().unwrap();
+        presenter.wait_for_slot(true)?;
+        presenter.present(
             (texture, slice),
             viewport,
             cursor,
