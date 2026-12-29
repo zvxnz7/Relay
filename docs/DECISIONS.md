@@ -733,3 +733,16 @@ one direct upload. Keep the existing video processor for scaling and layers.
 The bundled FFmpeg executable does not provide in-process shared textures.
 Full GPU capture-to-codec integration still needs a compatible redistributable
 SDK, packaging checks and adapter fallback tests.
+
+## Desktop workspace and presentation latency
+
+Group secondary tools and collapse the sidebar at narrow widths, following
+[Windows navigation guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview).
+Keep the viewer mode, pairing code and active session exit visible. Short
+IDs resolve to full identities. Ambiguous matches require a tile selection.
+Entering an address never confirms a pairing comparison.
+
+Use the [DXGI waitable swap chain](https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains)
+as a readiness check on the shared window and receive loop. Avoid queuing
+additional uploads while busy. Change only local FFmpeg framing to reduce
+encoder buffering without altering mobile compatibility.

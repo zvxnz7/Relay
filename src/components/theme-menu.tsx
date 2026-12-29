@@ -29,13 +29,13 @@ export function ThemeMenu() {
           variant="ghost"
           size="sm"
           aria-label={t("Appearance")}
-          className="w-full justify-between px-2.5 text-muted-foreground hover:text-foreground max-[760px]:justify-center max-[760px]:px-0"
+          className="w-full justify-between px-2.5 text-muted-foreground hover:text-foreground max-[900px]:justify-center max-[900px]:px-0"
         >
           <span className="flex items-center gap-2">
             <Sun className="size-3.5" aria-hidden />
-            <span className="max-[760px]:sr-only">{t("Appearance")}</span>
+            <span className="max-[900px]:sr-only">{t("Appearance")}</span>
           </span>
-          <span className="text-[11px] text-muted-foreground/80 max-[760px]:hidden">
+          <span className="text-[11px] text-muted-foreground/80 max-[900px]:hidden">
             {t(activeLabel)}
           </span>
         </Button>

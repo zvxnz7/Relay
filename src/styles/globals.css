@@ -66,13 +66,13 @@
 }
 
 @theme {
-  --animate-page-enter: page-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-page-enter: page-enter 0.12s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes page-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(2px);
   }
   to {
     opacity: 1;
@@ -89,7 +89,7 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.25 0.012 260);
   --primary: oklch(0.54 0.19 259);
-  --primary-foreground: oklch(0.985 0.005 255);
+  --primary-foreground: oklch(0.99 0.002 255);
   --secondary: oklch(0.962 0.003 255);
   --secondary-foreground: oklch(0.32 0.012 260);
   --muted: oklch(0.962 0.003 255);
@@ -109,11 +109,11 @@
   --chart-3: oklch(0.6 0.14 150);
   --chart-4: oklch(0.72 0.14 85);
   --chart-5: oklch(0.58 0.17 330);
-  --radius: 0.55rem;
+  --radius: 0.625rem;
   --sidebar: oklch(0.973 0.003 255);
   --sidebar-foreground: oklch(0.34 0.012 260);
   --sidebar-primary: oklch(0.54 0.19 259);
-  --sidebar-primary-foreground: oklch(0.985 0.005 255);
+  --sidebar-primary-foreground: oklch(0.99 0.002 255);
   --sidebar-accent: oklch(0.938 0.006 255);
   --sidebar-accent-foreground: oklch(0.22 0.012 260);
   --sidebar-border: oklch(0.905 0.004 255);
@@ -123,18 +123,18 @@
 
 /* Dark theme — the primary Relay look. */
 .dark {
-  --background: oklch(0.172 0.006 260);
+  --background: oklch(0.196 0.011 257);
   --foreground: oklch(0.928 0.004 255);
-  --card: oklch(0.212 0.007 260);
+  --card: oklch(0.235 0.013 257);
   --card-foreground: oklch(0.928 0.004 255);
   --popover: oklch(0.228 0.007 260);
   --popover-foreground: oklch(0.928 0.004 255);
-  --primary: oklch(0.615 0.165 256);
-  --primary-foreground: oklch(0.985 0.005 255);
+  --primary: oklch(0.695 0.155 254);
+  --primary-foreground: oklch(0.15 0.03 256);
   --secondary: oklch(0.255 0.008 260);
   --secondary-foreground: oklch(0.9 0.005 255);
   --muted: oklch(0.245 0.007 260);
-  --muted-foreground: oklch(0.672 0.012 255);
+  --muted-foreground: oklch(0.728 0.019 255);
   --accent: oklch(0.262 0.009 260);
   --accent-foreground: oklch(0.94 0.004 255);
   --destructive: oklch(0.68 0.19 25);
@@ -142,22 +142,22 @@
   --success-foreground: oklch(0.18 0.03 158);
   --warning: oklch(0.8 0.14 85);
   --warning-foreground: oklch(0.22 0.05 85);
-  --border: oklch(0.85 0.01 260 / 9%);
+  --border: oklch(0.85 0.01 260 / 14%);
   --input: oklch(0.85 0.01 260 / 13%);
-  --ring: oklch(0.615 0.165 256);
-  --chart-1: oklch(0.615 0.165 256);
+  --ring: oklch(0.695 0.155 254);
+  --chart-1: oklch(0.695 0.155 254);
   --chart-2: oklch(0.72 0.12 195);
   --chart-3: oklch(0.74 0.14 150);
   --chart-4: oklch(0.8 0.14 85);
   --chart-5: oklch(0.68 0.17 330);
-  --sidebar: oklch(0.148 0.006 260);
+  --sidebar: oklch(0.168 0.009 257);
   --sidebar-foreground: oklch(0.78 0.01 255);
-  --sidebar-primary: oklch(0.615 0.165 256);
-  --sidebar-primary-foreground: oklch(0.985 0.005 255);
+  --sidebar-primary: oklch(0.695 0.155 254);
+  --sidebar-primary-foreground: oklch(0.99 0.002 255);
   --sidebar-accent: oklch(0.218 0.008 260);
   --sidebar-accent-foreground: oklch(0.94 0.004 255);
   --sidebar-border: oklch(0.85 0.01 260 / 8%);
-  --sidebar-ring: oklch(0.615 0.165 256);
+  --sidebar-ring: oklch(0.695 0.155 254);
   color-scheme: dark;
 }
 
@@ -223,5 +223,27 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@layer base {
+  summary {
+    cursor: pointer;
+  }
+  button:enabled,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }

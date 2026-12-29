@@ -1,3 +1,4 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Localized } from "@/components/localized";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -187,9 +188,11 @@ function DeviceDashboard({
             {(["cpuLimit", "memoryLimit"] as const).map((key) => (
               <label key={key} className="space-y-1 text-sm">
                 <span>
-                  {key === "cpuLimit"
-                    ? "CPU alert threshold"
-                    : "Memory alert threshold"}{" "}
+                  {t(
+                    key === "cpuLimit"
+                      ? "CPU alert threshold"
+                      : "Memory alert threshold",
+                  )}{" "}
                   (%)
                 </span>
                 <Input
@@ -210,7 +213,9 @@ function DeviceDashboard({
             {status.message}
           </p>
         )}
-        <History samples={workspace.history[device.deviceId] ?? []} />
+        {(config.monitor || !!workspace.history[device.deviceId]?.length) && (
+          <History samples={workspace.history[device.deviceId] ?? []} />
+        )}
         {settings && <RemoveWorkspace peer={device.deviceId} />}
       </CardContent>
     </Card>
@@ -405,6 +410,11 @@ export function AdministrationPage() {
       (workspace.devices.find((d) => d.peer === device.deviceId)?.group ??
         "") === selectedGroup,
   );
+  const unavailable = workspace.devices.filter(
+    (saved) =>
+      !paired.some((d) => d.deviceId === saved.peer) &&
+      (selectedGroup === null || saved.group === selectedGroup),
+  );
   return (
     <div>
       <PageHeader
@@ -442,98 +452,133 @@ export function AdministrationPage() {
             )}
           </div>
         )}
-        <WorkspaceSettings />
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">
-            <Localized text={"Device dashboards"} />
-          </h2>
-          <select
-            aria-label={t("Filter device group")}
-            value={selectedGroup === null ? "" : "g:" + selectedGroup}
-            onChange={(e) =>
-              setGroup(e.target.value === "" ? null : e.target.value.slice(2))
-            }
-            className="rounded-md border bg-background p-2 text-sm"
-          >
-            <option value="">{t("All devices")}</option>
-            <option value="g:">{t("Ungrouped")}</option>
-            {workspace.groups.map((g) => (
-              <option key={g} value={"g:" + g}>
-                {g}
-              </option>
-            ))}
-          </select>
-        </div>
-        {devices.status === "error" && <p role="alert">{devices.message}</p>}
-        {!visible.length && (
-          <p className="text-sm text-muted-foreground">
-            <Localized text={"No paired devices in this view."} />
-          </p>
-        )}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {visible.map((device) => (
-            <DeviceDashboard
-              key={device.deviceId}
-              device={device}
-              settings={workspace.devices.find(
-                (d) => d.peer === device.deviceId,
-              )}
-            />
-          ))}
-          {devices.status === "ready" &&
-            workspace.devices
-              .filter(
-                (saved) =>
-                  !paired.some((d) => d.deviceId === saved.peer) &&
-                  (selectedGroup === null || saved.group === selectedGroup),
-              )
-              .map((saved) => (
-                <Card key={saved.peer}>
-                  <CardHeader>
-                    <CardTitle>
-                      {saved.name ?? saved.peer.slice(0, 12)}
-                    </CardTitle>
-                    <CardDescription>
-                      <Localized
-                        text={"Saved device · currently unavailable"}
-                      />
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <History samples={workspace.history[saved.peer] ?? []} />
-                    <RemoveWorkspace peer={saved.peer} />
+        <Tabs defaultValue="dashboards" className="gap-4">
+          <div className="overflow-x-auto">
+            <TabsList aria-label={t("Administration")}>
+              <TabsTrigger value="dashboards">
+                {t("Device dashboards")}
+              </TabsTrigger>
+              <TabsTrigger value="alerts">
+                {t("Recent alerts")}
+                {workspace.alerts.length > 0 && (
+                  <span className="ml-1 text-xs tabular-nums">
+                    {workspace.alerts.length}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="settings">{t("Settings")}</TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="dashboards" className="space-y-4">
+            {workspace.groups.length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <select
+                  aria-label={t("Filter device group")}
+                  value={selectedGroup === null ? "" : "g:" + selectedGroup}
+                  onChange={(e) =>
+                    setGroup(
+                      e.target.value === "" ? null : e.target.value.slice(2),
+                    )
+                  }
+                  className="rounded-md border bg-background p-2 text-sm"
+                >
+                  <option value="">{t("All devices")}</option>
+                  <option value="g:">{t("Ungrouped")}</option>
+                  {workspace.groups.map((g) => (
+                    <option key={g} value={"g:" + g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {devices.status === "loading" && (
+              <p role="status">{t("Loading…")}</p>
+            )}
+            {devices.status === "error" && (
+              <p role="alert">{devices.message}</p>
+            )}
+            {devices.status === "ready" &&
+              !visible.length &&
+              !unavailable.length && (
+                <Card>
+                  <CardContent className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
+                    {t("No paired devices in this view.")}
+                    <Button asChild variant="outline">
+                      <Link to="/devices">{t("Devices")}</Link>
+                    </Button>
                   </CardContent>
                 </Card>
+              )}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {visible.map((device) => (
+                <DeviceDashboard
+                  key={device.deviceId}
+                  device={device}
+                  settings={workspace.devices.find(
+                    (d) => d.peer === device.deviceId,
+                  )}
+                />
               ))}
-        </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Localized text={"Recent alerts"} />
-            </CardTitle>
-            <CardDescription>
-              <Localized
-                text={
-                  "Threshold crossings from devices with monitoring enabled."
-                }
-              />
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {!workspace.alerts.length && (
-              <p className="text-muted-foreground">
-                <Localized text={"No alerts recorded."} />
-              </p>
-            )}
-            {[...workspace.alerts].reverse().map((alert, index) => (
-              <p key={`${alert.time}-${index}`}>
-                {paired.find((d) => d.deviceId === alert.peer)?.name ??
-                  alert.peer.slice(0, 12)}{" "}
-                · {alert.message} · {new Date(alert.time).toLocaleString()}
-              </p>
-            ))}
-          </CardContent>
-        </Card>
+              {devices.status === "ready" &&
+                unavailable.map((saved) => (
+                  <Card key={saved.peer}>
+                    <CardHeader>
+                      <CardTitle>
+                        {saved.name ?? saved.peer.slice(0, 12)}
+                      </CardTitle>
+                      <CardDescription>
+                        <Localized
+                          text={"Saved device · currently unavailable"}
+                        />
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <History samples={workspace.history[saved.peer] ?? []} />
+                      <RemoveWorkspace peer={saved.peer} />
+                    </CardContent>
+                  </Card>
+                ))}
+            </div>
+          </TabsContent>
+          <TabsContent value="alerts">
+            {" "}
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <Localized text={"Recent alerts"} />
+                </CardTitle>
+                <CardDescription>
+                  <Localized
+                    text={
+                      "Threshold crossings from devices with monitoring enabled."
+                    }
+                  />
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {!workspace.alerts.length && (
+                  <p className="text-muted-foreground">
+                    <Localized text={"No alerts recorded."} />
+                  </p>
+                )}
+                {[...workspace.alerts].reverse().map((alert, index) => (
+                  <p key={`${alert.time}-${index}`}>
+                    {paired.find((d) => d.deviceId === alert.peer)?.name ??
+                      alert.peer.slice(0, 12)}{" "}
+                    · {alert.message}{" "}
+                    <span className="block text-xs text-muted-foreground">
+                      {new Date(alert.time).toLocaleString()}
+                    </span>
+                  </p>
+                ))}
+              </CardContent>
+            </Card>
+          </TabsContent>
+          <TabsContent value="settings">
+            <WorkspaceSettings />
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );

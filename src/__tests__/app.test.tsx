@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { relayId } from "@/lib/device-id";
 import App from "@/App";
 import { NAV_SECTIONS } from "@/lib/nav";
 
@@ -171,11 +172,11 @@ describe("Relay application shell", () => {
     expect(await screen.findByText("Getting connected")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open Devices" })).toHaveAttribute(
       "href",
-      "#/devices",
+      "#/devices?add=1",
     );
     expect(
-      screen.getByRole("link", { name: "Open Remote Desktop" }),
-    ).toHaveAttribute("href", "#/remote-desktop");
+      screen.getByRole("textbox", { name: "Relay ID or IP address" }),
+    ).toBeVisible();
   });
 
   it("lists nearby peers, excludes this host and starts pairing from the tile", async () => {
@@ -210,6 +211,64 @@ describe("Relay application shell", () => {
     );
   });
 
+  it.each([relayId("b".repeat(64)), "192.168.1.5"])(
+    "connects a trusted tile by typing %s",
+    async (target) => {
+      fixtures.devices.push({
+        deviceId: "b".repeat(64),
+        name: "Trusted PC",
+        os: "linux",
+        arch: "x86_64",
+        agentVersion: "1",
+        endpoint: "192.168.1.5:51820",
+        trusted: true,
+        state: "connected",
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText("Trusted PC");
+      await user.type(
+        screen.getByRole("textbox", { name: "Relay ID or IP address" }),
+        target + "{Enter}",
+      );
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith(
+          "connection_quick_connect",
+          expect.objectContaining({
+            peer: "b".repeat(64),
+            address: "192.168.1.5:51820",
+          }),
+        ),
+      );
+    },
+  );
+  it("keeps typed connections from confirming a pending comparison", async () => {
+    fixtures.devices.push({
+      deviceId: "d".repeat(64),
+      name: "Pending",
+      os: "windows",
+      arch: "x86_64",
+      agentVersion: "1",
+      endpoint: "192.168.1.7:51820",
+      trusted: false,
+      state: "pairing",
+      pairingCode: "550012",
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText("Pending");
+    await user.type(
+      screen.getByRole("textbox", { name: "Relay ID or IP address" }),
+      "192.168.1.7{Enter}",
+    );
+    expect(
+      await screen.findByText("Compare codes on the computer tile first."),
+    ).toBeVisible();
+    expect(invoke).not.toHaveBeenCalledWith(
+      "device_confirm",
+      expect.anything(),
+    );
+  });
   it("allows explicit approval from Overview without opening Devices", async () => {
     fixtures.pending.push({
       requestId: "nearby",
@@ -315,6 +374,9 @@ describe("Relay application shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(
+      await screen.findByRole("button", { name: "Device options" }),
+    );
+    await user.click(
       await screen.findByRole("button", { name: "Wake settings" }),
     );
     await user.type(
@@ -372,6 +434,10 @@ describe("Relay application shell", () => {
     expect(await screen.findByText("Viewing · Left")).toBeVisible();
     expect(screen.getByText("Viewing · Right")).toBeVisible();
     expect(screen.getByText("59 FPS")).toBeVisible();
+    expect(screen.getByText("Decode · 8.4 ms")).not.toBeVisible();
+    await user.click(
+      screen.getAllByRole("button", { name: "Session details" })[0]!,
+    );
     expect(screen.getByText("Decode · 8.4 ms")).toBeVisible();
     expect(screen.getByText("Render submission · 0.2 ms")).toBeVisible();
     expect(screen.getAllByText(/^[0-9]+ FPS$/)).toHaveLength(1);
@@ -404,6 +470,9 @@ describe("Relay application shell", () => {
     render(<App />);
     expect(await screen.findByText("Listen port · 51821")).toBeVisible();
     await user.click(
+      screen.getByRole("button", { name: "Start a desktop session" }),
+    );
+    await user.click(
       await screen.findByRole("button", { name: "Display 2 Right panel" }),
     );
     await user.click(
@@ -423,6 +492,7 @@ describe("Relay application shell", () => {
   it("opens each sidebar destination and highlights the current link", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Tools" }));
     for (const { label, path } of NAV_SECTIONS.flatMap(
       (section) => section.items,
     )) {
@@ -482,8 +552,9 @@ describe("Relay application shell", () => {
     const user = userEvent.setup();
     vi.mocked(invoke).mockClear();
     render(<App />);
-    await screen.findByText("TEST-PC");
     await screen.findByRole("switch", { name: "Launch at login" });
+    await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
+    await screen.findByText("TEST-PC");
     expect(invoke).not.toHaveBeenCalledWith("native_report");
     const button = screen.getByRole("button", { name: "Check this computer" });
     vi.mocked(invoke).mockRejectedValueOnce({ message: "Layout unavailable" });
@@ -520,13 +591,15 @@ describe("Relay application shell", () => {
       name: "Connect to verified host",
     });
     expect(start).toBeDisabled();
-    await user.click(
-      await screen.findByRole("button", { name: "Display 1 Panel" }),
-    );
+    await screen.findByRole("button", { name: "Display 1 Panel" });
     await user.selectOptions(
       await screen.findByLabelText("Paired computer"),
       "b".repeat(64),
     );
+    expect(start).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Advanced network settings" }),
+    ).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByLabelText("Host IP address and port")).toHaveValue(
       "127.0.0.1:51821",
     );
@@ -543,6 +616,7 @@ describe("Relay application shell", () => {
     );
     expect(control).not.toBeChecked();
     localStorage.removeItem("relay.viewer.control." + "b".repeat(64));
+    await user.click(screen.getByRole("button", { name: "Permissions" }));
     const gamepad = screen.getByRole("switch", { name: "Gamepad forwarding" });
     await user.click(gamepad);
     expect(gamepad).toHaveAttribute("data-state", "checked");
@@ -600,6 +674,7 @@ describe("Relay application shell", () => {
     );
     const peer = screen.getByLabelText("Paired computer");
     await user.selectOptions(peer, "b".repeat(64));
+    await user.click(screen.getByRole("button", { name: "Permissions" }));
     const gamepad = screen.getByRole("switch", { name: "Gamepad forwarding" });
     const microphone = screen.getByRole("switch", {
       name: "Controller microphone",
@@ -609,6 +684,9 @@ describe("Relay application shell", () => {
     await user.click(gamepad);
     await user.click(microphone);
     await user.click(clipboard);
+    await user.click(
+      screen.getByRole("button", { name: "Advanced network settings" }),
+    );
     const address = screen.getByLabelText("Host IP address and port");
     await user.clear(address);
     await user.type(address, "10.0.0.1:1234");
@@ -666,6 +744,7 @@ describe("Relay application shell", () => {
     await screen.findByRole("option", { name: "Controller B" });
     const peer = screen.getByLabelText("Paired computer");
     await user.selectOptions(peer, "b".repeat(64));
+    await user.click(screen.getByRole("button", { name: "Permissions" }));
     await user.click(
       screen.getByRole("switch", { name: "Gamepad forwarding" }),
     );
@@ -694,6 +773,9 @@ describe("Relay application shell", () => {
     try {
       window.history.replaceState(null, "", "#/remote-desktop");
       render(<App />);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Uprawnienia" }),
+      );
       const gamepad = await screen.findByRole("switch", {
         name: "Przekazywanie gamepada",
       });
@@ -708,8 +790,9 @@ describe("Relay application shell", () => {
     }
   });
 
-  it("renders every navigation entry", () => {
+  it("renders every navigation entry", async () => {
     render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Tools" }));
     const labels = NAV_SECTIONS.flatMap((section) =>
       section.items.map((item) => item.label),
     );
@@ -828,6 +911,9 @@ describe("Relay application shell", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(
+      await screen.findByRole("button", { name: "Pairing invitation" }),
+    );
+    await user.click(
       await screen.findByRole("button", { name: "Create invitation" }),
     );
     expect(
@@ -837,8 +923,10 @@ describe("Relay application shell", () => {
     expect(
       screen.queryByLabelText("Generated pairing invitation"),
     ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a computer" }));
+    await user.click(screen.getByRole("button", { name: "Invitation" }));
     await user.type(
-      screen.getByLabelText("Pairing invitation"),
+      screen.getByLabelText("Pairing invitation", { selector: "input" }),
       "relay-invite1.test.secret",
     );
     await user.click(screen.getByRole("button", { name: "Pair computer" }));
@@ -849,10 +937,9 @@ describe("Relay application shell", () => {
   });
 
   it("pairs a known device ID with an optional reachable address", async () => {
-    window.history.replaceState(null, "", "#/devices");
+    window.history.replaceState(null, "", "#/devices?add=1");
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByText("Pair using a device ID"));
     const form = screen.getByRole("form", { name: "Pair using a device ID" });
     const submit = within(form).getByRole("button", {
       name: "Pair by device ID",

@@ -147,11 +147,24 @@ describe("accessible shell and device workflows", () => {
   it("labels pairing fields in Polish and restores focus after cancelling a destructive dialog", async () => {
     const user = userEvent.setup();
     render(localized(<DevicesPage />));
-    expect(screen.getByLabelText("Zaproszenie do parowania")).not.toBeVisible();
+    expect(
+      screen.queryByLabelText("Zaproszenie do parowania", {
+        selector: "input",
+      }),
+    ).toBeNull();
     await user.click(screen.getByRole("button", { name: "Dodaj komputer" }));
-    expect(screen.getByLabelText("Zaproszenie do parowania")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Zaproszenie" }));
+    expect(
+      screen.getByLabelText("Zaproszenie do parowania", { selector: "input" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Adres IP" }));
+
     expect(screen.getByLabelText("Adres IP i port urządzenia")).toBeVisible();
     const workstation = screen.getByRole("group", { name: "Workstation" });
+    await user.click(
+      within(workstation).getByRole("button", { name: "Opcje urządzenia" }),
+    );
+
     const sleep = within(workstation).getByRole("button", {
       name: "Uśpij hosta",
     });
@@ -204,6 +217,7 @@ describe("accessible shell and device workflows", () => {
   it("returns focus to wake settings after saving", async () => {
     const user = userEvent.setup();
     render(localized(<DevicesPage />));
+    await user.click(screen.getByRole("button", { name: "Opcje urządzenia" }));
     const trigger = screen.getByRole("button", {
       name: "Ustawienia wybudzania",
     });
@@ -227,6 +241,10 @@ describe("accessible shell and device workflows", () => {
     const user = userEvent.setup();
     render(localized(<DevicesPage />));
     const workstation = screen.getByRole("group", { name: "Workstation" });
+    await user.click(
+      within(workstation).getByRole("button", { name: "Opcje urządzenia" }),
+    );
+
     await user.click(
       within(workstation).getByRole("button", { name: "Zapomnij" }),
     );

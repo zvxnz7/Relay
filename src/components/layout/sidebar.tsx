@@ -1,147 +1,131 @@
-import { CircleStop } from "lucide-react";
-import { useSession } from "@/hooks/use-session";
-import { useLocale } from "@/hooks/use-locale";
-import { Button } from "@/components/ui/button";
-import { NavLink } from "react-router-dom";
+import { useState } from "react";
+import { ChevronDown, CircleStop, PanelsTopLeft, Wrench } from "lucide-react";
+import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "cn";
-import { NAV_SECTIONS } from "@/lib/nav";
+import { useLocale } from "@/hooks/use-locale";
+import { useSession } from "@/hooks/use-session";
+import { NAV_SECTIONS, type NavItem } from "@/lib/nav";
 import { Brand } from "@/components/brand";
 import { ThemeMenu } from "@/components/theme-menu";
-import { Badge } from "@/components/ui/badge";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 
-/**
- * Compact primary navigation sidebar: brand, grouped page links, an honest
- * connectivity status and the appearance control.
- */
+function Destination({ item }: { item: NavItem }) {
+  const { t } = useLocale();
+  const Icon = item.icon;
+  return (
+    <NavLink
+      to={item.path}
+      title={t(item.label)}
+      aria-label={t(item.label)}
+      className={({ isActive }) =>
+        cn(
+          "flex h-9 items-center gap-3 rounded-lg px-3 text-[13px] font-medium transition-colors max-[900px]:justify-center max-[900px]:px-0",
+          isActive
+            ? "bg-primary/12 text-sidebar-primary"
+            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground",
+        )
+      }
+    >
+      <Icon aria-hidden className="size-[17px] shrink-0" strokeWidth={1.8} />
+      <span className="truncate max-[900px]:sr-only">{t(item.label)}</span>
+    </NavLink>
+  );
+}
+
 export function Sidebar() {
   const { active, session, run, busy, error } = useSession();
   const { t } = useLocale();
+  const { pathname } = useLocation();
+  const [expanded, setExpanded] = useState<boolean>();
+  const toolsActive = NAV_SECTIONS.find(
+    (section) => section.id === "tools",
+  )?.items.some((item) => item.path === pathname);
+  const open = expanded ?? toolsActive;
   return (
     <aside
-      className="flex w-60 max-[760px]:w-14 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
       aria-label={t("Primary navigation")}
+      className="flex w-[204px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar max-[900px]:w-16"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4 max-[760px]:justify-center max-[760px]:px-2">
-        <Brand />
-        <span className="text-[13px] font-semibold tracking-tight text-sidebar-accent-foreground max-[760px]:sr-only">
+      <div className="flex h-[68px] shrink-0 items-center gap-2.5 px-5 max-[900px]:justify-center max-[900px]:px-0">
+        <Brand className="size-7" />
+        <span className="text-[19px] font-semibold tracking-tight max-[900px]:sr-only">
           Relay
         </span>
-        <Badge
-          variant="outline"
-          className="max-[760px]:sr-only ml-auto border-sidebar-border px-1.5 text-[10px] font-normal text-muted-foreground"
-        >
-          v{__APP_VERSION__}
-        </Badge>
       </div>
-
       <nav
-        className="flex-1 overflow-y-auto px-2.5 py-3"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-2"
         aria-label={t("Pages")}
       >
-        {NAV_SECTIONS.map((section, sectionIndex) => (
+        {NAV_SECTIONS.map((section) => (
           <div
             key={section.id}
-            className={sectionIndex > 0 ? "mt-5" : undefined}
+            className={cn(
+              "space-y-1",
+              section.id === "preferences" && "mt-auto pt-3",
+              section.id === "tools" && "border-t border-sidebar-border pt-3",
+            )}
           >
-            <h2 className="max-[760px]:sr-only px-2.5 pb-1.5 text-[11px] font-semibold text-muted-foreground/75">
-              {t(section.label)}
-            </h2>
-            <div className="space-y-0.5">
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    title={t(item.label)}
-                    aria-label={t(item.label)}
-                    className={({ isActive }) =>
-                      cn(
-                        "group relative flex max-[760px]:justify-center max-[760px]:px-2 items-center gap-2.5 rounded-md py-1.5 pr-2.5 pl-3 text-[13px] font-medium transition-colors duration-150",
-                        isActive
-                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                          : "text-sidebar-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-full bg-primary transition-opacity duration-150",
-                            isActive ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                        <Icon
-                          aria-hidden
-                          className={cn(
-                            "size-4 shrink-0 transition-colors duration-150",
-                            isActive
-                              ? "text-primary"
-                              : "text-muted-foreground group-hover:text-sidebar-accent-foreground",
-                          )}
-                        />
-                        <span className="truncate max-[760px]:sr-only">
-                          {t(item.label)}
-                        </span>
-                      </>
-                    )}
-                  </NavLink>
-                );
-              })}
+            {section.id === "tools" && (
+              <Button
+                variant="ghost"
+                title={t("Tools")}
+                aria-expanded={!!open}
+                aria-controls="tool-links"
+                aria-label={t("Tools")}
+                className="h-9 w-full justify-start gap-3 px-3 text-[13px] text-sidebar-foreground max-[900px]:justify-center max-[900px]:px-0"
+                onClick={() => setExpanded(!open)}
+              >
+                <Wrench className="size-[17px]" strokeWidth={1.8} />
+                <span className="max-[900px]:sr-only">{t("Tools")}</span>
+                <ChevronDown
+                  className={cn(
+                    "ml-auto size-3.5 max-[900px]:hidden",
+                    open && "rotate-180",
+                  )}
+                />
+              </Button>
+            )}
+            <div
+              id={section.id === "tools" ? "tool-links" : undefined}
+              className="space-y-1"
+              hidden={section.id === "tools" && !open}
+            >
+              {section.items.map((item) => (
+                <Destination item={item} key={item.path} />
+              ))}
             </div>
           </div>
         ))}
       </nav>
-
-      <div className="shrink-0 space-y-1 border-t border-sidebar-border p-2.5">
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground">
-                <span className="relative flex size-2" aria-hidden>
-                  <span className="absolute inline-flex size-2 animate-pulse rounded-full bg-warning/60" />
-                  <span className="relative inline-flex size-2 rounded-full bg-warning" />
-                </span>
-                <span className="max-[760px]:sr-only">
-                  {active
-                    ? session?.phase === "connecting"
-                      ? t("Connecting…")
-                      : session?.host
-                        ? t("Sharing desktop")
-                        : t("Viewing desktop")
-                    : error
-                      ? t("Session unavailable")
-                      : t("Local only")}
-                </span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="top">
+      <div className="space-y-2 border-t border-sidebar-border p-3">
+        {(active || error) && (
+          <div
+            title={error || session?.detail}
+            className="flex items-center gap-2 px-2 text-xs text-muted-foreground"
+          >
+            <PanelsTopLeft className="size-4 shrink-0 text-primary" />
+            <span className="max-[900px]:sr-only">
               {error ||
-                session?.detail ||
-                t("Start a paired session in Remote Desktop.")}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+                t(
+                  session?.phase === "connecting"
+                    ? "Connecting…"
+                    : session?.host
+                      ? "Sharing desktop"
+                      : "Viewing desktop",
+                )}
+            </span>
+          </div>
+        )}
         {active && (
           <Button
             variant="destructive"
             className="w-full"
             disabled={busy}
             onClick={() => void run("session_stop")}
+            title={t("End all sessions")}
           >
-            <CircleStop
-              className="hidden size-4 max-[760px]:block"
-              aria-hidden
-            />
-            <span className="max-[760px]:sr-only">{t("End all sessions")}</span>
+            <CircleStop />
+            <span className="max-[900px]:sr-only">{t("End all sessions")}</span>
           </Button>
         )}
         <ThemeMenu />

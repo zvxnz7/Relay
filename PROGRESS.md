@@ -821,3 +821,27 @@ transport (see docs/ROADMAP.md M1).
   launch. Explicit synthetic NVENC, OpenH264 and H.264/HEVC/AV1 over QUIC
   tests passed. The existing React script warning and bundle size warning
   remain. No physical two-PC session or Linux desktop was tested here.
+
+## Desktop redesign and H.264 latency
+
+- Reworked ten desktop destinations. Overview accepts a Relay ID or IP and
+  shows computer tiles. Trusted direct peers use quick connect. First-time
+  pairing retains explicit code comparison. Tools, advanced permissions
+  and diagnostics open on demand. Reduced unchanged host poll redraws.
+- Changed local H.264 encoder framing and Windows presentation scheduling.
+  At 1080p60, synthetic NVENC submission to packet averaged 24.070 ms
+  before and 7.187 ms after over six seconds at 12 Mbps. Encoded throughput
+  changed from 57.91 to 58.51 FPS.
+- Three 960×540 encrypted loopback runs after compilation each presented
+  360 frames in three measured seconds. Median raw-to-submit was 3.99–4.08 ms
+  and p95 was 7.02–7.29 ms. During concurrent builds a run delivered only
+  58 frames with p95 120.68 ms. The harness uses blocking presentation.
+  It excludes capture, physical network, input and scanout. The separate
+  native resize test exercised nonblocking presentation.
+- Passed 280 Rust workspace tests (27 ignored by default), strict Clippy,
+  four explicit media tests, native window and synthetic loopback tests,
+  82 frontend tests, two release checks, formatting, lint, type checking,
+  frontend build and a Windows debug launch. Checked Overview, Devices
+  and Remote Desktop at 800 and 1100 px with simulated IPC. The React
+  script and bundle size warnings remain. Linux and physical two-PC
+  performance still need validation.

@@ -8,24 +8,18 @@ interface PageHeaderProps {
 }
 
 /**
- * Sticky page header used by every page: title, one-line description and
+ * Sticky title bar with an accessible description and
  * an optional actions slot on the right.
  */
 export function PageHeader({ title, description, actions }: PageHeaderProps) {
   const { t } = useLocale();
   return (
-    <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border/70 bg-background/85 px-6 py-4 backdrop-blur-md">
-      <div className="min-w-0">
-        <h1 className="text-[15px] font-semibold tracking-tight">{t(title)}</h1>
-        {description ? (
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
-            {t(description)}
-          </p>
-        ) : null}
-      </div>
-      {actions ? (
-        <div className="flex shrink-0 items-center gap-2">{actions}</div>
-      ) : null}
+    <header className="sticky top-0 z-10 flex min-h-[68px] flex-wrap items-center justify-between gap-3 border-b bg-background px-6 py-3">
+      <h1 className="text-xl font-semibold tracking-tight">{t(title)}</h1>
+      {description && <p className="sr-only">{t(description)}</p>}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+      )}
     </header>
   );
 }

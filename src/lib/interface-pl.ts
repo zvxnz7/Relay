@@ -1,5 +1,44 @@
 /** Polish labels for device management and audio controls. */
 export const interfacePolish: Record<string, string> = {
+  Tools: "Narzędzia",
+  Computers: "Komputery",
+  "Quick connect": "Szybkie połączenie",
+  "Compare codes on the computer tile first.":
+    "Najpierw porównaj kody na kafelku komputera.",
+  "Relay ID or IP address": "Identyfikator Relay lub adres IP",
+  "That is your own Relay ID.": "To Twój własny identyfikator Relay.",
+  "More than one computer matches. Choose a tile.":
+    "Pasuje więcej niż jeden komputer. Wybierz kafelek.",
+  "Enter a Relay ID or IP address.":
+    "Wprowadź identyfikator Relay lub adres IP.",
+  "Device options": "Opcje urządzenia",
+  "Session details": "Szczegóły sesji",
+  "Connection method": "Metoda połączenia",
+  "IP address": "Adres IP",
+  Invitation: "Zaproszenie",
+  Internet: "Internet",
+  "Access options": "Opcje dostępu",
+  General: "Ogólne",
+  Metrics: "Metryki",
+  "Device unavailable": "Urządzenie niedostępne",
+  "Release input and end session": "Zwolnij sterowanie i zakończ sesję",
+  "Choose two different shortcuts.": "Wybierz dwa różne skróty.",
+  "Next assigned monitor": "Następny przypisany monitor",
+  "Previous assigned monitor": "Poprzedni przypisany monitor",
+  "Save shortcuts": "Zapisz skróty",
+  "Local display": "Ekran lokalny",
+  "Remote desktop assigned": "Przypisano pulpit zdalny",
+  "CPU alert threshold": "Próg alarmu CPU",
+  "Memory alert threshold": "Próg alarmu pamięci",
+  "Clipboard sync is off": "Synchronizacja schowka jest wyłączona",
+  "Clipboard sync enabled": "Synchronizacja schowka włączona",
+  "Enable Shared clipboard on both computers before connecting. Copied files require a separate grant. Relay keeps no clipboard history.":
+    "Przed połączeniem włącz wspólny schowek na obu komputerach. Kopiowanie plików wymaga osobnego uprawnienia. Relay nie zapisuje historii schowka.",
+  "New text and images up to 4 MiB sync in both directions. End the session to stop sharing.":
+    "Nowe teksty i obrazy do 4 MiB są synchronizowane w obu kierunkach. Zakończ sesję, aby zatrzymać udostępnianie.",
+  "Copied regular files also sync to Relay Inbox.":
+    "Zwykłe pliki są także kopiowane do folderu Relay Inbox.",
+  "Copied files are off.": "Kopiowanie plików jest wyłączone.",
   "Keyboard and mouse preferences are saved per viewer connection. Other permissions reset when you change computers.":
     "Ustawienia klawiatury i myszy są zapisywane dla każdego zdalnego komputera. Pozostałe uprawnienia są resetowane po zmianie komputera.",
   "Pair and allow access lets this controller view and control all current screens, sync clipboard and transfer files whenever Relay runs until you disable access.":

@@ -5,7 +5,9 @@ import { useLocale } from "@/hooks/use-locale";
 
 export function ViewerMode({
   mode,
+  compact = false,
 }: {
+  compact?: boolean;
   mode: ReturnType<typeof useViewerMode>;
 }) {
   const { t } = useLocale();
@@ -36,7 +38,7 @@ export function ViewerMode({
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className={compact ? "sr-only" : "text-xs text-muted-foreground"}>
         {t(
           mode.windowed
             ? "Move or resize the viewer. Click inside to focus it."

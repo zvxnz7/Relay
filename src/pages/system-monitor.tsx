@@ -1,16 +1,13 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Localized } from "@/components/localized";
 import { useLocale } from "@/hooks/use-locale";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useDevices } from "@/hooks/use-devices";
 import { errorMessage } from "@/lib/tauri";
 import { ProcessPanel } from "@/components/process-panel";
@@ -67,14 +64,15 @@ function bytes(n: number) {
 function percent(used: number, total: number) {
   return total ? Math.max(0, Math.min(100, (used / total) * 100)) : 0;
 }
-function Meter({ value }: { value: number }) {
+function Meter({ value, label }: { value: number; label: string }) {
   return (
     <div
       role="meter"
+      aria-label={label}
       aria-valuenow={Math.round(value)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className="h-2 overflow-hidden rounded-full bg-muted"
+      className="h-1 overflow-hidden rounded-full bg-muted"
     >
       <div
         className="h-full rounded-full bg-primary transition-[width]"
@@ -190,7 +188,7 @@ function MetricsPanel({
   }, [peer, endpoint, retry, interval]);
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>{t(peer ? "Remote metrics" : "This computer")}</CardTitle>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Localized text={"Sample interval"} />
@@ -214,12 +212,13 @@ function MetricsPanel({
             <p role="alert" className="text-sm text-destructive">
               {failure}
             </p>
-            <button
-              className="text-sm underline"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setRetry((n) => n + 1)}
             >
               <Localized text={"Retry sampling"} />
-            </button>
+            </Button>
           </div>
         )}
         {!sample && !failure && (
@@ -228,12 +227,12 @@ function MetricsPanel({
           </p>
         )}
         {sample && (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 tabular-nums md:grid-cols-2">
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">
                 CPU · {sample.cpuPercent.toFixed(1)}%
               </p>
-              <Meter value={sample.cpuPercent} />
+              <Meter label={"CPU"} value={sample.cpuPercent} />
               <Chart
                 label="Recent CPU utilization"
                 values={history.map((h) => h.cpu)}
@@ -249,7 +248,10 @@ function MetricsPanel({
                 {t("Memory")} · {bytes(sample.memoryUsed)} /{" "}
                 {bytes(sample.memoryTotal)}
               </p>
-              <Meter value={percent(sample.memoryUsed, sample.memoryTotal)} />
+              <Meter
+                label={t("Memory")}
+                value={percent(sample.memoryUsed, sample.memoryTotal)}
+              />
               <Chart
                 label="Recent memory utilization"
                 values={history.map((h) => h.memory)}
@@ -260,7 +262,10 @@ function MetricsPanel({
                 {t("Swap")} · {bytes(sample.swapUsed)} /{" "}
                 {bytes(sample.swapTotal)}
               </p>
-              <Meter value={percent(sample.swapUsed, sample.swapTotal)} />
+              <Meter
+                label={t("Swap")}
+                value={percent(sample.swapUsed, sample.swapTotal)}
+              />
             </div>
             {sample.disks.map((d) => (
               <div key={d.mount} className="space-y-2 rounded-lg border p-3">
@@ -270,7 +275,10 @@ function MetricsPanel({
                 <p className="text-xs text-muted-foreground">
                   {bytes(d.available)} {t("free of")} {bytes(d.total)}
                 </p>
-                <Meter value={percent(d.total - d.available, d.total)} />
+                <Meter
+                  label={d.mount}
+                  value={percent(d.total - d.available, d.total)}
+                />
                 {snapshot?.disks.find((a) => a.mount === d.mount) &&
                   (() => {
                     const activity = snapshot.disks.find(
@@ -351,7 +359,7 @@ function MetricsPanel({
                   {battery.name} · {battery.percent.toFixed(0)}%
                   {battery.charging ? ` · ${t("Charging")}` : ""}
                 </p>
-                <Meter value={battery.percent} />
+                <Meter label={battery.name} value={battery.percent} />
               </div>
             ))}
             <p className="text-xs text-muted-foreground">
@@ -384,51 +392,71 @@ export function SystemMonitorPage() {
   const [endpointOverride, setEndpoint] = useState<string | null>(null);
   const peer = paired.find((d) => d.deviceId === selected);
   const endpoint = endpointOverride ?? peer?.endpoint ?? "";
+  const [section, setSection] = useState("metrics");
+  const [managementOpened, setManagementOpened] = useState(false);
+  const key = JSON.stringify([peer?.deviceId, endpoint.trim()]);
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader
-        title="System Monitor"
-        description="Live system metrics and authorized device management."
-      />
-      <div className="space-y-4 p-6">
-        <MetricsPanel />
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Localized text={"Remote host"} />
-            </CardTitle>
-            <CardDescription>
-              <Localized
-                text={
-                  "Choose a paired host. Its local account must grant each operation."
-                }
-              />
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
+      <PageHeader title="System Monitor" />
+      <Tabs
+        value={section}
+        onValueChange={(value) => {
+          setSection(value);
+          if (value === "management") setManagementOpened(true);
+        }}
+        className="gap-4 p-6"
+      >
+        <div className="overflow-x-auto">
+          <TabsList aria-label={t("System Monitor")}>
+            <TabsTrigger value="metrics">{t("Metrics")}</TabsTrigger>
+            <TabsTrigger value="processes">{t("Processes")}</TabsTrigger>
+            <TabsTrigger value="management">
+              {t("Remote management")}
+            </TabsTrigger>
+            <TabsTrigger value="permissions">
+              {t("Permissions on this computer")}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        {section !== "permissions" && (
+          <div className="flex flex-wrap items-center gap-3">
             <select
               aria-label={t("Monitor device")}
-              className="w-full rounded-md border bg-background p-2 text-sm"
+              className="h-9 min-w-48 max-w-full rounded-md border bg-background px-2 text-sm"
               value={selected}
               onChange={(e) => {
-                const id = e.target.value;
-                setSelected(id);
+                setSelected(e.target.value);
                 setEndpoint(null);
+                setManagementOpened(section === "management");
               }}
             >
-              <option value="">{t("Select a host")}</option>
+              <option value="">
+                {t(section === "metrics" ? "This computer" : "Select a host")}
+              </option>
+              {selected && !peer && (
+                <option value={selected} disabled>
+                  {t(
+                    devices.status === "loading"
+                      ? "Loading…"
+                      : "Device unavailable",
+                  )}
+                </option>
+              )}
               {paired.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
                   {d.name}
                 </option>
               ))}
             </select>
-            {selected && (
-              <input
+            {peer && (
+              <Input
                 aria-label={t("Host pairing address")}
-                className="w-full rounded-md border bg-background p-2 text-sm"
+                className="max-w-xs"
                 value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
+                onChange={(e) => {
+                  setEndpoint(e.target.value);
+                  setManagementOpened(section === "management");
+                }}
                 placeholder="192.168.1.20:51820"
               />
             )}
@@ -437,30 +465,51 @@ export function SystemMonitorPage() {
                 {devices.message}
               </p>
             )}
-          </CardContent>
-        </Card>
-        {peer && (
-          <MetricsPanel
-            key={`${peer.deviceId}:${endpoint}`}
-            peer={peer.deviceId}
-            endpoint={endpoint}
-          />
+          </div>
         )}
-        {peer && (
-          <ProcessPanel
-            key={`${peer.deviceId}:${endpoint}`}
-            peer={peer.deviceId}
-            endpoint={endpoint.trim()}
-          />
-        )}
-        <ManagementPanel
-          key={`${peer?.deviceId ?? ""}:${endpoint}`}
-          peer={peer?.deviceId}
-          endpoint={endpoint}
-          os={peer?.os}
-        />
-        <HostPermissions />
-      </div>
+        <TabsContent value="metrics">
+          {(!selected || peer) && (
+            <MetricsPanel
+              key={key}
+              peer={peer?.deviceId}
+              endpoint={endpoint.trim()}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="processes">
+          {peer ? (
+            <ProcessPanel
+              key={key}
+              peer={peer.deviceId}
+              endpoint={endpoint.trim()}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                "Choose a paired host. Its local account must grant each operation.",
+              )}
+            </p>
+          )}
+        </TabsContent>
+        {/* Keep an open terminal alive when switching views. */}
+        <TabsContent
+          value="management"
+          forceMount
+          className="space-y-4 data-[state=inactive]:hidden"
+        >
+          {managementOpened && (
+            <ManagementPanel
+              key={key}
+              peer={peer?.deviceId}
+              endpoint={endpoint.trim()}
+              os={peer?.os}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="permissions">
+          <HostPermissions />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

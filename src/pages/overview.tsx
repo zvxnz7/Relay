@@ -1,3 +1,6 @@
+import { useNavigate } from "react-router-dom";
+import { ConnectBar } from "@/components/connect-bar";
+import type { DeviceView } from "@/lib/tauri";
 import { toast } from "sonner";
 import { useHost } from "@/hooks/use-host";
 import { usePairAndConnect } from "@/hooks/use-pair-and-connect";
@@ -20,7 +23,6 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppInfo } from "@/hooks/use-app-info";
@@ -61,8 +63,8 @@ function MachineInfo() {
 
   const { data } = state;
   return (
-    <details className="rounded-lg border px-4 py-3">
-      <summary className="cursor-pointer text-sm font-medium">
+    <details className="min-w-48 py-1 text-muted-foreground">
+      <summary className="cursor-pointer text-xs font-medium hover:text-foreground">
         {t("This machine")}
       </summary>
       <div className="divide-y divide-border/60">
@@ -78,6 +80,7 @@ function MachineInfo() {
 export function OverviewPage() {
   const { t } = useLocale();
   const devices = useDevices();
+  const navigate = useNavigate();
   const host = useHost();
   const { live } = useSession();
   const { connecting, failure, connect, mode } = useQuickConnect();
@@ -94,73 +97,89 @@ export function OverviewPage() {
               a.name.localeCompare(b.name),
           )
       : [];
+  async function activate(device: DeviceView) {
+    const peer = device.deviceId;
+    if (
+      live.some((s) => !s.host && s.peer === peer) ||
+      !device.endpoint ||
+      device.internet
+    ) {
+      navigate("/remote-desktop?device=" + peer);
+    } else if (device.pairingCode) {
+      await pairAndConnect(peer, device.pairingCode);
+    } else if (device.trusted) {
+      await connect(peer, device.endpoint);
+    } else {
+      await devices.actions.pair(peer);
+    }
+  }
+  const problem =
+    host.status === "error"
+      ? host.message
+      : local?.hostError ||
+        local?.discoveryError ||
+        local?.controllerDiscoveryError;
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
         title="Overview"
-        description="Choose a computer to connect."
+        actions={
+          <>
+            <span className="text-xs text-muted-foreground">
+              {t("Your Relay ID")}
+            </span>
+            <Button
+              variant="outline"
+              aria-label={t("Copy") + " " + id}
+              title={t("Copy")}
+              disabled={!id}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(id);
+                  toast.success(t("Relay ID copied"));
+                } catch {
+                  toast.error(
+                    t("Clipboard unavailable. Select and copy the ID."),
+                  );
+                }
+              }}
+            >
+              <span className="select-text font-mono text-sm tracking-wider">
+                {id || "—"}
+              </span>
+              <Copy className="text-muted-foreground" />
+            </Button>
+          </>
+        }
       />
-      <div className="space-y-5 p-6">
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Radio className="size-4 text-primary" />
-                {t("Your Relay ID")}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="select-all font-mono text-2xl font-semibold tracking-wider">
-                  {id || "—"}
-                </span>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("Copy")}
-                  disabled={!id}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(id);
-                      toast.success(t("Relay ID copied"));
-                    } catch {
-                      toast.error(
-                        t("Clipboard unavailable. Select and copy the ID."),
-                      );
-                    }
-                  }}
-                >
-                  <Copy />
-                </Button>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {host.status === "error"
-                  ? host.message
-                  : local?.hostError ||
-                    local?.discoveryError ||
-                    local?.controllerDiscoveryError ||
-                    t(
-                      local?.active
-                        ? "Ready for requests"
-                        : local
-                          ? "Pairing paused"
-                          : "Loading host status…",
-                    )}
-              </div>
-            </div>
-            <ViewerMode mode={mode} />
-          </CardContent>
-        </Card>
-        <div className="flex items-center justify-between gap-3">
+      <div className="mx-auto flex w-full max-w-[1160px] flex-1 flex-col gap-5 p-6 lg:p-8">
+        <div className="flex flex-wrap items-start gap-4">
+          <ConnectBar
+            devices={targets}
+            local={local?.fingerprint}
+            busy={Boolean(
+              connecting || waiting || devices.status !== "ready" || !local,
+            )}
+            activate={activate}
+            refresh={devices.refresh}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-semibold">
             {t("Computers")}
-            <Badge variant="secondary">{targets.length}</Badge>
+            {targets.length > 0 && (
+              <span className="text-sm font-normal text-muted-foreground">
+                {targets.length}
+              </span>
+            )}
           </h2>
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/devices">
-              <Plus />
-              {t("Open Devices")}
-            </Link>
-          </Button>
+          <ViewerMode mode={mode} compact />
         </div>
+        {problem && (
+          <p role="alert" className="text-sm text-destructive">
+            {problem}
+          </p>
+        )}
         {devices.status === "error" && (
           <p role="alert">
             {devices.message}{" "}
@@ -181,20 +200,25 @@ export function OverviewPage() {
           </div>
         )}
         {devices.status === "ready" && !targets.length && (
-          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center">
-            <Monitor className="mb-1 size-8 text-muted-foreground" />
-            <h3 className="font-medium">{t("Getting connected")}</h3>
-            <p className="max-w-md text-sm text-muted-foreground">
+          <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 rounded-2xl border bg-card/40 p-6 text-center">
+            <ConnectionIllustration />
+            <h3 className="text-lg font-semibold tracking-tight">
+              {t("Getting connected")}
+            </h3>
+            <p className="max-w-sm text-sm leading-6 text-muted-foreground">
               {t(
                 "Open Relay on another computer on this network. When it appears here, select it and compare the codes once.",
               )}
             </p>
-            <Button variant="link" asChild>
-              <Link to="/remote-desktop">{t("Open Remote Desktop")}</Link>
+            <Button variant="outline" asChild>
+              <Link to="/devices?add=1">
+                <Plus />
+                {t("Open Devices")}
+              </Link>
             </Button>
           </div>
         )}
-        <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+        <ul className="grid gap-4 empty:hidden [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
           {targets.map((device) => {
             const peer = device.deviceId;
             const active = live.find((s) => !s.host && s.peer === peer);
@@ -220,12 +244,23 @@ export function OverviewPage() {
                         : "Connect";
             const body = (
               <>
-                <span className="flex w-full items-center justify-between gap-2">
-                  <span className="rounded-lg bg-primary/10 p-2.5 text-primary">
-                    <Monitor className="size-6!" />
-                  </span>
-                  <Badge variant="secondary" className="gap-1">
-                    {device.trusted && <ShieldCheck className="size-3!" />}
+                <span className="relative mb-2 flex h-24 w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+                  <span className="absolute inset-0 bg-linear-to-br from-primary/20 via-transparent to-primary/5" />
+                  <Monitor
+                    className="size-12! text-primary"
+                    strokeWidth={1.35}
+                  />
+                  <Badge
+                    variant="secondary"
+                    className="absolute top-2 right-2 gap-1 bg-card text-[11px] font-medium capitalize"
+                  >
+                    <span
+                      className={
+                        device.state === "connected"
+                          ? "size-1.5 rounded-full bg-success"
+                          : "size-1.5 rounded-full bg-muted-foreground"
+                      }
+                    />
                     {t(active?.phase ?? device.state)}
                   </Badge>
                 </span>
@@ -233,6 +268,9 @@ export function OverviewPage() {
                   {device.name}
                 </span>
                 <span className="w-full truncate text-xs text-muted-foreground">
+                  {device.trusted && (
+                    <ShieldCheck className="mr-1 inline size-3.5! text-success" />
+                  )}
                   {osDisplayName(device.os)} · {relayId(peer)}
                 </span>
                 {active?.videoFps != null && (
@@ -246,14 +284,14 @@ export function OverviewPage() {
                     </strong>
                   </span>
                 )}
-                <span className="mt-auto flex w-full items-center justify-between border-t pt-2 text-xs text-primary">
+                <span className="mt-2 flex w-full items-center justify-between border-t pt-3 text-xs text-primary">
                   {t(action)}
                   <ArrowUpRight />
                 </span>
               </>
             );
             const style =
-              "group h-auto min-h-44 w-full min-w-0 flex-col items-start justify-start gap-1.5 rounded-xl border bg-card p-4 text-left shadow-none transition-colors hover:border-primary/60 hover:bg-muted/60";
+              "group h-auto min-h-44 w-full min-w-0 flex-col items-start justify-start gap-1.5 rounded-xl border bg-card p-3.5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:bg-muted/60";
             return (
               <li key={peer} className="min-w-0 space-y-2">
                 {active || !direct ? (
@@ -265,12 +303,7 @@ export function OverviewPage() {
                     variant="outline"
                     className={style}
                     disabled={Boolean(connecting || waiting || busy)}
-                    onClick={() => {
-                      if (code) void pairAndConnect(peer, code);
-                      else if (device.trusted)
-                        void connect(peer, device.endpoint!);
-                      else void devices.actions.pair(peer);
-                    }}
+                    onClick={() => void activate(device)}
                   >
                     {body}
                   </Button>
@@ -304,8 +337,79 @@ export function OverviewPage() {
             );
           })}
         </ul>
-        <MachineInfo />
+        <footer className="mt-auto flex flex-wrap items-start justify-between gap-3 border-t pt-4">
+          <MachineInfo />
+          <Link
+            to="/devices"
+            className="flex items-center gap-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <Radio
+              aria-hidden
+              className={local?.active ? "size-4 text-success" : "size-4"}
+            />
+            {t(
+              local?.active
+                ? "Ready for requests"
+                : local
+                  ? "Pairing paused"
+                  : "Loading host status…",
+            )}
+          </Link>
+        </footer>
       </div>
     </div>
+  );
+}
+
+function ConnectionIllustration() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 240 114"
+      className="h-24 w-52 text-primary"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <ellipse
+        cx="120"
+        cy="58"
+        rx="111"
+        ry="38"
+        strokeDasharray="2 6"
+        opacity=".32"
+      />
+      <g strokeWidth="2">
+        <rect x="22" y="24" width="82" height="54" rx="6" fill="var(--card)" />
+        <rect
+          x="28"
+          y="30"
+          width="70"
+          height="41"
+          rx="2"
+          fill="currentColor"
+          opacity=".14"
+          stroke="none"
+        />
+        <path d="M56 78v10m14-10v10M46 89h34" />
+        <path d="M75 41H51v17h10m-1-8h14v11H60z" opacity=".8" />
+        <rect x="141" y="40" width="72" height="46" rx="5" fill="var(--card)" />
+        <rect
+          x="147"
+          y="46"
+          width="60"
+          height="35"
+          rx="2"
+          fill="currentColor"
+          opacity=".26"
+          stroke="none"
+        />
+        <path d="m141 86-9 7h90l-9-7z" fill="var(--card)" />
+        <path d="M106 53h33" strokeDasharray="2 4" />
+        <circle cx="122" cy="53" r="10" fill="var(--primary)" />
+        <path d="M117 53h10m-4-4 4 4-4 4" stroke="var(--primary-foreground)" />
+      </g>
+    </svg>
   );
 }

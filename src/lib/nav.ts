@@ -39,26 +39,24 @@ export const NAV_SECTIONS: NavSection[] = [
       { path: "/overview", label: "Overview", icon: LayoutDashboard },
       { path: "/devices", label: "Devices", icon: Computer },
       { path: "/remote-desktop", label: "Remote Desktop", icon: MonitorPlay },
-      { path: "/displays", label: "Displays", icon: Monitor },
-    ],
-  },
-  {
-    id: "transfer",
-    label: "Transfer",
-    items: [
       { path: "/files", label: "Files", icon: FolderOpen },
-      { path: "/clipboard", label: "Clipboard", icon: Clipboard },
     ],
   },
   {
-    id: "system",
-    label: "System",
+    id: "tools",
+    label: "Tools",
     items: [
+      { path: "/displays", label: "Displays", icon: Monitor },
+      { path: "/clipboard", label: "Clipboard", icon: Clipboard },
       { path: "/system-monitor", label: "System Monitor", icon: Activity },
       { path: "/administration", label: "Administration", icon: Server },
       { path: "/shortcuts", label: "Shortcuts", icon: Keyboard },
-      { path: "/settings", label: "Settings", icon: Settings },
     ],
+  },
+  {
+    id: "preferences",
+    label: "Settings",
+    items: [{ path: "/settings", label: "Settings", icon: Settings }],
   },
 ];
 

@@ -1,13 +1,13 @@
 import { Localized } from "@/components/localized";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
   errorMessage,
   fetchNativeReport,
   type NativeReport,
 } from "@/lib/tauri";
-import { Info } from "lucide-react";
+
 import { PageHeader } from "@/components/layout/page-header";
 import { DetailRow } from "@/components/detail-row";
 import { ThemePicker } from "@/components/theme-picker";
@@ -138,90 +138,66 @@ function AboutSection() {
   );
 }
 
-/**
- * Settings: working preferences (appearance) and real application
- * information.
- */
 export function SettingsPage() {
   const { t } = useLocale();
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader
-        title="Settings"
-        description="Application preferences and information."
-      />
-      <div className="max-w-2xl space-y-4 p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle role="heading" aria-level={2}>
-              <Localized text={"Appearance"} />
-            </CardTitle>
-            <CardDescription>
-              <Localized text={"Choose how Relay looks on this machine."} />
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <ThemePicker />
-            <p className="text-xs text-muted-foreground/80">
-              <Localized
-                text={
-                  "The system option follows your operating system colour scheme. Your choice is stored locally on this machine."
-                }
-              />
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle role="heading" aria-level={2}>
-              {t("Language")}
-            </CardTitle>
-            <CardDescription>
-              {t("Choose the language used by Relay.")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <LanguagePicker />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle role="heading" aria-level={2}>
-              <Localized text={"About"} />
-            </CardTitle>
-            <CardDescription>
-              <Localized text={"Relay and the machine it runs on."} />
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <AboutSection />
-          </CardContent>
-        </Card>
-
-        <SettingsTransfer />
-        <DiagnosticsPanel />
-        <BackgroundPanel />
-        <UpdatePanel />
-        <NativeCheck />
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground/80">
-          <Info className="size-3.5" aria-hidden />
-          {t("Manage paired computers, shortcuts and host permissions in")}{" "}
-          <Link className="underline" to="/devices">
-            <Localized text={"Devices"} />
-          </Link>
-          ,{" "}
-          <Link className="underline" to="/shortcuts">
-            <Localized text={"Shortcuts"} />
-          </Link>{" "}
-          {t("and")}{" "}
-          <Link className="underline" to="/system-monitor">
-            <Localized text={"System Monitor"} />
-          </Link>
-          .
-        </p>
-      </div>
+      <PageHeader title="Settings" />
+      <Tabs defaultValue="general" className="max-w-3xl gap-4 p-6">
+        <div className="overflow-x-auto">
+          <TabsList aria-label={t("Settings")}>
+            <TabsTrigger value="general">{t("General")}</TabsTrigger>
+            <TabsTrigger value="updates">
+              {t("Application updates")}
+            </TabsTrigger>
+            <TabsTrigger value="transfer">{t("Import and export")}</TabsTrigger>
+            <TabsTrigger value="diagnostics">{t("Diagnostics")}</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="general" className="space-y-4">
+          <Card>
+            <CardContent className="divide-y divide-border/60">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+                <CardTitle role="heading" aria-level={2}>
+                  {t("Appearance")}
+                </CardTitle>
+                <ThemePicker />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+                <CardTitle role="heading" aria-level={2}>
+                  {t("Language")}
+                </CardTitle>
+                <LanguagePicker />
+              </div>
+            </CardContent>
+          </Card>
+          <BackgroundPanel />
+        </TabsContent>
+        <TabsContent
+          value="updates"
+          forceMount
+          className="data-[state=inactive]:hidden"
+        >
+          <UpdatePanel />
+        </TabsContent>
+        <TabsContent value="transfer">
+          <SettingsTransfer />
+        </TabsContent>
+        <TabsContent value="diagnostics" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle role="heading" aria-level={2}>
+                {t("About")}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <AboutSection />
+            </CardContent>
+          </Card>
+          <NativeCheck />
+          <DiagnosticsPanel />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -18,7 +18,14 @@ export function useHostManager() {
     const current = ++generation.current;
     try {
       const data = await fetchHostStatus();
-      if (current === generation.current) setState({ status: "ready", data });
+      if (current === generation.current)
+        // Reuse unchanged IPC snapshots so idle polls don't redraw every route.
+        setState((previous) =>
+          previous.status === "ready" &&
+          JSON.stringify(previous.data) === JSON.stringify(data)
+            ? previous
+            : { status: "ready", data },
+        );
     } catch (error) {
       if (current === generation.current)
         setState({ status: "error", message: errorMessage(error) });

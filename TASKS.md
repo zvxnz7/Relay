@@ -265,3 +265,7 @@ in explicitly authorized desktop sessions.
 - [done] Exercise D3D11 direct upload and encrypted synthetic loopback.
 - [ ] Evaluate fully GPU-resident capture and decode with redistributable
       FFmpeg libraries, including fallback on unsupported adapters.
+- [done] Remove the extra encoder frame on supported FFmpeg H.264 builds
+  and avoid waiting on the Windows swap chain in the live receive loop.
+- [done] Simplify desktop navigation and add one field for trusted computer
+  lookup and first-time pairing by Relay ID or reachable IP.

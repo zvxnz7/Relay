@@ -52,7 +52,7 @@ export function AppShell() {
             aria-label={pageLabel ? t(pageLabel) : t("Page content")}
             tabIndex={-1}
             key={location.pathname}
-            className="animate-page-enter min-w-0 flex-1 overflow-y-auto"
+            className="animate-page-enter min-w-0 flex-1 overflow-y-auto outline-none"
           >
             <Suspense
               fallback={

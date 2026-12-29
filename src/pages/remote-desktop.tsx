@@ -8,7 +8,15 @@ import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { ViewerMode } from "@/components/viewer-mode";
 import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Monitor, ShieldCheck } from "lucide-react";
+import { ConnectionOptions } from "@/components/connection-options";
+import {
+  Activity,
+  Monitor,
+  ShieldCheck,
+  Network,
+  Plus,
+  SlidersHorizontal,
+} from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -120,7 +128,14 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
     () => live.find((s) => s.host)?.peer ?? null,
   );
   const [addressOverride, setAddress] = useState<string | null>(null);
-  const [display, choose] = useState(() => params.get("display") ?? "");
+  const [selectedDisplay, choose] = useState(() => params.get("display") ?? "");
+  // Only infer a viewer target when there is no ambiguity. Sharing always requires
+  // an explicit display choice.
+  const display =
+    selectedDisplay ||
+    (!host && displays.status === "ready" && displays.data.length === 1
+      ? (displays.data[0]?.id ?? "")
+      : "");
   const [internet, setInternet] = useState(false);
   const [relayUrl, setRelayUrl] = useState("");
   const [ticket, setTicket] = useState("");
@@ -171,16 +186,16 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
     devices.status === "ready"
       ? devices.data.find((device) => device.deviceId === peer)
       : undefined;
-  const address =
-    addressOverride ??
-    (host
-      ? hostAddress(
-          hostStatus.status === "ready" ? (hostStatus.data.address ?? "") : "",
-          live.filter((s) => s.host).map((s) => s.listenPort),
-        )
-      : remote?.internet
-        ? ""
-        : desktopAddress(remote?.endpoint ?? ""));
+  const defaultAddress = host
+    ? hostAddress(
+        hostStatus.status === "ready" ? (hostStatus.data.address ?? "") : "",
+        live.filter((s) => s.host).map((s) => s.listenPort),
+      )
+    : remote?.internet
+      ? ""
+      : desktopAddress(remote?.endpoint ?? "");
+  const address = addressOverride ?? defaultAddress;
+  const needsAddress = Boolean(peer && !defaultAddress);
   const valid =
     trusted.some((device) => device.deviceId === peer) &&
     Boolean(
@@ -194,9 +209,57 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
       (!grants.gamepad || !live.some((s) => s.gamepad)) &&
       (!host || live.every((s) => !s.host || s.peer === peer)),
     );
+  function permission([key, title, description]: (typeof permissions)[number]) {
+    return (
+      <label key={key} className="flex items-start gap-4">
+        <span className="flex-1">
+          {t(title)}
+          <span
+            id={permissionId + "-" + key}
+            className="mt-1 block text-xs text-muted-foreground"
+          >
+            {t(description)}
+          </span>
+        </span>
+        <Switch
+          aria-label={t(title)}
+          aria-describedby={permissionId + "-" + key}
+          checked={grants[key]}
+          disabled={
+            (key === "control" && !host && (!viewerControl || !peer)) ||
+            (key === "clipboardFiles" &&
+              (!grants.clipboard || !grants.files)) ||
+            (key === "gamepad" &&
+              !grants.gamepad &&
+              live.some((s) => s.gamepad))
+          }
+          onCheckedChange={(v) => {
+            if (key === "control" && !host) {
+              saveControl(peer, v);
+              setControlChoice({ peer, value: v });
+              return;
+            }
+            setGrants({
+              ...grants,
+              [key]: v,
+              ...((key === "clipboard" || key === "files") && !v
+                ? { clipboardFiles: false }
+                : {}),
+              ...(key === "audio" && v ? { microphone: false } : {}),
+              ...(key === "microphone" && v ? { audio: false } : {}),
+            });
+          }}
+        />
+      </label>
+    );
+  }
+  const additional = permissions.slice(1);
+  const enabled = additional
+    .filter(([key]) => grants[key])
+    .map(([, label]) => t(label));
   return (
     <form
-      className="grid items-start gap-4 lg:grid-cols-2"
+      className="grid items-start gap-4 min-[900px]:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (valid && !busy)
@@ -236,17 +299,19 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
             {[false, true].map((value) => (
               <Button
                 type="button"
                 key={String(value)}
                 disabled={live.some((s) => s.host !== value)}
-                variant={host === value ? "default" : "outline"}
+                variant="ghost"
+                className="h-auto whitespace-normal aria-pressed:bg-background aria-pressed:text-primary aria-pressed:shadow-sm"
                 aria-pressed={host === value}
                 onClick={() => {
                   if (host === value) return;
                   setHost(value);
+                  choose("");
                   setRememberAccess(!value);
                   resetPeerSettings();
                   setPeer(
@@ -279,11 +344,6 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
               ))}
             </select>
           </label>
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Keyboard and mouse preferences are saved per viewer connection. Other permissions reset when you change computers.",
-            )}
-          </p>
           {trusted.length === 0 && (
             <p className="text-xs text-muted-foreground">
               {t("Pair a computer first in")}{" "}
@@ -302,79 +362,10 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
                   : ""}
             </p>
           )}
-          <label className="block space-y-1">
-            <span>
-              {t(host ? "Local listen address" : "Host IP address and port")}
-            </span>
-            <Input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="192.168.1.20:51821"
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">
-            {t(
-              host
-                ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
-                : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection.",
-            )}
-          </p>
           {!host && <ViewerMode mode={mode} />}
           {host && (
             <VideoOptions value={videoProfile} onChange={setVideoProfile} />
           )}
-          {!host && grants.control && (
-            <KeyboardOptions
-              value={keyboardMapping}
-              onChange={setKeyboardMapping}
-            />
-          )}
-          <div className="space-y-3 border-t pt-4">
-            <label className="flex items-center justify-between gap-3">
-              <span>{t("Use self-hosted internet connectivity")}</span>
-              <Switch
-                aria-label={t("Use self-hosted internet connectivity")}
-                checked={internet}
-                onCheckedChange={setInternet}
-              />
-            </label>
-            {internet && (
-              <>
-                <label className="block space-y-1">
-                  <span>{t("Self-hosted relay URL")}</span>
-                  <Input
-                    value={relayUrl}
-                    onChange={(e) => setRelayUrl(e.target.value)}
-                    placeholder="https://relay.example.com"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span>{t("Relay access token (if required)")}</span>
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    value={relayToken}
-                    onChange={(e) => setRelayToken(e.target.value)}
-                  />
-                </label>
-                {!host && (
-                  <label className="block space-y-1">
-                    <span>{t("Host connection ticket")}</span>
-                    <Input
-                      value={ticket}
-                      onChange={(e) => setTicket(e.target.value)}
-                      placeholder="relay1.…"
-                    />
-                  </label>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "A reachable direct address is tried first. Share the host ticket through a trusted channel. Both devices must be paired.",
-                  )}
-                </p>
-              </>
-            )}
-          </div>
           <div className="space-y-3 border-t pt-4">
             <label className="flex items-start gap-4">
               <span className="flex-1">
@@ -432,56 +423,106 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
                 />
               </label>
             )}
-            {permissions.map(([key, title, description]) => (
-              <label key={key} className="flex items-start gap-4">
-                <span className="flex-1">
-                  {t(title)}
-                  <span
-                    id={permissionId + "-" + key}
-                    className="mt-1 block text-xs text-muted-foreground"
-                  >
-                    {t(description)}
-                  </span>
+            {permission(permissions[0])}
+            <ConnectionOptions
+              title={t("Permissions")}
+              icon={SlidersHorizontal}
+              hint={enabled.join(" · ") || t("Off")}
+            >
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Keyboard and mouse preferences are saved per viewer connection. Other permissions reset when you change computers.",
+                )}
+              </p>
+              {!host && grants.control && (
+                <KeyboardOptions
+                  value={keyboardMapping}
+                  onChange={setKeyboardMapping}
+                />
+              )}
+              {additional.map(permission)}
+              {(grants.audio || grants.microphone) && (
+                <AudioOptionsPanel
+                  host={host}
+                  microphone={grants.microphone}
+                  value={audioOptions}
+                  onChange={setAudioOptions}
+                />
+              )}
+            </ConnectionOptions>
+            <ConnectionOptions
+              title={t("Advanced network settings")}
+              icon={Network}
+              hint={internet ? t("Internet") : address}
+              key={String(needsAddress)}
+              defaultOpen={needsAddress}
+            >
+              <label className="block space-y-1">
+                <span>
+                  {t(
+                    host ? "Local listen address" : "Host IP address and port",
+                  )}
                 </span>
-                <Switch
-                  aria-label={t(title)}
-                  aria-describedby={permissionId + "-" + key}
-                  checked={grants[key]}
-                  disabled={
-                    (key === "control" && !host && (!viewerControl || !peer)) ||
-                    (key === "clipboardFiles" &&
-                      (!grants.clipboard || !grants.files)) ||
-                    (key === "gamepad" &&
-                      !grants.gamepad &&
-                      live.some((s) => s.gamepad))
-                  }
-                  onCheckedChange={(v) => {
-                    if (key === "control" && !host) {
-                      saveControl(peer, v);
-                      setControlChoice({ peer, value: v });
-                      return;
-                    }
-                    setGrants({
-                      ...grants,
-                      [key]: v,
-                      ...((key === "clipboard" || key === "files") && !v
-                        ? { clipboardFiles: false }
-                        : {}),
-                      ...(key === "audio" && v ? { microphone: false } : {}),
-                      ...(key === "microphone" && v ? { audio: false } : {}),
-                    });
-                  }}
+                <Input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="192.168.1.20:51821"
                 />
               </label>
-            ))}
-            {(grants.audio || grants.microphone) && (
-              <AudioOptionsPanel
-                host={host}
-                microphone={grants.microphone}
-                value={audioOptions}
-                onChange={setAudioOptions}
-              />
-            )}
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  host
+                    ? "Each shared display needs a distinct listen port and the same paired controller. Clipboard and audio can each be enabled on one display."
+                    : "Use the listen port shown on the host for the selected display. Edit the address for a reachable LAN or VPN connection.",
+                )}
+              </p>
+              <div className="space-y-3 border-t pt-4">
+                <label className="flex items-center justify-between gap-3">
+                  <span>{t("Use self-hosted internet connectivity")}</span>
+                  <Switch
+                    aria-label={t("Use self-hosted internet connectivity")}
+                    checked={internet}
+                    onCheckedChange={setInternet}
+                  />
+                </label>
+                {internet && (
+                  <>
+                    <label className="block space-y-1">
+                      <span>{t("Self-hosted relay URL")}</span>
+                      <Input
+                        value={relayUrl}
+                        onChange={(e) => setRelayUrl(e.target.value)}
+                        placeholder="https://relay.example.com"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span>{t("Relay access token (if required)")}</span>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        value={relayToken}
+                        onChange={(e) => setRelayToken(e.target.value)}
+                      />
+                    </label>
+                    {!host && (
+                      <label className="block space-y-1">
+                        <span>{t("Host connection ticket")}</span>
+                        <Input
+                          value={ticket}
+                          onChange={(e) => setTicket(e.target.value)}
+                          placeholder="relay1.…"
+                        />
+                      </label>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {t(
+                        "A reachable direct address is tried first. Share the host ticket through a trusted channel. Both devices must be paired.",
+                      )}
+                    </p>
+                  </>
+                )}
+              </div>
+            </ConnectionOptions>
           </div>
         </CardContent>
       </Card>
@@ -494,7 +535,9 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
             {t(
               host
                 ? "Only the selected display is streamed."
-                : "The session fills the selected physical monitor.",
+                : mode.windowed
+                  ? "Window"
+                  : "The session fills the selected physical monitor.",
             )}
           </CardDescription>
         </CardHeader>
@@ -552,7 +595,8 @@ function PairForm({ devices }: { devices: ReturnType<typeof useDevices> }) {
 export function RemoteDesktopPage() {
   const { t } = useLocale();
   const [params] = useSearchParams();
-  const { session, sessions, selectSession, error, run, busy } = useSession();
+  const { session, sessions, live, selectSession, error, run, busy } =
+    useSession();
   const devices = useDevices();
   return (
     <div>
@@ -560,7 +604,7 @@ export function RemoteDesktopPage() {
         title="Remote Desktop"
         description="Encrypted desktop sessions over QUIC and TLS 1.3."
       />
-      <div className="space-y-4 p-6">
+      <div className="space-y-4 p-4 lg:p-6">
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -666,82 +710,92 @@ export function RemoteDesktopPage() {
                     )}
                     {s.frames} {t(s.host ? "frames sent" : "frames presented")}
                   </p>
-                  {(s.encodeMs != null ||
-                    s.decodeMs != null ||
-                    s.presentMs != null) && (
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
-                      {s.captureTargetFps != null && (
-                        <span>
-                          {t("Capture target")} · {s.captureTargetFps} FPS
-                        </span>
-                      )}
-                      {s.encodeMs != null && (
-                        <span>
-                          {t("Encode")} · {s.encodeMs.toFixed(1)} ms
-                        </span>
-                      )}
-                      {s.decodeMs != null && (
-                        <span>
-                          {t("Decode")} · {s.decodeMs.toFixed(1)} ms
-                        </span>
-                      )}
-                      {s.presentMs != null && (
-                        <span>
-                          {t("Render submission")} · {s.presentMs.toFixed(1)} ms
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {s.videoBitrate && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("Video target")} ·{" "}
-                      {(s.videoBitrate / 1_000_000).toFixed(2)} Mbps
-                    </p>
-                  )}
-                  {s.audioBitrate && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("Audio")} · {Math.round(s.audioBitrate / 1000)} kbps
-                      {s.audioBufferMs
-                        ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
-                        : ""}
-                      {s.audioPlayoutMs
-                        ? ` · ${s.audioPlayoutMs} ms ${t("receiver delay")}`
-                        : ""}
-                    </p>
-                  )}
-                  {s.microphoneBitrate && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("Microphone")} ·{" "}
-                      {Math.round(s.microphoneBitrate / 1000)} kbps
-                      {s.audioBufferMs
-                        ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
-                        : ""}
-                    </p>
-                  )}
                   {s.audioError && (
                     <p role="alert" className="text-sm text-destructive">
                       {t("Audio unavailable")} · {s.audioError}
                     </p>
                   )}
-                  <ul className="grid gap-x-5 gap-y-1 rounded-lg border p-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
-                    {permissions.map(([key, title]) => (
-                      <li
-                        key={key}
-                        className="flex items-center justify-between gap-2 py-1"
-                      >
-                        <span>{t(title)}</span>
-                        <span
-                          className={
-                            s[key]
-                              ? "font-medium text-primary"
-                              : "text-muted-foreground"
-                          }
+                  <ConnectionOptions
+                    title={t("Session details")}
+                    icon={Activity}
+                    hint={permissions
+                      .filter(([key]) => s[key])
+                      .map(([, label]) => t(label))
+                      .join(" · ")}
+                  >
+                    {(s.encodeMs != null ||
+                      s.decodeMs != null ||
+                      s.presentMs != null) && (
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
+                        {s.captureTargetFps != null && (
+                          <span>
+                            {t("Capture target")} · {s.captureTargetFps} FPS
+                          </span>
+                        )}
+                        {s.encodeMs != null && (
+                          <span>
+                            {t("Encode")} · {s.encodeMs.toFixed(1)} ms
+                          </span>
+                        )}
+                        {s.decodeMs != null && (
+                          <span>
+                            {t("Decode")} · {s.decodeMs.toFixed(1)} ms
+                          </span>
+                        )}
+                        {s.presentMs != null && (
+                          <span>
+                            {t("Render submission")} · {s.presentMs.toFixed(1)}{" "}
+                            ms
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {s.videoBitrate && (
+                      <p className="text-xs text-muted-foreground">
+                        {t("Video target")} ·{" "}
+                        {(s.videoBitrate / 1_000_000).toFixed(2)} Mbps
+                      </p>
+                    )}
+                    {s.audioBitrate && (
+                      <p className="text-xs text-muted-foreground">
+                        {t("Audio")} · {Math.round(s.audioBitrate / 1000)} kbps
+                        {s.audioBufferMs
+                          ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
+                          : ""}
+                        {s.audioPlayoutMs
+                          ? ` · ${s.audioPlayoutMs} ms ${t("receiver delay")}`
+                          : ""}
+                      </p>
+                    )}
+                    {s.microphoneBitrate && (
+                      <p className="text-xs text-muted-foreground">
+                        {t("Microphone")} ·{" "}
+                        {Math.round(s.microphoneBitrate / 1000)} kbps
+                        {s.audioBufferMs
+                          ? ` · ${s.audioBufferMs} ms ${t("buffer")}`
+                          : ""}
+                      </p>
+                    )}
+                    <ul className="grid gap-x-5 gap-y-1 rounded-lg border p-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
+                      {permissions.map(([key, title]) => (
+                        <li
+                          key={key}
+                          className="flex items-center justify-between gap-2 py-1"
                         >
-                          {t(s[key] ? "Enabled" : "Off")}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                          <span>{t(title)}</span>
+                          <span
+                            className={
+                              s[key]
+                                ? "font-medium text-primary"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {t(s[key] ? "Enabled" : "Off")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </ConnectionOptions>
                 </>
               )}
               {s.control && (
@@ -760,7 +814,17 @@ export function RemoteDesktopPage() {
           </Card>
         ))}
         {session ? (
-          <PairForm devices={devices} key={params.toString()} />
+          live.length > 0 && !params.has("device") && !params.has("display") ? (
+            <ConnectionOptions
+              title={t("Start a desktop session")}
+              icon={Plus}
+              unmountOnClose
+            >
+              <PairForm devices={devices} key={params.toString()} />
+            </ConnectionOptions>
+          ) : (
+            <PairForm devices={devices} key={params.toString()} />
+          )
         ) : !session && !error ? (
           t("Loading…")
         ) : null}

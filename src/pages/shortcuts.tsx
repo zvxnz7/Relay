@@ -1,10 +1,10 @@
 import { Localized } from "@/components/localized";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, Keyboard } from "lucide-react";
+import { useLocale } from "@/hooks/use-locale";
 import { invoke } from "@tauri-apps/api/core";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardTitle, CardHeader } from "@/components/ui/card";
 import { Kbd } from "@/components/ui/kbd";
 import { errorMessage, isTauri } from "@/lib/tauri";
 
@@ -34,6 +34,7 @@ const OPTIONS = [false, true].flatMap((shift) =>
 
 /** Global monitor switching is available on Windows controllers. */
 export function ShortcutsPage() {
+  const { t } = useLocale();
   const [status, setStatus] = useState<ShortcutStatus | null>(null);
   const [bindings, setBindings] = useState<Bindings>(DEFAULTS);
   const [error, setError] = useState<string | null>(null);
@@ -77,27 +78,40 @@ export function ShortcutsPage() {
     }
   }
 
+  const duplicate = bindings.next === bindings.previous;
+  const dirty =
+    status &&
+    (status.bindings.next !== bindings.next ||
+      status.bindings.previous !== bindings.previous);
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader
-        title="Shortcuts"
-        description="Switch input between assigned remote monitors."
-      />
-      <div className="max-w-2xl space-y-4 p-6">
+      <PageHeader title="Shortcuts" />
+      <div className="max-w-3xl space-y-4 p-6">
         <Card>
-          <CardContent className="space-y-4 py-4">
-            <div className="flex items-center gap-2 font-medium">
-              <ArrowLeftRight className="size-4 text-primary" aria-hidden />
-              <Localized text={"Monitor switching"} />
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>{t("Release input and end session")}</CardTitle>
+            <div className="flex items-center gap-1">
+              {["Ctrl", "Alt", "Shift", "F12"].map((key) => (
+                <Kbd key={key}>{key}</Kbd>
+              ))}
             </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("Monitor switching")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
             {(["next", "previous"] as const).map((direction) => (
               <label
                 key={direction}
-                className="flex items-center justify-between gap-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 text-sm"
               >
-                {direction === "next"
-                  ? "Next assigned monitor"
-                  : "Previous assigned monitor"}
+                {t(
+                  direction === "next"
+                    ? "Next assigned monitor"
+                    : "Previous assigned monitor",
+                )}
                 <select
                   className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
                   value={bindings[direction]}
@@ -122,11 +136,12 @@ export function ShortcutsPage() {
                 disabled={
                   !status?.supported ||
                   saving ||
-                  bindings.next === bindings.previous
+                  duplicate ||
+                  (!dirty && status.registered)
                 }
                 onClick={() => void save()}
               >
-                {saving ? "Saving…" : "Save shortcuts"}
+                {t(saving ? "Saving…" : "Save shortcuts")}
               </Button>
               <Button
                 variant="outline"
@@ -136,7 +151,12 @@ export function ShortcutsPage() {
                 <Localized text={"Restore defaults"} />
               </Button>
             </div>
-            {status?.registered && (
+            {duplicate && (
+              <p role="alert" className="text-sm text-destructive">
+                {t("Choose two different shortcuts.")}
+              </p>
+            )}
+            {status?.registered && !dirty && (
               <p className="text-xs text-muted-foreground">
                 <Localized text={"Shortcuts are registered."} />
               </p>
@@ -166,14 +186,6 @@ export function ShortcutsPage() {
             )}
           </CardContent>
         </Card>
-        <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-          <Keyboard className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span>
-            <Localized text="Switching moves the pointer to the next or previous assigned display. During input control, press" />{" "}
-            <Kbd>Ctrl + Alt + Shift + F12</Kbd>{" "}
-            <Localized text="to release input and end the session." />
-          </span>
-        </p>
       </div>
     </div>
   );
